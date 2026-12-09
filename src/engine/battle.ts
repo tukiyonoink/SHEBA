@@ -20,15 +20,22 @@ export const RAND_MIN = 0.9
 export const GAUGE_FULL = 10000
 export const GAUGE_MAX = 30000
 
+/** 前衛の人数 */
+export const FRONT_SIZE = 3
+
 export interface SkillUse {
   turn: number
-  /** 0〜2 = 前衛の並び、'mc' = マスター礼装 */
+  /** plan.units の index（最初の 3 騎が前衛、残りは控え）、'mc' = マスター礼装 */
   actor: number | 'mc'
   slot: number
+  /** 対象。オーダーチェンジでは「控えに下げる前衛」 */
   target?: number
+  /** オーダーチェンジで前衛に出す控え */
+  swapIn?: number
 }
 
 export interface Plan {
+  /** 先頭の 3 騎が前衛。それ以降は控え（オーダーチェンジで入れ替える） */
   units: UnitSpec[]
   ces: (CeSpec | null)[]
   mc: McSpec | null
@@ -293,6 +300,8 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
 
 export class Battle {
   units: UnitState[]
+  /** 現在の前衛（units の index）。スキル・宝具・全体バフは前衛にだけ働く */
+  front: number[]
   enemies: EnemyState[] = []
   reserve: EnemyState[] = []
   ctx: Ctx
@@ -317,6 +326,7 @@ export class Battle {
         cdReady: spec.skills.map(() => 1),
       }
     })
+    this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
     this.mcReady = (plan.mc?.skills ?? []).map(() => 1)
     // 戦闘開始時の効果（パッシブ → 礼装）
     this.units.forEach((u, i) => {
@@ -351,6 +361,8 @@ export class Battle {
   applyEffect(e: Effect, source: number, target: number | undefined, permanent: boolean, enemyTarget?: EnemyState) {
     const t = this.ctx.turn
     if (e.kind === 'damage') return
+    // 控えの常時効果は、自分自身に付くものだけ（他者へのオーラは前衛にいる間だけ）
+    if (permanent && e.target !== 'self' && !this.front.includes(source)) return
     const allyTargets = (): number[] => {
       switch (e.target) {
         case 'self':
@@ -358,9 +370,9 @@ export class Battle {
         case 'ptOne':
           return target === undefined ? [] : [target]
         case 'ptAll':
-          return this.units.map((_, i) => i)
+          return [...this.front]
         case 'ptOther':
-          return this.units.map((_, i) => i).filter((i) => i !== source)
+          return this.front.filter((i) => i !== source)
         default:
           return []
       }
@@ -407,15 +419,32 @@ export class Battle {
     }
   }
 
+  /** オーダーチェンジ：前衛 1 騎と控え 1 騎を入れ替える。サポートは入れ替えない（保守的な前提） */
+  private orderChange(out: number | undefined, inn: number | undefined): boolean {
+    if (out === undefined || inn === undefined) return false
+    if (!this.front.includes(out) || this.front.includes(inn) || !this.units[inn]) return false
+    if (this.units[out].spec.isSupport || this.units[inn].spec.isSupport) return false
+    this.front[this.front.indexOf(out)] = inn
+    return true
+  }
+
+  /** 使えなければ false（控えはスキルを使えず、対象にもできない。CT も確認する） */
   useSkill(use: SkillUse): boolean {
     const t = this.ctx.turn
     if (use.actor === 'mc') {
       const sk = this.plan.mc?.skills[use.slot]
       if (!sk || this.mcReady[use.slot] > t) return false
-      for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
+      if (sk.orderChange) {
+        if (!this.orderChange(use.target, use.swapIn)) return false
+      } else {
+        if (use.target !== undefined && !this.front.includes(use.target)) return false
+        for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
+      }
       this.mcReady[use.slot] = t + Math.max(sk.cooldown, 1)
       return true
     }
+    if (!this.front.includes(use.actor)) return false
+    if (use.target !== undefined && !this.front.includes(use.target)) return false
     const u = this.units[use.actor]
     const sk = u?.spec.skills[use.slot]
     if (!sk || u.cdReady[use.slot] > t) return false
@@ -500,12 +529,13 @@ export class Battle {
     if (!this.ctx.opts.allowPunch || remaining.length > cards) return { ok: false, records: [], progress: 0 }
     const position = npUsed
     const crit = this.ctx.opts.allowCrit
-    const cardFix = this.units.some((u) => u.spec.hasCardFix)
+    const cardFix = this.front.some((i) => this.units[i].spec.hasCardFix)
     const records: PunchRecord[] = []
     let dealtSum = 0
     for (const en of remaining) {
       let pick: PunchRecord | null = null
-      this.units.forEach((u, i) => {
+      for (const i of this.front) {
+        const u = this.units[i]
         for (const card of new Set(u.spec.cards)) {
           const atk = computeAttack(
             u,
@@ -518,7 +548,7 @@ export class Battle {
           // カード固定効果があれば最も強いカード、なければ最も弱いカードで判定する
           if (!pick || (cardFix ? atk.damage > pick.damage : atk.damage < pick.damage)) pick = rec
         }
-      })
+      }
       if (!pick) return { ok: false, records, progress: 0 }
       const p = pick as PunchRecord
       records.push(p)
@@ -530,9 +560,27 @@ export class Battle {
 
   endTurn() {
     const next = this.ctx.turn + 1
-    for (const u of this.units) u.buffs = u.buffs.filter((b) => b.until >= next && b.count !== 0)
+    // ターン経過で減るのは前衛のバフだけ（控えのバフは減らない）
+    for (const i of this.front) {
+      const u = this.units[i]
+      u.buffs = u.buffs.filter((b) => b.until >= next && b.count !== 0)
+    }
     this.ctx.turn = next
   }
+}
+
+/**
+ * そのターンのスキル使用順。基本はプランの並び順だが、オーダーチェンジがあるターンは
+ * 「入れ替わって下がる騎の自身のスキル → オーダーチェンジ → その他」の順にする
+ * （下がる前にバフを配り、出てきた騎のスキルは入れ替えの後に使う）。
+ */
+export function orderedUses(uses: SkillUse[], turn: number): SkillUse[] {
+  const list = uses.filter((u) => u.turn === turn)
+  const oc = list.find((u) => u.swapIn !== undefined)
+  if (!oc) return list
+  const before = list.filter((u) => u !== oc && u.actor === oc.target)
+  const after = list.filter((u) => u !== oc && u.actor !== oc.target)
+  return [...before, oc, ...after]
 }
 
 export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions): SimResult {
@@ -548,8 +596,7 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     const waveHp = [...battle.enemies, ...battle.reserve].reduce((s, e) => s + e.hp, 0)
     const rec: TurnRecord = { turn, skills: [], gaugesBefore: [], nps: [], punches: [] }
     turns.push(rec)
-    for (const use of plan.skillUses) {
-      if (use.turn !== turn) continue
+    for (const use of orderedUses(plan.skillUses, turn)) {
       if (!battle.useSkill(use))
         return { ok: false, turns, failTurn: turn, failKind: 'cooldown', progress: w / waves, npCount, punchCount }
       rec.skills.push(use)
@@ -558,6 +605,8 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     const order = plan.npOrder[w] ?? []
     // ゲージ確認は宝具を撃つ前にまとめて行う（宝具選択時点のゲージで判定される）
     for (const a of order) {
+      if (!battle.front.includes(a))
+        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount }
       const g = battle.units[a].gauge
       if (g < GAUGE_FULL)
         return {

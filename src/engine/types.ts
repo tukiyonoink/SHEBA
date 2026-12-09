@@ -87,6 +87,8 @@ export interface SkillSpec {
   /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */
   relevant: boolean
   needsTarget: boolean
+  /** オーダーチェンジ（前衛と控えの入れ替え）。礼装スキルのみ */
+  orderChange?: boolean
 }
 
 export interface NpSpec {

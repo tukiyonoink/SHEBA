@@ -3,7 +3,9 @@
 // 2. 残った編成について、wave ごとの宝具担当を決め、スキル・礼装・マスター礼装を
 //    「失敗した箇所を直す」形で少しずつ足していく（ビームサーチ）
 // 3. 成功したプランから不要なスキル・礼装を取り除き、評価基準で並べる
-import { Battle, GAUGE_FULL, simulate } from './battle'
+// 4. 設定でオーダーチェンジを許すときは、時間の残りで「前衛 3 騎＋控え 1 騎、礼装スキルで 1 回入れ替える」
+//    編成も探す（CT が 13 ターン以上なので 1 回だけ。サポートは入れ替えない）
+import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './types'
 
@@ -24,6 +26,8 @@ export interface SearchSettings extends SimOptions {
   timeLimitMs: number
   maxResults: number
   criteria: Criterion[]
+  /** 礼装スキルのオーダーチェンジを使う編成も探す */
+  allowOrderChange: boolean
 }
 
 export interface CePoolEntry {
@@ -62,6 +66,8 @@ export interface Solution {
 }
 
 export interface SearchProgress {
+  /** 'orderChange' = オーダーチェンジ編成の探索中 */
+  phase?: 'party' | 'orderChange'
   checkedParties: number
   totalParties: number
   candidates: number
@@ -211,7 +217,7 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
   const ownCount = plan.units.filter((u) => !u.isSupport).length
   const ceUsed = ownSlots.filter((c) => c).length
   return {
-    orderChange: 0,
+    orderChange: plan.skillUses.filter((u) => u.swapIn !== undefined).length,
     skills: svtSkills + mcSkills,
     mcSkills,
     npCount: sim.npCount,
@@ -248,6 +254,29 @@ export function compareSolutions(a: Metrics, b: Metrics, criteria: Criterion[]):
   return 0
 }
 
+function ocOf(plan: Plan): SkillUse | undefined {
+  return plan.skillUses.find((u) => u.swapIn !== undefined)
+}
+
+/** t ターン目に、その騎がスキルを使える（前衛にいる）か。下がる騎はそのターンの入れ替え前まで、出る騎は入れ替え後から */
+function actorFrontAt(plan: Plan, i: number, t: number): boolean {
+  const oc = ocOf(plan)
+  if (oc && i === oc.target) return t <= oc.turn
+  if (oc && i === oc.swapIn) return t >= oc.turn
+  return i < FRONT_SIZE
+}
+
+/** t ターン目に actor がスキルを使うとき、target を対象にできるか */
+function canTarget(plan: Plan, actor: number | 'mc', target: number, t: number): boolean {
+  const oc = ocOf(plan)
+  if (!oc) return target < FRONT_SIZE
+  // 下がる騎が入れ替え前に使うスキルは、まだ入れ替わっていない前衛にしか使えない
+  if (actor === oc.target && t === oc.turn) return target < FRONT_SIZE
+  if (target === oc.target) return t < oc.turn
+  if (target === oc.swapIn) return t >= oc.turn
+  return target < FRONT_SIZE
+}
+
 export class Planner {
   sims = 0
   private input: SearchInput
@@ -278,9 +307,11 @@ export class Planner {
 
     const addSkill = (actor: number | 'mc', slot: number, cd: number, needsTarget: boolean, base: Plan) => {
       for (let t = 1; t <= T; t++) {
+        if (actor !== 'mc' && !actorFrontAt(base, actor, t)) continue
         if (!cooldownFree(base.skillUses, actor, slot, t, cd)) continue
         const targets = needsTarget ? targetsFor() : [undefined]
         for (const target of targets) {
+          if (target !== undefined && !canTarget(base, actor, target, t)) continue
           const p = cloneplan(base)
           p.skillUses.push({ turn: t, actor, slot, target })
           out.push(p)
@@ -319,6 +350,8 @@ export class Planner {
       plan.units.forEach((u, i) => {
         if (plan.ces[i]) return
         const isNper = allNpers.includes(i)
+        // 控えの礼装は、その騎自身が宝具を撃つときの初期 NP などにしか意味がない
+        if (i >= FRONT_SIZE && !isNper) return
         const pool = u.isSupport ? this.supportCes : this.cePool.filter((c) => (usedCount.get(c.spec.equipId) ?? 0) < c.count).map((c) => c.spec)
         for (const ce of pool) {
           const sharesBuff = ce.effects.some((e) => e.target === 'ptAll' || e.target === 'ptOther')
@@ -381,7 +414,8 @@ export class Planner {
           seen.add(sig)
           const r = this.run(p)
           if (r.ok) successes.push(p)
-          else if (r.failKind !== 'cooldown' && r.progress > node.res.progress + EPS) next.push({ plan: p, res: r })
+          else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid' && r.progress > node.res.progress + EPS)
+            next.push({ plan: p, res: r })
         }
       }
       if (successes.length) break
@@ -401,12 +435,20 @@ export class Planner {
   }
 }
 
-/** wave ごとの宝具担当の組み合わせ（宝具回数の少ない順） */
-function npAssignments(party: UnitSpec[], input: SearchInput, ubOk: (actor: number, wave: number) => boolean): number[][][] {
+/**
+ * wave ごとの宝具担当の組み合わせ（宝具回数の少ない順）。
+ * allowed(w) は w 番目の wave で前衛にいる騎（party の index）。ubOk(actor, w) は上限チェック。
+ */
+function npAssignments(
+  party: UnitSpec[],
+  input: SearchInput,
+  allowed: (wave: number) => number[],
+  ubOk: (actor: number, wave: number) => boolean,
+): number[][][] {
   const waves = input.quest.waves
   const perWave: number[][][] = waves.map((enemies, w) => {
     const opts: number[][] = []
-    const dmg = party.map((u, i) => (u.np.damaging ? i : -1)).filter((i) => i >= 0)
+    const dmg = allowed(w).filter((i) => party[i].np.damaging)
     for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
       for (const perm of permutations(dmg, k)) {
         const aoe = perm.some((i) => party[i].np.aoe)
@@ -437,6 +479,9 @@ function npAssignments(party: UnitSpec[], input: SearchInput, ubOk: (actor: numb
   return out
 }
 
+/** 通常探索に使う時間の割合（オーダーチェンジ編成も探すときは、残りをそちらに回す） */
+const REGULAR_TIME_SHARE = 0.6
+
 export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution, void, unknown> {
   const started = Date.now()
   const { owned, supports, settings } = input
@@ -450,34 +495,67 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   for (const sup of supports) for (const pair of combinations(owned, 2)) parties.push([sup, ...pair])
   for (const sup of supports) if (owned.length < 2) parties.push([sup, ...owned])
 
+  const waveCount = input.quest.waves.length
+  const ocMcs = settings.allowOrderChange ? input.mcs.filter((m) => m.skills.some((s) => s.orderChange)) : []
+  const ocEnabled = ocMcs.length > 0 && waveCount >= 2
+  const regularLimit = settings.timeLimitMs * (ocEnabled ? REGULAR_TIME_SHARE : 1)
+
   const solutions: Solution[] = []
   const seen = new Set<string>()
   let checked = 0
   let candidates = 0
   const total = parties.length
   let lastYield = Date.now()
+  let phase: SearchProgress['phase'] = 'party'
+  const progress = (done: boolean): SearchProgress => ({
+    phase,
+    checkedParties: checked,
+    totalParties: total,
+    candidates,
+    found: solutions.length,
+    elapsedMs: Date.now() - started,
+    done,
+  })
+  const due = () => {
+    if (Date.now() - lastYield <= 200) return false
+    lastYield = Date.now()
+    return true
+  }
+
+  // 上限チェックの結果（同じ並びの前衛・同じ wave なら共通）
+  const ubCache = new Map<string, boolean>()
+  const ubCheck = (units: UnitSpec[], actor: number, wave: number) => {
+    const key = `${units.map((u) => u.key).join(',')}:${actor}:${wave}`
+    let v = ubCache.get(key)
+    if (v === undefined) {
+      v = upperBoundOk(units, actor, wave, input, virtualCe, wave === 0)
+      ubCache.set(key, v)
+    }
+    return v
+  }
+
+  const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
+    const sig = planSignature(plan)
+    if (seen.has(sig)) return
+    seen.add(sig)
+    const sol: Solution = { plan, sim: res, metrics: computeMetrics(plan, res, settings), signature: sig }
+    solutions.push(sol)
+    yield sol
+  }
 
   // まず上限チェックで候補を絞り込み、余裕の大きい編成から詳しく探す
   const viable: { party: UnitSpec[]; assigns: number[][][] }[] = []
   for (const party of parties) {
     checked++
     if (!party.some((u) => u.np.damaging)) continue
-    const ub = new Map<string, boolean>()
-    const ubOk = (actor: number, wave: number) => {
-      const k = `${actor}:${wave}`
-      if (!ub.has(k)) ub.set(k, upperBoundOk(party, actor, wave, input, virtualCe, wave === 0))
-      return ub.get(k)!
-    }
-    const assigns = npAssignments(party, input, ubOk)
+    const front = party.map((_, i) => i)
+    const assigns = npAssignments(party, input, () => front, (actor, wave) => ubCheck(party, actor, wave))
     if (assigns.length) {
       viable.push({ party, assigns })
       candidates++
     }
-    if (Date.now() - lastYield > 200) {
-      lastYield = Date.now()
-      yield { checkedParties: checked, totalParties: total, candidates, found: solutions.length, elapsedMs: Date.now() - started, done: false }
-    }
-    if (Date.now() - started > settings.timeLimitMs) break
+    if (due()) yield progress(false)
+    if (Date.now() - started > regularLimit) break
   }
 
   // 宝具担当が少ない（同じ人が撃ち続けられる）編成、サポート入りの編成を先に
@@ -488,25 +566,61 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   })
 
   for (const { party, assigns } of viable) {
-    if (Date.now() - started > settings.timeLimitMs || solutions.length >= settings.maxResults) break
+    if (Date.now() - started > regularLimit || solutions.length >= settings.maxResults) break
     for (const npOrder of assigns.slice(0, 12)) {
-      if (Date.now() - started > settings.timeLimitMs) break
+      if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [] }
       const results = [...planner.search(base, true), ...planner.search(base, false)]
-      for (const r of results) {
-        const sig = planSignature(r.plan)
-        if (seen.has(sig)) continue
-        seen.add(sig)
-        const metrics = computeMetrics(r.plan, r.res, settings)
-        const sol: Solution = { plan: r.plan, sim: r.res, metrics, signature: sig }
-        solutions.push(sol)
-        yield sol
-      }
-      if (Date.now() - lastYield > 200) {
-        lastYield = Date.now()
-        yield { checkedParties: checked, totalParties: total, candidates, found: solutions.length, elapsedMs: Date.now() - started, done: false }
+      for (const r of results) yield* record(r.plan, r.res)
+      if (due()) yield progress(false)
+    }
+  }
+
+  // オーダーチェンジ編成：前衛 3 騎＋控え 1 騎。s ターン目に前衛 1 騎（サポート以外）と控えを入れ替える
+  if (ocEnabled) {
+    phase = 'orderChange'
+    yield progress(false)
+    const limit = settings.timeLimitMs
+    const FRONT = Array.from({ length: FRONT_SIZE }, (_, i) => i)
+    search: for (const front of parties) {
+      if (front.length < FRONT_SIZE) continue
+      for (const back of owned) {
+        if (front.includes(back)) continue
+        // 宝具も役に立つスキルも無い騎を控えに入れても意味がない
+        if (!back.np.damaging && !back.skills.some((s) => s.relevant)) continue
+        const units = [...front, back]
+        for (let out = 0; out < FRONT_SIZE; out++) {
+          if (front[out].isSupport) continue
+          for (let swapTurn = 2; swapTurn <= waveCount; swapTurn++) {
+            if (Date.now() - started > limit || solutions.length >= settings.maxResults) break search
+            const swapWave = swapTurn - 1 // この wave から入れ替え後の前衛
+            const after = FRONT.map((i) => (i === out ? FRONT_SIZE : i))
+            const afterUnits = [...after.map((i) => units[i]), units[out]]
+            const ubOk = (actor: number, wave: number) =>
+              wave < swapWave
+                ? ubCheck(front, actor, wave)
+                : // 下がる騎のスキルも、入れ替え前に使えば後の wave に効く
+                  ubCheck(afterUnits, after.indexOf(actor), wave)
+            const assigns = npAssignments(units, input, (w) => (w < swapWave ? FRONT : after), ubOk)
+            checked++
+            if (!assigns.length) continue
+            candidates++
+            for (const mc of ocMcs) {
+              const slot = mc.skills.findIndex((s) => s.orderChange)
+              const ocUse: SkillUse = { turn: swapTurn, actor: 'mc', slot, target: out, swapIn: FRONT_SIZE }
+              for (const npOrder of assigns.slice(0, 6)) {
+                if (Date.now() - started > limit) break search
+                const base: Plan = { units, ces: units.map(() => null), mc, npOrder, skillUses: [ocUse] }
+                const results = [...planner.search(base, true), ...planner.search(base, false)]
+                // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
+                for (const r of results) if (ocOf(r.plan)) yield* record(r.plan, r.res)
+                if (due()) yield progress(false)
+              }
+            }
+          }
+        }
       }
     }
   }
-  yield { checkedParties: checked, totalParties: total, candidates, found: solutions.length, elapsedMs: Date.now() - started, done: true }
+  yield progress(true)
 }

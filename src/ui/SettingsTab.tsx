@@ -45,6 +45,14 @@ export function SettingsTab({
             殴りをクリティカルで計算する（スター 50 個以上ある前提）
           </label>
           <label>
+            <input
+              type="checkbox"
+              checked={s.allowOrderChange}
+              onChange={(e) => set({ allowOrderChange: e.target.checked })}
+            />
+            オーダーチェンジ（礼装スキル）で控えと入れ替える編成も探す（前衛 3 騎＋控え 1 騎・1 回のみ。サポートは入れ替えない前提）
+          </label>
+          <label>
             1 Wave あたりの宝具の最大数
             <NumberInput value={s.maxNpPerWave} min={1} max={3} width={44} onChange={(v) => set({ maxNpPerWave: v })} />
           </label>

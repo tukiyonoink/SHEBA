@@ -42,6 +42,8 @@ export interface Settings {
   criteria: Criterion[]
   /** サポートの礼装は所持礼装（限凸扱い）から選ぶ */
   supportCeFromOwned: boolean
+  /** 礼装スキルのオーダーチェンジを使う編成も探す */
+  allowOrderChange: boolean
 }
 
 export interface QuestRef {
@@ -74,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxResults: 100,
   criteria: ['orderChange', 'time', 'skills', 'freeCe', 'npCount'],
   supportCeFromOwned: true,
+  allowOrderChange: true,
 }
 
 /** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */

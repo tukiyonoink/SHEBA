@@ -13,7 +13,7 @@ type Grouped = Solution & { altMcs: string[] }
 
 const usesKey = (s: Solution) =>
   s.plan.skillUses
-    .map((u) => `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}`)
+    .map((u) => `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}:${u.swapIn ?? ''}`)
     .sort()
     .join(',')
 
@@ -109,6 +109,7 @@ export function SearchTab({ state }: { state: AppState }) {
         </div>
         {progress && (
           <p className="muted">
+            {progress.phase === 'orderChange' ? 'オーダーチェンジ編成を探索中・ ' : ''}
             編成チェック {progress.checkedParties.toLocaleString()} / {progress.totalParties.toLocaleString()}・ 候補{' '}
             {progress.candidates.toLocaleString()}・ 見つかった編成 {progress.found}
           </p>
@@ -136,6 +137,8 @@ export function SearchTab({ state }: { state: AppState }) {
 
 function skillLabel(sol: Solution, u: SkillUse): string {
   const p = sol.plan
+  if (u.swapIn !== undefined && u.target !== undefined)
+    return `[マスター] ${p.mc?.skills[u.slot]?.name ?? 'オーダーチェンジ'}: ${p.units[u.target].name}（前衛）⇄ ${p.units[u.swapIn].name}（控え）`
   const name =
     u.actor === 'mc'
       ? `[マスター] ${p.mc?.skills[u.slot]?.name ?? ''}`
@@ -148,6 +151,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
   const [open, setOpen] = useState(rank <= 3)
   const m = sol.metrics
   const p = sol.plan
+  const oc = p.skillUses.find((u) => u.swapIn !== undefined)
   return (
     <div className="solution">
       <div className="solution-head" onClick={() => setOpen((o) => !o)}>
@@ -160,6 +164,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
                 <div>
                   {u.name}
                   {u.isSupport && <span className="tag">サポート</span>}
+                  {oc && i === oc.swapIn && <span className="tag">控え（{oc.turn} ターン目に入れ替え）</span>}
                 </div>
                 <small className="muted">
                   {CLASS_LABEL[u.className] ?? u.className} / 礼装: {p.ces[i]?.name ?? '自由'}
@@ -171,6 +176,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
         </div>
         <div className="metrics">
           <span>約 {m.seconds} 秒</span>
+          {m.orderChange > 0 && <span>オーダーチェンジ {m.orderChange} 回</span>}
           <span>スキル {m.skills} 回</span>
           <span>宝具 {m.npCount} 回</span>
           {m.punches > 0 && <span>殴り {m.punches} 回</span>}

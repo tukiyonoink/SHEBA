@@ -215,6 +215,7 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     effects,
     relevant: effects.some(isRelevantEffect),
     needsTarget: effects.some((e) => e.target === 'ptOne'),
+    ...(skill.functions.some((f) => f.funcType === 'replaceMember') ? { orderChange: true } : {}),
   }
 }
 

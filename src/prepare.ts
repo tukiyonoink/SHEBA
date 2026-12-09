@@ -80,6 +80,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       timeLimitMs: state.settings.timeLimitSec * 1000,
       maxResults: state.settings.maxResults,
       criteria: state.settings.criteria,
+      allowOrderChange: state.settings.allowOrderChange,
     },
   }
 }
