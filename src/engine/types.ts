@@ -24,6 +24,18 @@ export interface Condition {
   holderNegative: boolean
 }
 
+/** クラス相性の上書き（overwriteClassRelation）。防御側として受けるときの値 */
+export interface RelationOverride {
+  /** 攻撃してくる側のクラス */
+  atkClass: string
+  /** バフを持つ（防御する）側のクラス */
+  defClass: string
+  /** 上書き後の相性倍率（千分率） */
+  rate: number
+  /** force = 常に上書き、min = 現在値より小さいときだけ、max = 現在値より大きいときだけ */
+  type: 'force' | 'min' | 'max'
+}
+
 export interface BuffEffect {
   kind: 'buff'
   target: TargetKind
@@ -35,6 +47,8 @@ export interface BuffEffect {
   cond: Condition
   /** 対象に必要な特性（functvals） */
   targetTraits: number[]
+  /** buffType が overwriteClassRelation のときの上書き内容 */
+  relations?: RelationOverride[]
 }
 
 export interface GaugeEffect {
@@ -140,6 +154,8 @@ export interface EnemySpec {
   /** NP 獲得補正（1000 = 1.0倍） */
   tdRate: number
   face?: string
+  /** 戦闘開始時から付いている防御系の常時効果（クラススキル等）。手入力の敵には無い */
+  passives?: BuffEffect[]
 }
 
 export interface QuestSpec {

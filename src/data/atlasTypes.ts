@@ -136,6 +136,8 @@ export interface QuestEnemy {
   svt: { id: number; name: string; className: string; attribute: string; face?: string }
   traits: Trait[]
   serverMod: { tdRate: number; tdAttackRate: number; starRate: number }
+  /** 敵のクラススキル等（常時効果）。能動スキルは AI 次第で使われるので扱わない */
+  classPassive?: { classPassive: NiceSkill[]; addPassive: NiceSkill[] }
 }
 
 export interface NiceQuestPhase {

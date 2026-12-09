@@ -8,6 +8,7 @@ import type {
   EnemySpec,
   McSpec,
   QuestSpec,
+  RelationOverride,
   Relations,
   SimOptions,
   UnitSpec,
@@ -42,6 +43,7 @@ interface ActiveBuff {
   until: number
   count: number
   cond: Condition
+  relations?: RelationOverride[]
 }
 
 interface UnitState {
@@ -141,7 +143,8 @@ function sumBuffs(
     if (b.until < turn || b.count === 0) continue
     if (!types.includes(b.buffType)) continue
     if (!condOk(b.cond, selfTraits, opTraits, holderTraits)) continue
-    const sign = b.buffType.startsWith('down') ? -1 : 1
+    // down〜 と sub〜（ダメージカット等）は、値が正でも減らす効果
+    const sign = /^(down|sub)/.test(b.buffType) ? -1 : 1
     total += sign * b.value
     if (used && b.count > 0) used.add(b)
   }
@@ -174,6 +177,31 @@ function attackTraits(u: UnitState, p: AttackParams): Set<number> {
   s.add(CARD_TRAIT[p.card])
   s.add(p.isNp ? CARD_TRAIT.np : 4008)
   return s
+}
+
+/** 敵の常時効果を、戦闘開始時から付いているバフにする */
+function enemyPassiveBuffs(spec: EnemySpec, traits: Set<number>): ActiveBuff[] {
+  const out: ActiveBuff[] = []
+  for (const p of spec.passives ?? []) {
+    if (p.rate < 1000) continue
+    if (p.targetTraits.length && !p.targetTraits.some((t) => traits.has(t))) continue
+    out.push({ buffType: p.buffType, value: p.value, until: Infinity, count: p.count, cond: p.cond, relations: p.relations })
+  }
+  return out
+}
+
+/** クラス相性。敵のクラス相性上書きがあれば反映する */
+function classTriangle(u: UnitState, e: EnemyState, rel: Relations, selfT: Set<number>, holderT: Set<number>): number {
+  let rate = rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000
+  for (const b of e.buffs) {
+    if (b.buffType !== 'overwriteClassRelation' || b.count === 0) continue
+    if (!condOk(b.cond, e.traits, selfT, holderT)) continue
+    for (const r of b.relations ?? []) {
+      if (r.atkClass !== u.spec.className || r.defClass !== e.spec.className) continue
+      rate = r.type === 'force' ? r.rate : r.type === 'min' ? Math.min(rate, r.rate) : Math.max(rate, r.rate)
+    }
+  }
+  return rate
 }
 
 /** 攻撃 1 回分の計算条件を、バフ・相性から組み立てる（最低乱数） */
@@ -224,7 +252,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     damageRate: p.isNp ? p.npMultiplier : 1000,
     npSpecificAttackRate: p.superCorrection,
     classAttackRate: rel.classAttackRate[u.spec.className] ?? 1000,
-    classAdvantage: rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000,
+    classAdvantage: classTriangle(u, e, rel, selfT, enemyHolderT),
     attributeAdvantage: rel.attributeRelation[u.spec.attribute]?.[e.spec.attribute] ?? 1000,
     isNp: p.isNp,
     chainPos: p.position + 1,
@@ -301,7 +329,10 @@ export class Battle {
 
   loadWave(w: number) {
     const all = this.quest.waves[w] ?? []
-    const states = all.map((spec) => ({ spec, hp: spec.hp, traits: new Set(spec.traits), buffs: [] as ActiveBuff[] }))
+    const states = all.map((spec) => {
+      const traits = new Set(spec.traits)
+      return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits) }
+    })
     this.enemies = states.slice(0, 3)
     this.reserve = states.slice(3)
   }

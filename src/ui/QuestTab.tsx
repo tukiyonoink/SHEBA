@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
 import type { FreeQuestWar } from '../data/atlas'
 import { questFromPhase } from '../engine/quest'
-import type { EnemySpec } from '../engine/types'
+import type { BuffEffect, EnemySpec } from '../engine/types'
 import type { AppState } from '../store'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, Face, NumberInput, Section, useAsync } from './common'
 
@@ -144,6 +144,11 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
                         {e.hp.toLocaleString()}
                         {e.tdRate !== 1000 && ` / NP補正 ${e.tdRate / 10}%`}
                       </small>
+                      {e.passives && e.passives.length > 0 && (
+                        <small className="muted" style={{ display: 'block' }}>
+                          常時効果: {e.passives.map(passiveLabel).join('、')}
+                        </small>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -162,6 +167,28 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
       </Section>
     </div>
   )
+}
+
+const PASSIVE_LABEL: Record<string, (v: number) => string> = {
+  subSelfdamage: (v) => `ダメージカット ${v}`,
+  addSelfdamage: (v) => `被ダメージ +${v}`,
+  upDefence: (v) => `防御力 +${v / 10}%`,
+  downDefence: (v) => `防御力 -${v / 10}%`,
+  upDefencecommandall: (v) => `カード耐性 +${v / 10}%`,
+  downDefencecommandall: (v) => `カード耐性 -${v / 10}%`,
+  upDefenceCommanddamage: (v) => `カード耐性 +${v / 10}%`,
+  downDefenceCommanddamage: (v) => `カード耐性 -${v / 10}%`,
+  upDefenceCommandnp: (v) => `NP獲得カード耐性 +${v / 10}%`,
+  downDefenceCommandnp: (v) => `NP獲得カード耐性 -${v / 10}%`,
+  upSpecialdefence: (v) => `特殊耐性 ${v / 10}%`,
+  downSpecialdefence: (v) => `特殊耐性 -${v / 10}%`,
+  upDefenceNpdamage: (v) => `宝具威力耐性 +${v / 10}%`,
+  downDefenceNpdamage: (v) => `宝具威力耐性 -${v / 10}%`,
+}
+
+function passiveLabel(p: BuffEffect): string {
+  if (p.buffType === 'overwriteClassRelation') return 'クラス相性の上書き'
+  return (PASSIVE_LABEL[p.buffType]?.(p.value) ?? p.buffType) + (p.cond.op.length || p.cond.self.length ? '（条件つき）' : '')
 }
 
 /** 章 ID から部を判定する */

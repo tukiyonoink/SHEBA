@@ -21,6 +21,7 @@ import {
   slimEquip,
   slimMysticCode,
   slimServant,
+  slimSkill,
 } from './slim'
 import type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary } from './slim'
 
@@ -29,7 +30,7 @@ export type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary }
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -237,6 +238,10 @@ export const getQuestPhase = (questId: number, phase: number) =>
           svt: { id: e.svt.id, name: e.svt.name, className: e.svt.className, attribute: e.svt.attribute, face: e.svt.face },
           traits: e.traits,
           serverMod: e.serverMod,
+          classPassive: {
+            classPassive: (e.classPassive?.classPassive ?? []).map((s) => slimSkill(s)),
+            addPassive: (e.classPassive?.addPassive ?? []).map((s) => slimSkill(s)),
+          },
         })),
       })),
     } satisfies NiceQuestPhase

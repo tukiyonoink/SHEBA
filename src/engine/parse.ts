@@ -7,6 +7,7 @@ import type {
   Condition,
   Effect,
   McSpec,
+  RelationOverride,
   SkillSpec,
   TargetKind,
   UnitSpec,
@@ -104,6 +105,23 @@ function buildCondition(buff: NiceFunction['buffs'][number]): Condition {
   }
 }
 
+const RELATION_TYPE: Record<string, RelationOverride['type']> = {
+  overwriteForce: 'force',
+  // Atlas の名前と挙動が逆に見えるが、ゲームの挙動（Chaldea の実装）に合わせる
+  overwriteMoreThanTarget: 'min',
+  overwriteLessThanTarget: 'max',
+}
+
+/** overwriteClassRelation の script から、防御側として受けるときの上書きだけを取り出す */
+function relationOverrides(buff: NiceFunction['buffs'][number]): RelationOverride[] {
+  const script = (buff.script ?? {}) as { relationId?: { defSide?: Record<string, Record<string, { damageRate: number; type: string }>> } }
+  const out: RelationOverride[] = []
+  for (const [atkClass, defs] of Object.entries(script.relationId?.defSide ?? {}))
+    for (const [defClass, d] of Object.entries(defs))
+      out.push({ atkClass, defClass, rate: d.damageRate, type: RELATION_TYPE[d.type] ?? 'force' })
+  return out
+}
+
 /** 1 つの function を、指定したパラメータ（スキルレベル等）で Effect に変換する */
 export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effect[] {
   if (!sval) return []
@@ -126,6 +144,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
         rate,
         cond: buildCondition(buff),
         targetTraits,
+        ...(buff.type === 'overwriteClassRelation' ? { relations: relationOverrides(buff) } : {}),
       },
     ]
   }
