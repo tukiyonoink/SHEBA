@@ -1,0 +1,53 @@
+# SHEBA 引き継ぎメモ
+
+FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。公開先: https://tukiyonoink.github.io/SHEBA/
+
+ユーザーへの返答は日本語で。
+
+## 運用ルール（ユーザー了承済み）
+
+- 変更したら作業ブランチに push し、**毎回 `main` にも反映してよい**（`git push origin <branch>:main`）。push 後は Actions の「Deploy to GitHub Pages」が成功したか確認する。
+- 判断が必要な細部はこちらで決めて進めてよい。
+- **デザインは現状維持**（AppMedia 風への寄せは取りやめた）。
+- データは手動更新のみ（定期実行なし）。Actions の「Run workflow」で `main` を実行すると最新データで再デプロイされる。
+- コミットやコードにモデル名を書かない。
+
+## 技術構成
+
+- Vite 8 + React 19 + TypeScript（`erasableSyntaxOnly`：コンストラクタ引数プロパティは不可）、vitest、oxlint、idb-keyval。`vite.config.ts` は `base: './'`。
+- 確認コマンド：`npx tsc -b` / `npm test` / `npm run build`
+- データ：Atlas Academy API（JP）。`npm run data`（= `node scripts/fetch-data.ts`、Node ≥22.18）で、軽量化した JSON を `public/data/JP` に生成する。このディレクトリは gitignore 済みで、CI がビルド時に生成する。サンドボックスで実行するときは `NODE_USE_ENV_PROXY=1` を付ける。
+  - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）。
+  - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
+- 探索は Web Worker（`src/search.worker.ts`）で実行する。
+
+## 主なファイル
+
+- `src/engine/`
+  - `battle.ts`：戦闘シミュレータ
+  - `search.ts`：編成探索
+  - `parse.ts`：Atlas データからスペックへの変換
+  - `quest.ts`
+  - `types.ts`
+- `src/data/`
+  - `atlas.ts`：ローダーとキャッシュ
+  - `slim.ts`：データの軽量化
+  - `atlasTypes.ts`
+- `src/ui/`：画面ごとのタブ
+  - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示）、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
+- `src/store.ts`：状態を localStorage のキー `sheba:state:v1` に保存する
+- `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う
+
+## 計算と探索の前提
+
+- 乱数は最低値（0.9）で計算する。ダメージは hit ごとに切り捨てる。オーバーキル判定は保守的（とどめの hit は数えない）。
+- バフ値は千分率。NP ゲージは 10000 = 100%。成功率 1000 未満のバフは無視する。
+- 殴り判定は既定 OFF。ON のときは、前衛で最も弱いサーヴァントの最弱カードで残った敵を倒せるかを見る（カード固定効果があればどのカードでも可）。クリティカルはスター 50 以上を前提とする。
+- 3 人編成（サポートは 1 枠まで）を全列挙し、上限値で枝刈りする。その後、各 wave の NP 割り当てを決め、不足するターンにスキル・礼装・マスタースキルを足して修復し、最後に不要な行動を削る。
+- 評価順：オダチェン・自爆の少なさ → スキル数 → 演出時間 → 礼装の空き枠。この順は設定で並べ替えられる。
+- 未対応：オーダーチェンジ、クラススコアの部分取得、敵のパッシブ、NP の代わりにクリティカルで倒す編成の探索。ダメージ式の実機検証もまだ。
+
+## 開発メモ
+
+- 実データを使うテストは `LIVE=1` のときだけ動く（`live.test.ts`、`perf.test.ts`）。
+- 画面確認は Playwright（プリインストール済み）で `vite preview` を開いて行う。
