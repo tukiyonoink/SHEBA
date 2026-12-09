@@ -4,7 +4,7 @@
 フリークエストなどを **最低乱数で 1 Wave 1 ターンずつ倒しきれる編成** を探す Web ツールです（非公式）。
 
 ゲームデータは [Atlas Academy](https://atlasacademy.io/) の API（日本版）から取得します。
-サーヴァント・概念礼装・マスター礼装・クラススコアはビルド時に必要な項目だけを取り出してサイトに同梱し（毎日自動更新）、
+サーヴァント・概念礼装・マスター礼装・クラススコアはビルド時に必要な項目だけを取り出してサイトに同梱し（公開のたびに最新を取得）、
 クエストの敵編成だけはブラウザから API を直接呼びます。
 入力した所持データはブラウザ（localStorage）にだけ保存され、サーバーには送信されません。
 
@@ -58,5 +58,6 @@ npm run build    # dist/ に静的ファイルを出力
 
 ## 公開
 
-`main` ブランチへの push 時と毎日 1 回、GitHub Actions でゲームデータを取り直してビルドし、GitHub Pages に公開します
+`main` ブランチへの push 時に、GitHub Actions でゲームデータを取り直してビルドし、GitHub Pages に公開します。
+ゲームデータだけ更新したいときは、GitHub の Actions タブ → 「Deploy to GitHub Pages」→「Run workflow」で手動実行してください
 （リポジトリの Settings → Pages → Source を「GitHub Actions」にしておく必要があります）。
