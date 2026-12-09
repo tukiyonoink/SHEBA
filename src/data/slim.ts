@@ -1,0 +1,151 @@
+// Atlas のデータから計算に使う項目だけを残して軽くする。
+// ブラウザ（API から直接取得する場合）と、ビルド時のデータ生成スクリプトの両方で使う。
+import type {
+  BasicServant,
+  NiceClassBoard,
+  NiceEquip,
+  NiceFunction,
+  NiceMysticCode,
+  NiceServant,
+  NiceSkill,
+} from './atlasTypes'
+
+export interface EquipSummary {
+  id: number
+  collectionNo: number
+  name: string
+  rarity: number
+  atkBase: number
+  atkMax: number
+  skills: NiceSkill[]
+  face?: string
+}
+
+export interface MysticCodeSummary {
+  id: number
+  name: string
+  maxLv: number
+  skills: NiceSkill[]
+}
+
+export interface ClassBoardSummary {
+  id: number
+  name: string
+  classes: { classId: number; className: string }[]
+  squares: { id: number; skillType: string; targetSkill: NiceSkill }[]
+}
+
+/** 戦闘に関係しない（イベントドロップ・経験値など）function は落とす */
+const NON_BATTLE_FUNC = /^(eventDrop|eventPoint|eventFortification|friendPoint|userEquipExp|expUp|servantFriendship|qpDrop|qpUp|enemyEncount|classDrop|addBattlePoint|none$)/
+
+export function slimFunc(f: NiceFunction): NiceFunction {
+  return {
+    funcId: f.funcId,
+    funcType: f.funcType,
+    funcTargetType: f.funcTargetType,
+    funcTargetTeam: f.funcTargetTeam,
+    functvals: (f.functvals ?? []).map((t) => ({ id: t.id, name: t.name })),
+    funcquestTvals: (f.funcquestTvals ?? []).map((t) => ({ id: t.id, name: t.name })),
+    buffs: f.buffs.map((b) => ({
+      id: b.id,
+      name: b.name,
+      type: b.type,
+      ckSelfIndv: b.ckSelfIndv.map((t) => ({ id: t.id, name: t.name })),
+      ckOpIndv: b.ckOpIndv.map((t) => ({ id: t.id, name: t.name })),
+      script: b.script,
+    })),
+    svals: f.svals,
+    svals2: f.svals2,
+    svals3: f.svals3,
+    svals4: f.svals4,
+    svals5: f.svals5,
+  }
+}
+
+export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
+  return {
+    id: s.id,
+    num: s.num,
+    name: s.name,
+    priority: s.priority,
+    condQuestId: s.condQuestId,
+    condLimitCount: s.condLimitCount,
+    coolDown: s.coolDown,
+    functions: s.functions.filter((f) => !dropNonBattle || !NON_BATTLE_FUNC.test(f.funcType)).map(slimFunc),
+    icon: s.icon,
+  }
+}
+
+export function slimServant(s: NiceServant): NiceServant {
+  return {
+    id: s.id,
+    collectionNo: s.collectionNo,
+    name: s.name,
+    className: s.className,
+    rarity: s.rarity,
+    attribute: s.attribute,
+    traits: s.traits.map((t) => ({ id: t.id, name: t.name })),
+    cards: s.cards,
+    hitsDistribution: s.hitsDistribution,
+    atkGrowth: s.atkGrowth,
+    lvMax: s.lvMax,
+    skills: s.skills.map((x) => slimSkill(x)),
+    classPassive: s.classPassive.map((x) => slimSkill(x)),
+    appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: slimSkill(a.skill) })),
+    noblePhantasms: s.noblePhantasms.map((np) => ({
+      id: np.id,
+      num: np.num,
+      name: np.name,
+      card: np.card,
+      priority: np.priority,
+      npDistribution: np.npDistribution,
+      npGain: np.npGain,
+      functions: np.functions.map(slimFunc),
+      effectFlags: np.effectFlags,
+    })),
+  }
+}
+
+export function isPlayableServant(s: { collectionNo: number; type: string }) {
+  return s.collectionNo > 0 && (s.type === 'normal' || s.type === 'heroine')
+}
+
+export function slimBasicServant(s: BasicServant): BasicServant {
+  return {
+    id: s.id,
+    collectionNo: s.collectionNo,
+    name: s.name,
+    className: s.className,
+    rarity: s.rarity,
+    face: s.face,
+    type: s.type,
+  }
+}
+
+export function slimEquip(e: NiceEquip): EquipSummary {
+  return {
+    id: e.id,
+    collectionNo: e.collectionNo,
+    name: e.name,
+    rarity: e.rarity,
+    atkBase: e.atkBase,
+    atkMax: e.atkMax,
+    skills: e.skills.map((s) => slimSkill(s, true)),
+    face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,
+  }
+}
+
+export function slimMysticCode(m: NiceMysticCode): MysticCodeSummary {
+  return { id: m.id, name: m.name, maxLv: m.maxLv, skills: m.skills.map((s) => slimSkill(s)) }
+}
+
+export function slimClassBoard(b: NiceClassBoard): ClassBoardSummary {
+  return {
+    id: b.id,
+    name: b.name,
+    classes: b.classes.map((c) => ({ classId: c.classId, className: c.className })),
+    squares: b.squares
+      .filter((sq) => sq.skillType === 'passive' && sq.targetSkill)
+      .map((sq) => ({ id: sq.id, skillType: sq.skillType, targetSkill: slimSkill(sq.targetSkill!) })),
+  }
+}

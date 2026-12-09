@@ -3,7 +3,9 @@
 所持サーヴァント・概念礼装・マスター礼装・クラススコアの育成状況から、
 フリークエストなどを **最低乱数で 1 Wave 1 ターンずつ倒しきれる編成** を探す Web ツールです（非公式）。
 
-ゲームデータは [Atlas Academy](https://atlasacademy.io/) の API（日本版）からブラウザで直接取得します。
+ゲームデータは [Atlas Academy](https://atlasacademy.io/) の API（日本版）から取得します。
+サーヴァント・概念礼装・マスター礼装・クラススコアはビルド時に必要な項目だけを取り出してサイトに同梱し（毎日自動更新）、
+クエストの敵編成だけはブラウザから API を直接呼びます。
 入力した所持データはブラウザ（localStorage）にだけ保存され、サーバーには送信されません。
 
 ## 使い方
@@ -38,6 +40,7 @@
 
 ```bash
 npm install
+npm run data     # ゲームデータを取得して public/data/ に保存（無くても API から直接読むので動く）
 npm run dev      # 開発サーバー
 npm test         # 単体テスト
 LIVE=1 NODE_USE_ENV_PROXY=1 npx vitest run src/engine/__tests__/live.test.ts --silent=false  # 実データでの確認
@@ -46,7 +49,8 @@ npm run build    # dist/ に静的ファイルを出力
 
 構成:
 
-- `src/data/` — Atlas Academy API の取得とキャッシュ（IndexedDB）
+- `scripts/fetch-data.ts` — ビルド時のゲームデータ生成（Node 22.18 以上）
+- `src/data/` — データの取得（同梱データ優先・無ければ API）とキャッシュ（IndexedDB）
 - `src/engine/parse.ts` — スキル・宝具・礼装を計算用の効果に変換
 - `src/engine/battle.ts` — ダメージ・NP 獲得・バフの計算とシミュレーション
 - `src/engine/search.ts` — 編成の列挙・枝刈り・スキル/礼装の割り当て探索
@@ -54,5 +58,5 @@ npm run build    # dist/ に静的ファイルを出力
 
 ## 公開
 
-`main` ブランチに push すると GitHub Actions でビルドされ、GitHub Pages に公開されます
+`main` ブランチへの push 時と毎日 1 回、GitHub Actions でゲームデータを取り直してビルドし、GitHub Pages に公開します
 （リポジトリの Settings → Pages → Source を「GitHub Actions」にしておく必要があります）。

@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # ゲームデータを毎日取り直して再公開する（日本時間 4:23 ごろ）
+  schedule:
+    - cron: '23 19 * * *'
 
 permissions:
   contents: read
@@ -25,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run data
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -37,7 +37,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
           周回に使う礼装を登録してください（カレイドスコープ、ブラック・グレイル など）。未登録の枠は「自由枠」（ATK 0）として扱います。
           未凸の礼装は Lv1 の ATK で計算します。
         </p>
-        {!load && <button onClick={() => setLoad(true)}>礼装データを読み込む（初回のみ約 20MB）</button>}
+        {!load && <button onClick={() => setLoad(true)}>礼装データを読み込む</button>}
         {loading && load && <p className="muted">礼装データを読み込み中…</p>}
         {error && <p className="error">読み込み失敗: {error}</p>}
         {data && (
