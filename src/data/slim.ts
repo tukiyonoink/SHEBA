@@ -211,3 +211,30 @@ export function slimFreeQuestWars(wars: NiceWarFull[]): FreeQuestWar[] {
   }
   return out
 }
+
+export interface EventWar {
+  id: number
+  name: string
+  banner?: string
+  eventId: number
+  /** イベントの開始日時（UNIX 秒） */
+  startedAt: number
+}
+
+/** イベントの章を、バナー画像つきで新しい順に並べる */
+export function slimEventWars(
+  wars: { id: number; longName: string; banner?: string | null; eventId: number }[],
+  events: { id: number; startedAt: number }[],
+): EventWar[] {
+  const start = new Map(events.map((e) => [e.id, e.startedAt]))
+  return wars
+    .filter((w) => w.eventId && start.has(w.eventId) && w.longName.trim())
+    .map((w) => ({
+      id: w.id,
+      name: w.longName.replace(/\n/g, ' '),
+      banner: w.banner ?? undefined,
+      eventId: w.eventId,
+      startedAt: start.get(w.eventId)!,
+    }))
+    .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id)
+}

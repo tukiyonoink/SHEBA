@@ -19,13 +19,14 @@ import {
   slimBasicServant,
   slimClassBoard,
   slimEquip,
+  slimEventWars,
   slimMysticCode,
   slimServant,
   slimSkill,
 } from './slim'
-import type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary } from './slim'
+import type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
-export type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary } from './slim'
+export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
@@ -191,6 +192,18 @@ export const getRelations = () =>
 /** フリークエストのある章（同梱データのみ。無ければ null） */
 export const getFreeQuestWars = (): Promise<FreeQuestWar[] | null> =>
   cached('free_quest_wars', () => staticOrApi<FreeQuestWar[] | null>('free_quest_wars.json', async () => null))
+
+/** イベントの章（バナーつき、新しい順）。同梱データが無いときはバナー無しで API から作る */
+export const getEventWars = (): Promise<EventWar[]> =>
+  cached('event_wars', () =>
+    staticOrApi('event_wars.json', async () => {
+      const [wars, events] = await Promise.all([
+        fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`),
+        fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`),
+      ])
+      return slimEventWars(wars, events)
+    }),
+  )
 
 export const getWars = () =>
   cached('wars', async () => {

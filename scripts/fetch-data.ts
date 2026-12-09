@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
 import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
 import {
+  slimEventWars,
   slimFreeQuestWars,
   isPlayableServant,
   slimBasicServant,
@@ -77,6 +78,8 @@ async function main() {
   console.log('free quests…')
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
   total += await save('free_quest_wars.json', slimFreeQuestWars(wars))
+  const events = await fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`)
+  total += await save('event_wars.json', slimEventWars(wars, events))
 
   const meta = {
     region: REGION,

@@ -151,3 +151,4 @@ footer a { color: inherit; }
 .notes { margin-top: 12px; }
 .bond-group { margin-top: 16px; padding-top: 4px; border-top: 2px solid var(--line); }
 .bond-group h3 { color: #d0679a; }
+.more-btn { margin-top: 8px; width: 100%; }

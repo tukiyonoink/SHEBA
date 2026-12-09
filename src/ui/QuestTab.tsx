@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
+import { getEventWars, getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
 import type { FreeQuestWar } from '../data/atlas'
 import { questFromPhase } from '../engine/quest'
 import type { BuffEffect, EnemySpec } from '../engine/types'
@@ -319,6 +319,9 @@ function WaveEditor({ enemies, onChange }: { enemies: EnemySpec[]; onChange: (e:
   )
 }
 
+/** 最初に表示するイベントの数（残りは「もっと見る」で開く） */
+const EVENT_WARS_SHOWN = 12
+
 /** イベントなどフリークエスト以外のクエスト、または ID 直接指定 */
 function OtherQuestPicker({
   open,
@@ -331,6 +334,8 @@ function OtherQuestPicker({
 }) {
   const [shown, setShown] = useState(false)
   const wars = useAsync(() => (shown || open ? getWars() : Promise.resolve([])), [shown, open])
+  const eventWars = useAsync(() => (shown || open ? getEventWars() : Promise.resolve([])), [shown, open])
+  const [showAll, setShowAll] = useState(false)
   const [warId, setWarId] = useState<number | null>(null)
   const [allTypes, setAllTypes] = useState(false)
   const quests = useAsync(() => (warId ? getWarQuests(warId) : Promise.resolve([])), [warId])
@@ -347,6 +352,28 @@ function OtherQuestPicker({
     <Section title="その他のクエスト（イベント等）・ID 指定">
       <details open={open} onToggle={(e) => setShown((e.target as HTMLDetailsElement).open)}>
         <summary className="muted">開く</summary>
+        {eventWars.data && eventWars.data.length > 0 && (
+          <div className="war-part" style={{ marginTop: 8 }}>
+            <h3>イベント（新しい順）</h3>
+            <div className="war-grid">
+              {(showAll ? eventWars.data : eventWars.data.slice(0, EVENT_WARS_SHOWN)).map((w) => (
+                <button
+                  key={w.id}
+                  className={`war ${w.id === warId ? 'active' : ''}`}
+                  title={w.name}
+                  onClick={() => setWarId(w.id === warId ? null : w.id)}
+                >
+                  <WarBanner src={w.banner} name={w.name} />
+                </button>
+              ))}
+            </div>
+            {eventWars.data.length > EVENT_WARS_SHOWN && (
+              <button className="more-btn" onClick={() => setShowAll(!showAll)}>
+                {showAll ? '閉じる' : `もっと見る（残り ${eventWars.data.length - EVENT_WARS_SHOWN} 件）`}
+              </button>
+            )}
+          </div>
+        )}
         <div className="row wrap" style={{ marginTop: 8 }}>
           <select value={warId ?? ''} onChange={(e) => setWarId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">章・イベントを選択</option>
@@ -362,6 +389,11 @@ function OtherQuestPicker({
           </label>
         </div>
         {quests.loading && warId && <p className="muted">読み込み中…</p>}
+        {warId && quests.data && !quests.loading && !quests.data.some((q) => allTypes || q.type === 'free') && (
+          <p className="muted">
+            {quests.data.length ? 'フリークエストがありません（「フリー以外も表示」で他のクエストを表示）。' : 'クエストがありません。'}
+          </p>
+        )}
         {quests.data && quests.data.length > 0 && (
           <ul className="quest-list">
             {quests.data
