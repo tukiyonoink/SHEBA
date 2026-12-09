@@ -18,6 +18,8 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
 export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const freeWars = useAsync(getFreeQuestWars, [])
   const [freeWarId, setFreeWarId] = useState<number | null>(null)
+  // フリークエストを選択済みなら章の一覧をたたむ
+  const [collapsed, setCollapsed] = useState(true)
   // 選択中のクエストがあれば、その章を開いた状態で表示する
   useEffect(() => {
     if (freeWarId !== null || !state.quest || !freeWars.data) return
@@ -33,12 +35,39 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
   const setQuest = (questId: number, phase: number) => update((s) => ({ ...s, quest: { questId, phase }, customWaves: null }))
   const waves: EnemySpec[][] | undefined = state.customWaves ?? current.data?.waves
   const selectedWar = freeWars.data?.find((w) => w.id === freeWarId)
+  const chosenWar = state.quest ? freeWars.data?.find((w) => w.quests.some((q) => q.id === state.quest!.questId)) : undefined
+  const chosenQuest = chosenWar?.quests.find((q) => q.id === state.quest!.questId)
+  const folded = collapsed && !!chosenQuest
 
   return (
     <div>
       {freeWars.data && (
-        <Section title="フリークエスト">
-          {groupWarsByPart(freeWars.data).map(([part, wars]) => (
+        <Section
+          title="フリークエスト"
+          actions={chosenQuest && !folded && <button onClick={() => setCollapsed(true)}>たたむ</button>}
+        >
+          {folded && chosenWar && chosenQuest && (
+            <div className="quest-folded">
+              <button className="war active" title={chosenWar.name} onClick={() => setCollapsed(false)}>
+                <WarBanner src={chosenWar.banner} name={chosenWar.name} />
+              </button>
+              <div className="quest-folded-info">
+                <div>
+                  {chosenQuest.spotName} / {chosenQuest.name}
+                  {chosenQuest.phases.length > 1 && <small className="muted">（進行度 {state.quest!.phase}）</small>}
+                </div>
+                <button
+                  onClick={() => {
+                    setFreeWarId(chosenWar.id)
+                    setCollapsed(false)
+                  }}
+                >
+                  クエストを変更
+                </button>
+              </div>
+            </div>
+          )}
+          {!folded && groupWarsByPart(freeWars.data).map(([part, wars]) => (
             <div key={part} className="war-part">
               <h3>{part}</h3>
               <div className="war-grid">
@@ -55,7 +84,7 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
               </div>
             </div>
           ))}
-          {selectedWar && (
+          {!folded && selectedWar && (
             <>
               <h3 className="war-title">{selectedWar.name}</h3>
               <ul className="quest-list">
@@ -64,7 +93,13 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
                   const selected = state.quest?.questId === q.id
                   return (
                     <li key={q.id} className={selected ? 'selected' : ''}>
-                      <button className="quest-main" onClick={() => setQuest(q.id, last)}>
+                      <button
+                        className="quest-main"
+                        onClick={() => {
+                          setQuest(q.id, last)
+                          setCollapsed(true)
+                        }}
+                      >
                         {q.spotName} / {q.name}
                       </button>
                       {q.phases.length > 1 && (
@@ -73,7 +108,10 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
                             <button
                               key={p}
                               className={selected && state.quest!.phase === p ? 'active' : ''}
-                              onClick={() => setQuest(q.id, p)}
+                              onClick={() => {
+                                setQuest(q.id, p)
+                                setCollapsed(true)
+                              }}
                             >
                               {p}
                             </button>

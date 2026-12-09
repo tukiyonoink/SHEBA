@@ -19,6 +19,8 @@ export interface EquipSummary {
   atkMax: number
   skills: NiceSkill[]
   face?: string
+  /** 絆礼装 */
+  bond?: boolean
 }
 
 export interface MysticCodeSummary {
@@ -153,6 +155,7 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     atkMax: e.atkMax,
     skills: e.skills.map((s) => slimSkill(s, true)),
     face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,
+    ...(e.flag === 'svtEquipFriendShip' ? { bond: true } : {}),
   }
 }
 

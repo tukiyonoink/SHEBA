@@ -6,7 +6,7 @@ import { buildCe, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
 import { Face, NumberInput, Section, useAsync } from './common'
-import { FilterChips } from './ServantGrid'
+import { ClearButton, FilterChips } from './ServantGrid'
 
 type Tag = 'startNp' | 'npDmg' | 'atk' | 'buster' | 'arts' | 'quick' | 'npGain' | 'crit' | 'power'
 
@@ -92,11 +92,19 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
       .sort((a, b) => b.equip.collectionNo - a.equip.collectionNo)
     const byRarity = new Map<number, CeInfo[]>()
-    for (const c of list) byRarity.set(c.equip.rarity, [...(byRarity.get(c.equip.rarity) ?? []), c])
-    return [...byRarity.entries()].sort((a, b) => b[0] - a[0])
+    const bond: CeInfo[] = []
+    for (const c of list) {
+      if (c.equip.bond) bond.push(c)
+      else byRarity.set(c.equip.rarity, [...(byRarity.get(c.equip.rarity) ?? []), c])
+    }
+    // 絆礼装は別枠でまとめる
+    const out: [string, CeInfo[]][] = [...byRarity.entries()].sort((a, b) => b[0] - a[0]).map(([r, l]) => ['★'.repeat(r), l])
+    if (bond.length) out.push(['絆礼装', bond])
+    return out
   }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered])
 
   const setCes = (fn: (l: CeEntry[]) => CeEntry[]) => update((s) => ({ ...s, ces: fn(s.ces) }))
+  const clear = (ids: number[]) => setCes((l) => l.filter((c) => !ids.includes(c.equipId)))
   const toggle = (id: number) =>
     setCes((l) => (l.some((c) => c.equipId === id) ? l.filter((c) => c.equipId !== id) : [...l, { equipId: id, mlb: true, count: 1 }]))
 
@@ -138,14 +146,19 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                 登録済みのみ
               </label>
             </div>
-            {groups.map(([rarity, list]) => (
-              <div key={rarity} className="rarity-group">
+            {groups.map(([label, list]) => (
+              <div key={label} className={`rarity-group ${label === '絆礼装' ? 'bond-group' : ''}`}>
                 <h3>
-                  {'★'.repeat(rarity)}
+                  {label}
                   <small className="muted">
                     {' '}
                     {list.filter((c) => registered.has(c.equip.id)).length} / {list.length}
                   </small>
+                  <ClearButton
+                    ids={list.filter((c) => registered.has(c.equip.id)).map((c) => c.equip.id)}
+                    label={label}
+                    onClear={clear}
+                  />
                 </h3>
                 <div className="svt-grid">
                   {list.map((c) => (

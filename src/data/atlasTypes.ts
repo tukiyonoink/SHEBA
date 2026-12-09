@@ -107,6 +107,8 @@ export interface NiceEquip {
   atkBase: number
   atkMax: number
   lvMax: number
+  /** svtEquipFriendShip = 絆礼装 */
+  flag?: string
   skills: NiceSkill[]
   extraAssets?: { faces?: { equip?: Record<string, string> } }
 }

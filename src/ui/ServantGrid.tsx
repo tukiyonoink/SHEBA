@@ -84,10 +84,18 @@ const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.cla
 export function ServantGrid({
   selected,
   onToggle,
+  onClear,
+  pinned,
+  pinnedTitle,
 }: {
   /** 登録済みのサーヴァント ID と登録数 */
   selected: Map<number, number>
   onToggle: (s: BasicServant, registered: boolean) => void
+  /** レアリティごとのクリア（表示中のサーヴァントの登録をまとめて解除） */
+  onClear?: (ids: number[]) => void
+  /** 一番上に別枠で並べるサーヴァント（図鑑番号）。下の一覧にも残す */
+  pinned?: number[]
+  pinnedTitle?: string
 }) {
   const { data, error, loading } = useBasicServants()
   const [rarities, setRarities] = useState<number[]>([])
@@ -117,6 +125,12 @@ export function ServantGrid({
     return [...byRarity.entries()].sort((a, b) => b[0] - a[0])
   }, [data, rarities, classes, npCards, npTargets, decks, attrs, q, onlySelected, selected])
 
+  const pinnedList = useMemo(() => {
+    if (!data || !pinned) return []
+    const byNo = new Map(data.map((s) => [s.collectionNo, s]))
+    return pinned.map((no) => byNo.get(no)).filter((s): s is BasicServant => !!s)
+  }, [data, pinned])
+
   if (loading) return <p className="muted">サーヴァント一覧を読み込み中…</p>
   if (error) return <p className="error">読み込み失敗: {error}</p>
 
@@ -140,6 +154,12 @@ export function ServantGrid({
 
   return (
     <div className="svt-grid-wrap">
+      {pinnedList.length > 0 && (
+        <div className="rarity-group pinned-group">
+          <h3>{pinnedTitle ?? 'よく使う'}</h3>
+          <div className="svt-grid">{pinnedList.map(tile)}</div>
+        </div>
+      )}
       <table className="filter-table">
         <tbody>
           <tr>
@@ -234,6 +254,13 @@ export function ServantGrid({
               {' '}
               {list.filter((s) => selected.has(s.id)).length} / {list.length}
             </small>
+            {onClear && (
+              <ClearButton
+                ids={list.filter((s) => selected.has(s.id)).map((s) => s.id)}
+                label={rarity > 0 ? `★${rarity}` : '★0'}
+                onClear={onClear}
+              />
+            )}
           </h3>
           {rarity >= 4 ? (
             <div className="class-rows">
@@ -256,5 +283,21 @@ export function ServantGrid({
       ))}
       {groups.length === 0 && <p className="muted">該当するサーヴァントがいません。</p>}
     </div>
+  )
+}
+
+/** レアリティ見出しの横に置くクリアボタン */
+export function ClearButton({ ids, label, onClear }: { ids: number[]; label: string; onClear: (ids: number[]) => void }) {
+  return (
+    <button
+      className="clear-btn"
+      disabled={!ids.length}
+      title={`表示中の${label}の登録をすべて解除`}
+      onClick={() => {
+        if (confirm(`${label} の登録（${ids.length} 件）をすべて解除しますか？`)) onClear(ids)
+      }}
+    >
+      クリア
+    </button>
   )
 }

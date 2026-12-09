@@ -141,3 +141,13 @@ footer a { color: inherit; }
 .mc-label { gap: 6px; }
 .mc-icon { border-radius: 6px; object-fit: contain; }
 .board-icons { display: inline-flex; flex-wrap: wrap; gap: 1px; max-width: 70px; align-items: center; }
+.quest-folded { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.quest-folded .war { width: 190px; max-width: 45%; }
+.quest-folded-info { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; flex: 1; min-width: 160px; }
+@media (max-width: 600px) {
+  .war-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.rarity-group h3 .clear-btn, .rarity-head .clear-btn { margin-left: 8px; padding: 1px 8px; font-size: 0.75rem; font-weight: normal; vertical-align: middle; }
+.notes { margin-top: 12px; }
+.bond-group { margin-top: 16px; padding-top: 4px; border-top: 2px solid var(--line); }
+.bond-group h3 { color: #d0679a; }

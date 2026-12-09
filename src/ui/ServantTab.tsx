@@ -6,6 +6,19 @@ import { ServantGrid } from './ServantGrid'
 
 type Mode = 'owned' | 'supports'
 
+/** サポートでよく使うサーヴァント（図鑑番号） */
+const COMMON_SUPPORTS = [
+  284, // アルトリア・キャスター
+  316, // オベロン
+  314, // 光のコヤンスカヤ
+  215, // スカサハ＝スカディ
+  357, // スカサハ＝スカディ（ルーラー）
+  37, // 諸葛孔明〔エルメロイⅡ世〕
+  150, // マーリン
+  62, // 玉藻の前
+  373, // ククルカン
+]
+
 export function ServantTab({
   state,
   update,
@@ -41,17 +54,14 @@ export function ServantTab({
   return (
     <div>
       <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
-        <p className="muted">
-          {isSupport
-            ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
-            : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
-        </p>
-        <p className="muted">アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。</p>
         <ServantGrid
           selected={selectedMap}
           onToggle={(b, registered) =>
             setList((l) => (registered ? l.filter((x) => x.svtId !== b.id) : [...l, newServantEntry(b.id, isSupport)]))
           }
+          onClear={(ids) => setList((l) => l.filter((x) => !ids.includes(x.svtId)))}
+          pinned={isSupport ? COMMON_SUPPORTS : undefined}
+          pinnedTitle="よく使うサポート"
         />
       </Section>
       <Section title={`登録済み（${list.length}）`}>
@@ -145,6 +155,14 @@ export function ServantTab({
               </div>
             )
           })}
+        </div>
+        <div className="notes">
+          <p className="muted">
+            {isSupport
+              ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
+              : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
+          </p>
+          <p className="muted">アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。</p>
         </div>
       </Section>
     </div>
