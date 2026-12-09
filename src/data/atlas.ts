@@ -22,9 +22,9 @@ import {
   slimMysticCode,
   slimServant,
 } from './slim'
-import type { ClassBoardSummary, EquipSummary, MysticCodeSummary } from './slim'
+import type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary } from './slim'
 
-export type { ClassBoardSummary, EquipSummary, MysticCodeSummary } from './slim'
+export type { ClassBoardSummary, EquipSummary, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
@@ -186,6 +186,10 @@ export const getRelations = () =>
       return { classAttackRate, classRelation, attributeRelation }
     }),
   )
+
+/** フリークエストのある章（同梱データのみ。無ければ null） */
+export const getFreeQuestWars = (): Promise<FreeQuestWar[] | null> =>
+  cached('free_quest_wars', () => staticOrApi<FreeQuestWar[] | null>('free_quest_wars.json', async () => null))
 
 export const getWars = () =>
   cached('wars', async () => {

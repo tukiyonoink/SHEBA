@@ -3,8 +3,10 @@
 // 実行: node scripts/fetch-data.ts   （Node 22.18 以上。プロキシ環境では NODE_USE_ENV_PROXY=1）
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { NiceWarFull } from '../src/data/slim.ts'
 import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
 import {
+  slimFreeQuestWars,
   isPlayableServant,
   slimBasicServant,
   slimClassBoard,
@@ -70,6 +72,10 @@ async function main() {
     fetchJson(`/export/${REGION}/NiceAttributeRelation.json`),
   ])
   total += await save('relations.json', { classAttackRate, classRelation, attributeRelation })
+
+  console.log('free quests…')
+  const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
+  total += await save('free_quest_wars.json', slimFreeQuestWars(wars))
 
   const meta = {
     region: REGION,

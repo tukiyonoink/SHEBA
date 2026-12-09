@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getBasicServants } from '../data/atlas'
-import type { BasicServant } from '../data/atlasTypes'
 
 export const CLASS_LABEL: Record<string, string> = {
   saber: 'セイバー',
@@ -20,6 +19,25 @@ export const CLASS_LABEL: Record<string, string> = {
   pretender: 'プリテンダー',
   beast: 'ビースト',
 }
+
+/** クラスの表示順 */
+export const CLASS_ORDER = [
+  'saber',
+  'archer',
+  'lancer',
+  'rider',
+  'caster',
+  'assassin',
+  'berserker',
+  'shielder',
+  'ruler',
+  'avenger',
+  'alterEgo',
+  'moonCancer',
+  'foreigner',
+  'pretender',
+  'beast',
+]
 
 export const ATTRIBUTE_LABEL: Record<string, string> = {
   human: '人',
@@ -53,56 +71,6 @@ export function useBasicServants() {
 export function Face({ src, size = 36 }: { src?: string; size?: number }) {
   if (!src) return <span className="face placeholder" style={{ width: size, height: size }} />
   return <img className="face" src={src} width={size} height={size} loading="lazy" alt="" />
-}
-
-export function ServantPicker({ onPick, label = '追加' }: { onPick: (s: BasicServant) => void; label?: string }) {
-  const { data, error, loading } = useBasicServants()
-  const [q, setQ] = useState('')
-  const [cls, setCls] = useState('')
-  const results = useMemo(() => {
-    if (!data) return []
-    const query = q.trim()
-    if (!query && !cls) return []
-    return data
-      .filter((s) => (!cls || s.className === cls) && (!query || s.name.includes(query) || String(s.collectionNo) === query))
-      .slice(0, 40)
-  }, [data, q, cls])
-  if (loading) return <p className="muted">サーヴァント一覧を読み込み中…</p>
-  if (error) return <p className="error">読み込み失敗: {error}</p>
-  return (
-    <div className="picker">
-      <div className="row">
-        <input placeholder="名前または図鑑番号で検索" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={cls} onChange={(e) => setCls(e.target.value)}>
-          <option value="">全クラス</option>
-          {Object.entries(CLASS_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </div>
-      {results.length > 0 && (
-        <ul className="pick-list">
-          {results.map((s) => (
-            <li key={s.id}>
-              <button className="pick" onClick={() => onPick(s)}>
-                <Face src={s.face} size={32} />
-                <span>
-                  No.{s.collectionNo} {s.name}
-                  <small className="muted">
-                    {' '}
-                    {CLASS_LABEL[s.className] ?? s.className} ★{s.rarity}
-                  </small>
-                </span>
-                <span className="pick-label">{label}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
 }
 
 export function NumberInput({

@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import type { AppState, ServantEntry } from '../store'
 import { newServantEntry } from '../store'
-import { CLASS_LABEL, Face, NumberInput, Section, ServantPicker, useBasicServants } from './common'
+import { CLASS_LABEL, Face, NumberInput, Section, useBasicServants } from './common'
+import { ServantGrid } from './ServantGrid'
 
 type Mode = 'owned' | 'supports'
 
@@ -17,6 +18,21 @@ export function ServantTab({
   const { data: basics } = useBasicServants()
   const byId = useMemo(() => new Map((basics ?? []).map((b) => [b.id, b])), [basics])
   const list = state[mode]
+  const selectedMap = useMemo(() => {
+    const m = new Map<number, number>()
+    for (const e of list) m.set(e.svtId, (m.get(e.svtId) ?? 0) + 1)
+    return m
+  }, [list])
+  // 登録済み一覧もレアリティ順（同じレアリティ内は図鑑番号順）に並べる
+  const sortedList = useMemo(
+    () =>
+      [...list].sort((a, b) => {
+        const ba = byId.get(a.svtId)
+        const bb = byId.get(b.svtId)
+        return (bb?.rarity ?? 0) - (ba?.rarity ?? 0) || (ba?.collectionNo ?? 0) - (bb?.collectionNo ?? 0)
+      }),
+    [list, byId],
+  )
   const isSupport = mode === 'supports'
 
   const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, [mode]: fn(s[mode]) }))
@@ -30,20 +46,25 @@ export function ServantTab({
             ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
             : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
         </p>
-        <ServantPicker
-          onPick={(b) => {
-            const e = newServantEntry(b.id, isSupport)
-            setList((l) => [...l, e])
-          }}
+        <p className="muted">アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。</p>
+        <ServantGrid
+          selected={selectedMap}
+          onToggle={(b, registered) =>
+            setList((l) => (registered ? l.filter((x) => x.svtId !== b.id) : [...l, newServantEntry(b.id, isSupport)]))
+          }
         />
       </Section>
       <Section title={`登録済み（${list.length}）`}>
         {list.length === 0 && <p className="muted">まだ登録がありません。</p>}
         <div className="svt-list">
-          {list.map((e) => {
+          {sortedList.map((e, i) => {
             const b = byId.get(e.svtId)
+            const prev = i > 0 ? byId.get(sortedList[i - 1].svtId) : undefined
+            const header = b && (!prev || prev.rarity !== b.rarity) ? <h3 className="rarity-head">{'★'.repeat(b.rarity) || '★0'}</h3> : null
             return (
-              <div key={e.uid} className={`svt-row ${e.enabled ? '' : 'disabled'}`}>
+              <div key={e.uid} className="svt-entry">
+              {header}
+              <div className={`svt-row ${e.enabled ? '' : 'disabled'}`}>
                 <div className="svt-name">
                   <Face src={b?.face} />
                   <div>
@@ -120,6 +141,7 @@ export function ServantTab({
                     削除
                   </button>
                 </div>
+              </div>
               </div>
             )
           })}

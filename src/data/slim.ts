@@ -149,3 +149,32 @@ export function slimClassBoard(b: NiceClassBoard): ClassBoardSummary {
       .map((sq) => ({ id: sq.id, skillType: sq.skillType, targetSkill: slimSkill(sq.targetSkill!) })),
   }
 }
+
+export interface NiceWarFull {
+  id: number
+  name: string
+  longName: string
+  banner?: string | null
+  eventId: number
+  spots: { name: string; quests: { id: number; name: string; type: string; phases: number[] }[] }[]
+}
+
+export interface FreeQuestWar {
+  id: number
+  name: string
+  banner?: string
+  quests: { id: number; name: string; spotName: string; phases: number[] }[]
+}
+
+/** フリークエストを含む章だけを、バナー画像とクエスト一覧つきで抜き出す */
+export function slimFreeQuestWars(wars: NiceWarFull[]): FreeQuestWar[] {
+  const out: FreeQuestWar[] = []
+  for (const w of wars) {
+    const quests = w.spots.flatMap((s) =>
+      s.quests.filter((q) => q.type === 'free').map((q) => ({ id: q.id, name: q.name, spotName: s.name, phases: q.phases })),
+    )
+    if (!quests.length) continue
+    out.push({ id: w.id, name: w.longName.replace(/\n/g, ' '), banner: w.banner ?? undefined, quests })
+  }
+  return out
+}

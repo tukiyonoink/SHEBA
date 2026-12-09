@@ -97,3 +97,21 @@ label { display: inline-flex; align-items: center; gap: 4px; }
 .np { margin: 4px 0 6px; }
 footer { margin: 24px 0 8px; font-size: 0.85em; text-align: center; }
 footer a { color: inherit; }
+.war-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.war { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 4px; font-size: 0.78rem; text-align: center; line-height: 1.25; }
+.war img { width: 100%; height: auto; border-radius: 4px; }
+.war.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+.war-title { font-size: 1rem; margin: 12px 0 4px; }
+.quest-list li.selected { background: var(--accent-soft); }
+.quest-main { flex: 1; text-align: left; border: none; background: transparent; padding: 4px 2px; }
+.class-filter { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.class-filter button { padding: 3px 10px; font-size: 0.85rem; }
+.class-filter button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rarity-group h3, .rarity-head { font-size: 0.95rem; margin: 12px 0 6px; color: #c9962b; }
+.svt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; }
+.svt-tile { position: relative; padding: 2px; border-radius: 8px; border: 2px solid transparent; background: transparent; line-height: 0; }
+.svt-tile .face { width: 100%; height: auto; aspect-ratio: 1; opacity: 0.35; filter: grayscale(0.7); transition: opacity 0.1s; }
+.svt-tile.on { border-color: var(--accent); }
+.svt-tile.on .face { opacity: 1; filter: none; }
+.svt-tile .count { position: absolute; right: 2px; bottom: 2px; background: var(--accent); color: #fff; font-size: 0.7rem; line-height: 1.2; padding: 0 3px; border-radius: 4px; }
+.svt-entry { display: flex; flex-direction: column; gap: 8px; }

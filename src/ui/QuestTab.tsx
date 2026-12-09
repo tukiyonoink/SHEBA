@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { getQuestPhase, getWarQuests, getWars } from '../data/atlas'
+import { useEffect, useState } from 'react'
+import { getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
 import { questFromPhase } from '../engine/quest'
 import type { EnemySpec } from '../engine/types'
 import type { AppState } from '../store'
@@ -15,82 +15,83 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
 }
 
 export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
-  const wars = useAsync(getWars, [])
-  const [warId, setWarId] = useState<number | null>(null)
-  const [allTypes, setAllTypes] = useState(false)
-  const quests = useAsync(() => (warId ? getWarQuests(warId) : Promise.resolve([])), [warId])
-  const [idText, setIdText] = useState('')
+  const freeWars = useAsync(getFreeQuestWars, [])
+  const [freeWarId, setFreeWarId] = useState<number | null>(null)
+  // 選択中のクエストがあれば、その章を開いた状態で表示する
+  useEffect(() => {
+    if (freeWarId !== null || !state.quest || !freeWars.data) return
+    const w = freeWars.data.find((x) => x.quests.some((q) => q.id === state.quest!.questId))
+    if (w) setFreeWarId(w.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [freeWars.data])
   const current = useAsync(
     () => (state.quest ? getQuestPhase(state.quest.questId, state.quest.phase).then(questFromPhase) : Promise.resolve(null)),
     [state.quest?.questId, state.quest?.phase],
   )
 
   const setQuest = (questId: number, phase: number) => update((s) => ({ ...s, quest: { questId, phase }, customWaves: null }))
-
-  const applyIdText = () => {
-    // Atlas の URL（…/quest/94000000/3）や「94000000 3」形式を受け付ける
-    const m = idText.match(/(\d{6,})\D+(\d+)/) ?? idText.match(/(\d{6,})/)
-    if (!m) return
-    setQuest(Number(m[1]), m[2] ? Number(m[2]) : 1)
-  }
-
   const waves: EnemySpec[][] | undefined = state.customWaves ?? current.data?.waves
+  const selectedWar = freeWars.data?.find((w) => w.id === freeWarId)
 
   return (
     <div>
-      <Section title="クエストを選ぶ">
-        <div className="row wrap">
-          <select value={warId ?? ''} onChange={(e) => setWarId(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">章・イベントを選択</option>
-            {wars.data?.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.longName.replace(/\n/g, ' ')}
-              </option>
+      {freeWars.data && (
+        <Section title="フリークエスト">
+          <div className="war-grid">
+            {freeWars.data.map((w) => (
+              <button
+                key={w.id}
+                className={`war ${w.id === freeWarId ? 'active' : ''}`}
+                title={w.name}
+                onClick={() => setFreeWarId(w.id === freeWarId ? null : w.id)}
+              >
+                {w.banner ? (
+                  <img
+                    src={w.banner}
+                    alt=""
+                    loading="lazy"
+                    onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
+                  />
+                ) : null}
+                <span>{w.name}</span>
+              </button>
             ))}
-          </select>
-          <label>
-            <input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} />
-            フリー以外も表示
-          </label>
-        </div>
-        {quests.loading && warId && <p className="muted">読み込み中…</p>}
-        {quests.data && quests.data.length > 0 && (
-          <ul className="quest-list">
-            {quests.data
-              .filter((q) => allTypes || q.type === 'free')
-              .map((q) => {
-                const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
-                return (
-                  <li key={q.id}>
-                    <span>
-                      {q.spotName} / {q.name} <small className="muted">{QUEST_TYPE_LABEL[q.type] ?? q.type}</small>
-                    </span>
-                    <span className="phases">
-                      {phases.map((p) => (
-                        <button
-                          key={p}
-                          className={state.quest?.questId === q.id && state.quest.phase === p ? 'active' : ''}
-                          onClick={() => setQuest(q.id, p)}
-                        >
-                          {phases.length > 1 ? `${p}` : '選択'}
-                        </button>
-                      ))}
-                    </span>
-                  </li>
-                )
-              })}
-          </ul>
-        )}
-        <div className="row wrap" style={{ marginTop: 8 }}>
-          <input
-            style={{ flex: 1, minWidth: 220 }}
-            placeholder="クエスト ID / Atlas の URL（例: 93031007 3）"
-            value={idText}
-            onChange={(e) => setIdText(e.target.value)}
-          />
-          <button onClick={applyIdText}>読み込む</button>
-        </div>
-      </Section>
+          </div>
+          {selectedWar && (
+            <>
+              <h3 className="war-title">{selectedWar.name}</h3>
+              <ul className="quest-list">
+                {selectedWar.quests.map((q) => {
+                  const last = Math.max(...q.phases)
+                  const selected = state.quest?.questId === q.id
+                  return (
+                    <li key={q.id} className={selected ? 'selected' : ''}>
+                      <button className="quest-main" onClick={() => setQuest(q.id, last)}>
+                        {q.spotName} / {q.name}
+                      </button>
+                      {q.phases.length > 1 && (
+                        <span className="phases" title="進行度（既定は最終の 3）">
+                          {q.phases.map((p) => (
+                            <button
+                              key={p}
+                              className={selected && state.quest!.phase === p ? 'active' : ''}
+                              onClick={() => setQuest(q.id, p)}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </Section>
+      )}
+
+      <OtherQuestPicker open={!freeWars.loading && !freeWars.data} state={state} setQuest={setQuest} />
 
       <Section
         title={state.customWaves ? '敵編成（手入力）' : '敵編成'}
@@ -225,5 +226,93 @@ function WaveEditor({ enemies, onChange }: { enemies: EnemySpec[]; onChange: (e:
       ))}
       <button onClick={() => onChange([...enemies, newEnemy()])}>敵を追加</button>
     </div>
+  )
+}
+
+/** イベントなどフリークエスト以外のクエスト、または ID 直接指定 */
+function OtherQuestPicker({
+  open,
+  state,
+  setQuest,
+}: {
+  open: boolean
+  state: AppState
+  setQuest: (questId: number, phase: number) => void
+}) {
+  const [shown, setShown] = useState(false)
+  const wars = useAsync(() => (shown || open ? getWars() : Promise.resolve([])), [shown, open])
+  const [warId, setWarId] = useState<number | null>(null)
+  const [allTypes, setAllTypes] = useState(false)
+  const quests = useAsync(() => (warId ? getWarQuests(warId) : Promise.resolve([])), [warId])
+  const [idText, setIdText] = useState('')
+
+  const applyIdText = () => {
+    // Atlas の URL（…/quest/94000000/3）や「94000000 3」形式を受け付ける
+    const m = idText.match(/(\d{6,})\D+(\d+)/) ?? idText.match(/(\d{6,})/)
+    if (!m) return
+    setQuest(Number(m[1]), m[2] ? Number(m[2]) : 1)
+  }
+
+  return (
+    <Section title="その他のクエスト（イベント等）・ID 指定">
+      <details open={open} onToggle={(e) => setShown((e.target as HTMLDetailsElement).open)}>
+        <summary className="muted">開く</summary>
+        <div className="row wrap" style={{ marginTop: 8 }}>
+          <select value={warId ?? ''} onChange={(e) => setWarId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">章・イベントを選択</option>
+            {wars.data?.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.longName.replace(/\n/g, ' ')}
+              </option>
+            ))}
+          </select>
+          <label>
+            <input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} />
+            フリー以外も表示
+          </label>
+        </div>
+        {quests.loading && warId && <p className="muted">読み込み中…</p>}
+        {quests.data && quests.data.length > 0 && (
+          <ul className="quest-list">
+            {quests.data
+              .filter((q) => allTypes || q.type === 'free')
+              .map((q) => {
+                const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
+                const last = Math.max(...phases)
+                const selected = state.quest?.questId === q.id
+                return (
+                  <li key={q.id} className={selected ? 'selected' : ''}>
+                    <button className="quest-main" onClick={() => setQuest(q.id, last)}>
+                      {q.spotName} / {q.name} <small className="muted">{QUEST_TYPE_LABEL[q.type] ?? q.type}</small>
+                    </button>
+                    {phases.length > 1 && (
+                      <span className="phases">
+                        {phases.map((p) => (
+                          <button
+                            key={p}
+                            className={selected && state.quest!.phase === p ? 'active' : ''}
+                            onClick={() => setQuest(q.id, p)}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+          </ul>
+        )}
+        <div className="row wrap" style={{ marginTop: 8 }}>
+          <input
+            style={{ flex: 1, minWidth: 220 }}
+            placeholder="クエスト ID / Atlas の URL（例: 93031007 3）"
+            value={idText}
+            onChange={(e) => setIdText(e.target.value)}
+          />
+          <button onClick={applyIdText}>読み込む</button>
+        </div>
+      </details>
+    </Section>
   )
 }
