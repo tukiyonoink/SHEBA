@@ -24,6 +24,7 @@ export interface EquipSummary {
 export interface MysticCodeSummary {
   id: number
   name: string
+  icon?: string
   maxLv: number
   skills: NiceSkill[]
 }
@@ -31,6 +32,7 @@ export interface MysticCodeSummary {
 export interface ClassBoardSummary {
   id: number
   name: string
+  icon?: string
   classes: { classId: number; className: string }[]
   squares: { id: number; skillType: string; targetSkill: NiceSkill }[]
 }
@@ -110,16 +112,35 @@ export function isPlayableServant(s: { collectionNo: number; type: string }) {
   return s.collectionNo > 0 && (s.type === 'normal' || s.type === 'heroine')
 }
 
-export function slimBasicServant(s: BasicServant): BasicServant {
-  return {
+export function slimBasicServant(s: BasicServant, nice?: NiceServant): BasicServant {
+  const out: BasicServant = {
     id: s.id,
     collectionNo: s.collectionNo,
     name: s.name,
     className: s.className,
+    classId: s.classId,
+    attribute: s.attribute,
     rarity: s.rarity,
     face: s.face,
     type: s.type,
   }
+  if (nice) {
+    const cardMap: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
+    const np = [...nice.noblePhantasms]
+      .filter((n) => cardMap[n.card])
+      .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
+    if (np) {
+      out.npCard = cardMap[np.card]
+      const dmg = np.functions.find((f) => f.funcType.startsWith('damageNp'))
+      out.npTarget = !dmg ? 'support' : dmg.funcTargetType === 'enemyAll' ? 'all' : 'one'
+    }
+    const letter: Record<string, string> = { '1': 'A', '2': 'B', '3': 'Q' }
+    out.deck = nice.cards
+      .map((c) => letter[c] ?? '')
+      .sort((a, b) => 'BAQ'.indexOf(a) - 'BAQ'.indexOf(b))
+      .join('')
+  }
+  return out
 }
 
 export function slimEquip(e: NiceEquip): EquipSummary {
@@ -136,13 +157,20 @@ export function slimEquip(e: NiceEquip): EquipSummary {
 }
 
 export function slimMysticCode(m: NiceMysticCode): MysticCodeSummary {
-  return { id: m.id, name: m.name, maxLv: m.maxLv, skills: m.skills.map((s) => slimSkill(s)) }
+  return {
+    id: m.id,
+    name: m.name,
+    icon: m.extraAssets?.masterFace?.male ?? m.extraAssets?.item?.male,
+    maxLv: m.maxLv,
+    skills: m.skills.map((s) => slimSkill(s)),
+  }
 }
 
 export function slimClassBoard(b: NiceClassBoard): ClassBoardSummary {
   return {
     id: b.id,
     name: b.name,
+    icon: b.icon,
     classes: b.classes.map((c) => ({ classId: c.classId, className: c.className })),
     squares: b.squares
       .filter((sq) => sq.skillType === 'passive' && sq.targetSkill)
@@ -170,6 +198,8 @@ export interface FreeQuestWar {
 export function slimFreeQuestWars(wars: NiceWarFull[]): FreeQuestWar[] {
   const out: FreeQuestWar[] = []
   for (const w of wars) {
+    // 期間限定イベントの章（ID が大きい）は除く
+    if (w.id >= 1000) continue
     const quests = w.spots.flatMap((s) =>
       s.quests.filter((q) => q.type === 'free').map((q) => ({ id: q.id, name: q.name, spotName: s.name, phases: q.phases })),
     )

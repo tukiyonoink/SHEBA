@@ -51,7 +51,8 @@ async function main() {
   const basics = await fetchJson<BasicServant[]>(`/export/${REGION}/basic_servant.json`)
   const playable = basics.filter(isPlayableServant)
   const ids = new Set(playable.map((b) => b.id))
-  total += await save('basic_servant.json', playable.map(slimBasicServant))
+  const niceById = new Map(servants.map((s) => [s.id, s]))
+  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id))))
   for (const s of servants) {
     if (!ids.has(s.id)) continue
     total += await save(`servants/${s.id}.json`, slimServant(s))

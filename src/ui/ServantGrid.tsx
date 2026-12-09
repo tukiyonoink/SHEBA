@@ -1,8 +1,86 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
-import { CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
+import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
 
-/** レアリティごとに区切ったアイコン一覧。クリックで登録・解除する */
+/** クラスアイコン（Atlas の金枠アイコン）の ID */
+export const CLASS_ICON_ID: Record<string, number> = {
+  saber: 1,
+  archer: 2,
+  lancer: 3,
+  rider: 4,
+  caster: 5,
+  assassin: 6,
+  berserker: 7,
+  shielder: 8,
+  ruler: 9,
+  alterEgo: 10,
+  avenger: 11,
+  moonCancer: 23,
+  foreigner: 25,
+  pretender: 28,
+  beast: 33,
+}
+
+export function ClassIcon({ className, size = 28 }: { className: string; size?: number }) {
+  const id = CLASS_ICON_ID[className]
+  const label = CLASS_LABEL[className] ?? 'その他'
+  if (!id) return <span className="class-text">{label}</span>
+  return (
+    <img
+      className="class-icon"
+      src={`https://static.atlasacademy.io/JP/ClassIcons/class3_${id}.png`}
+      width={size}
+      height={size}
+      alt={label}
+      title={label}
+      loading="lazy"
+    />
+  )
+}
+
+const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
+const NP_TARGET_LABEL = { all: '全体', one: '単体', support: '補助' } as const
+const DECKS: [string, ReactNode][] = [
+  ['BBBAQ', <span className="c-b">B3</span>],
+  ['BAAAQ', <span className="c-a">A3</span>],
+  ['BAQQQ', <span className="c-q">Q3</span>],
+  ['BBAAQ', <><span className="c-b">B2</span><span className="c-a">A2</span></>],
+  ['BBAQQ', <><span className="c-b">B2</span><span className="c-q">Q2</span></>],
+  ['BAAQQ', <><span className="c-a">A2</span><span className="c-q">Q2</span></>],
+]
+
+/** 複数選択できる絞り込みボタン群（何も選ばなければ全件） */
+export function FilterChips<T extends string | number>({
+  options,
+  value,
+  onChange,
+}: {
+  options: [T, ReactNode][]
+  value: T[]
+  onChange: (v: T[]) => void
+}) {
+  return (
+    <div className="chips">
+      {options.map(([v, label]) => {
+        const on = value.includes(v)
+        return (
+          <button
+            key={String(v)}
+            className={`chip ${on ? 'on' : ''}`}
+            onClick={() => onChange(on ? value.filter((x) => x !== v) : [...value, v])}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.className : 'other')
+
+/** レアリティごとに区切ったアイコン一覧。★4・★5 はクラスごとに行を分ける。クリックで登録・解除する */
 export function ServantGrid({
   selected,
   onToggle,
@@ -12,77 +90,168 @@ export function ServantGrid({
   onToggle: (s: BasicServant, registered: boolean) => void
 }) {
   const { data, error, loading } = useBasicServants()
-  const [cls, setCls] = useState('')
+  const [rarities, setRarities] = useState<number[]>([])
+  const [classes, setClasses] = useState<string[]>([])
+  const [npCards, setNpCards] = useState<string[]>([])
+  const [npTargets, setNpTargets] = useState<string[]>([])
+  const [decks, setDecks] = useState<string[]>([])
+  const [attrs, setAttrs] = useState<string[]>([])
   const [q, setQ] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
 
   const groups = useMemo(() => {
     if (!data) return []
     const query = q.trim()
-    const classRank = (c: string) => {
-      const i = CLASS_ORDER.indexOf(c)
-      return i < 0 ? CLASS_ORDER.length : i
-    }
     const filtered = data
-      .filter((s) => !cls || s.className === cls || (cls === 'other' && !CLASS_ORDER.slice(0, 7).includes(s.className)))
+      .filter((s) => !rarities.length || rarities.includes(s.rarity))
+      .filter((s) => !classes.length || classes.includes(classKey(s)))
+      .filter((s) => !npCards.length || (s.npCard && npCards.includes(s.npCard)))
+      .filter((s) => !npTargets.length || (s.npTarget && npTargets.includes(s.npTarget)))
+      .filter((s) => !decks.length || (s.deck && decks.includes(s.deck)))
+      .filter((s) => !attrs.length || (s.attribute && attrs.includes(s.attribute)))
       .filter((s) => !query || s.name.includes(query) || String(s.collectionNo) === query)
       .filter((s) => !onlySelected || selected.has(s.id))
-      .sort((a, b) => classRank(a.className) - classRank(b.className) || a.collectionNo - b.collectionNo)
+      .sort((a, b) => a.collectionNo - b.collectionNo)
     const byRarity = new Map<number, BasicServant[]>()
     for (const s of filtered) byRarity.set(s.rarity, [...(byRarity.get(s.rarity) ?? []), s])
     return [...byRarity.entries()].sort((a, b) => b[0] - a[0])
-  }, [data, cls, q, onlySelected, selected])
+  }, [data, rarities, classes, npCards, npTargets, decks, attrs, q, onlySelected, selected])
 
   if (loading) return <p className="muted">サーヴァント一覧を読み込み中…</p>
   if (error) return <p className="error">読み込み失敗: {error}</p>
 
+  const hasExtra = !!data?.some((s) => s.npCard)
+  const filtersOn = rarities.length + classes.length + npCards.length + npTargets.length + decks.length + attrs.length > 0
+
+  const tile = (s: BasicServant) => {
+    const count = selected.get(s.id) ?? 0
+    return (
+      <button
+        key={s.id}
+        className={`svt-tile ${count ? 'on' : ''}`}
+        title={`No.${s.collectionNo} ${s.name}（${CLASS_LABEL[s.className] ?? s.className}）`}
+        onClick={() => onToggle(s, count > 0)}
+      >
+        <Face src={s.face} size={52} />
+        {count > 1 && <span className="count">×{count}</span>}
+      </button>
+    )
+  }
+
   return (
     <div className="svt-grid-wrap">
-      <div className="class-filter">
-        <button className={cls === '' ? 'active' : ''} onClick={() => setCls('')}>
-          全て
-        </button>
-        {CLASS_ORDER.slice(0, 7).map((c) => (
-          <button key={c} className={cls === c ? 'active' : ''} onClick={() => setCls(c)}>
-            {CLASS_LABEL[c]}
-          </button>
-        ))}
-        <button className={cls === 'other' ? 'active' : ''} onClick={() => setCls('other')}>
-          エクストラ
-        </button>
-      </div>
+      <table className="filter-table">
+        <tbody>
+          <tr>
+            <th>レア</th>
+            <td>
+              <FilterChips options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
+            </td>
+          </tr>
+          <tr>
+            <th>クラス</th>
+            <td>
+              <FilterChips
+                options={[...CLASS_ORDER.map((c): [string, ReactNode] => [c, <ClassIcon className={c} />]), ['other', 'その他']]}
+                value={classes}
+                onChange={setClasses}
+              />
+            </td>
+          </tr>
+          {hasExtra && (
+            <>
+              <tr>
+                <th>宝具</th>
+                <td>
+                  <FilterChips
+                    options={(['buster', 'arts', 'quick'] as const).map((c) => [c, <span className={`c-${c[0]}`}>{NP_CARD_LABEL[c]}</span>])}
+                    value={npCards}
+                    onChange={setNpCards}
+                  />
+                </td>
+              </tr>
+              <tr>
+                <th>範囲</th>
+                <td>
+                  <FilterChips
+                    options={(['all', 'one', 'support'] as const).map((c) => [c, NP_TARGET_LABEL[c]])}
+                    value={npTargets}
+                    onChange={setNpTargets}
+                  />
+                </td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+      <details className="more-filters">
+        <summary>詳細な絞り込み</summary>
+        <table className="filter-table">
+          <tbody>
+            {hasExtra && (
+              <tr>
+                <th>カード</th>
+                <td>
+                  <FilterChips options={DECKS} value={decks} onChange={setDecks} />
+                </td>
+              </tr>
+            )}
+            <tr>
+              <th>属性</th>
+              <td>
+                <FilterChips options={Object.entries(ATTRIBUTE_LABEL)} value={attrs} onChange={setAttrs} />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
       <div className="row wrap">
         <input placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
         <label>
           <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
           登録済みのみ
         </label>
+        {filtersOn && (
+          <button
+            onClick={() => {
+              setRarities([])
+              setClasses([])
+              setNpCards([])
+              setNpTargets([])
+              setDecks([])
+              setAttrs([])
+            }}
+          >
+            絞り込みを解除
+          </button>
+        )}
       </div>
       {groups.map(([rarity, list]) => (
         <div key={rarity} className="rarity-group">
           <h3>
-            {'★'.repeat(rarity) || '★0'}
+            {rarity > 0 ? '★'.repeat(rarity) : '★0'}
             <small className="muted">
               {' '}
               {list.filter((s) => selected.has(s.id)).length} / {list.length}
             </small>
           </h3>
-          <div className="svt-grid">
-            {list.map((s) => {
-              const count = selected.get(s.id) ?? 0
-              return (
-                <button
-                  key={s.id}
-                  className={`svt-tile ${count ? 'on' : ''}`}
-                  title={`No.${s.collectionNo} ${s.name}（${CLASS_LABEL[s.className] ?? s.className}）`}
-                  onClick={() => onToggle(s, count > 0)}
-                >
-                  <Face src={s.face} size={52} />
-                  {count > 1 && <span className="count">×{count}</span>}
-                </button>
-              )
-            })}
-          </div>
+          {rarity >= 4 ? (
+            <div className="class-rows">
+              {[...CLASS_ORDER, 'other']
+                .map((c) => [c, list.filter((s) => classKey(s) === c)] as const)
+                .filter(([, l]) => l.length)
+                .map(([c, l]) => (
+                  <div key={c} className="class-row">
+                    <div className="class-cell">
+                      <ClassIcon className={c} size={32} />
+                    </div>
+                    <div className="svt-grid">{l.map(tile)}</div>
+                  </div>
+                ))}
+            </div>
+          ) : (
+            <div className="svt-grid">{list.map(tile)}</div>
+          )}
         </div>
       ))}
       {groups.length === 0 && <p className="muted">該当するサーヴァントがいません。</p>}

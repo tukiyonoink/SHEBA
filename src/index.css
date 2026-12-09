@@ -115,3 +115,29 @@ footer a { color: inherit; }
 .svt-tile.on .face { opacity: 1; filter: none; }
 .svt-tile .count { position: absolute; right: 2px; bottom: 2px; background: var(--accent); color: #fff; font-size: 0.7rem; line-height: 1.2; padding: 0 3px; border-radius: 4px; }
 .svt-entry { display: flex; flex-direction: column; gap: 8px; }
+.war-part h3 { font-size: 0.9rem; margin: 14px 0 6px; padding: 4px 8px; border-radius: 6px; background: var(--accent-soft); }
+.war-part:first-child h3 { margin-top: 0; }
+.war-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.war { padding: 3px; }
+.war-name { padding: 12px 4px; font-size: 0.85rem; }
+.filter-table { border-collapse: collapse; margin-bottom: 6px; width: 100%; }
+.filter-table th { width: 56px; text-align: left; font-weight: normal; font-size: 0.85rem; color: var(--muted); padding: 3px 6px 3px 0; vertical-align: middle; white-space: nowrap; }
+.filter-table td { padding: 3px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { padding: 3px 9px; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 2px; min-height: 34px; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chip .class-icon { display: block; }
+.c-b { color: #d23b3b; font-weight: bold; }
+.c-a { color: #2d6fd6; font-weight: bold; }
+.c-q { color: #2a9a46; font-weight: bold; }
+.more-filters { margin: 0 0 8px; }
+.more-filters summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; margin-bottom: 4px; }
+.class-rows { display: flex; flex-direction: column; gap: 4px; }
+.class-row { display: flex; gap: 6px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 4px; }
+.class-row:first-child { border-top: none; padding-top: 0; }
+.class-cell { width: 40px; flex-shrink: 0; display: flex; justify-content: center; padding-top: 12px; }
+.class-row .svt-grid { flex: 1; }
+.class-text { font-size: 0.75rem; color: var(--muted); }
+.mc-label { gap: 6px; }
+.mc-icon { border-radius: 6px; object-fit: contain; }
+.board-icons { display: inline-flex; flex-wrap: wrap; gap: 1px; max-width: 70px; align-items: center; }

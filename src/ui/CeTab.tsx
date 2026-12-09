@@ -1,114 +1,212 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { getEquips } from '../data/atlas'
 import type { EquipSummary } from '../data/atlas'
-import { buildCe } from '../engine/parse'
+import { buildCe, isRelevantEffect } from '../engine/parse'
+import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
 import { Face, NumberInput, Section, useAsync } from './common'
+import { FilterChips } from './ServantGrid'
 
-/** 周回で役立つ効果（開始時 NP・火力・NP 獲得量）を持つか */
-function isUseful(e: EquipSummary) {
-  const spec = buildCe(e, true)
-  return spec.relevant
+type Tag = 'startNp' | 'npDmg' | 'atk' | 'buster' | 'arts' | 'quick' | 'npGain' | 'crit' | 'power'
+
+const TAG_LABEL: [Tag, ReactNode][] = [
+  ['startNp', '開始時NP'],
+  ['npDmg', '宝具威力'],
+  ['atk', '攻撃力'],
+  ['buster', <span className="c-b">Buster</span>],
+  ['arts', <span className="c-a">Arts</span>],
+  ['quick', <span className="c-q">Quick</span>],
+  ['npGain', 'NP獲得量'],
+  ['crit', 'クリティカル'],
+  ['power', '特攻・威力'],
+]
+
+function tagsOf(effects: Effect[]): Set<Tag> {
+  const tags = new Set<Tag>()
+  for (const e of effects) {
+    if (e.kind === 'gainNp') tags.add('startNp')
+    if (e.kind !== 'buff') continue
+    switch (e.buffType) {
+      case 'upNpdamage':
+        tags.add('npDmg')
+        break
+      case 'upAtk':
+        tags.add('atk')
+        break
+      case 'upCommandall':
+      case 'upCommandatk':
+        if (e.cond.self.includes(4002)) tags.add('buster')
+        if (e.cond.self.includes(4001)) tags.add('arts')
+        if (e.cond.self.includes(4003)) tags.add('quick')
+        break
+      case 'upDropnp':
+        tags.add('npGain')
+        break
+      case 'upCriticaldamage':
+        tags.add('crit')
+        break
+      case 'upDamage':
+      case 'upDamageIndividuality':
+      case 'upDamageIndividualityActiveonly':
+      case 'addDamage':
+        tags.add('power')
+        break
+    }
+  }
+  return tags
+}
+
+interface CeInfo {
+  equip: EquipSummary
+  tags: Set<Tag>
+  useful: boolean
 }
 
 export function CeTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
-  const [load, setLoad] = useState(state.ces.length > 0)
-  const { data, error, loading } = useAsync(() => (load ? getEquips() : Promise.resolve(undefined)), [load])
+  const { data, error, loading } = useAsync(getEquips, [])
   const [q, setQ] = useState('')
   const [usefulOnly, setUsefulOnly] = useState(true)
-  const byId = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data])
-  const useful = useMemo(() => new Set((data ?? []).filter(isUseful).map((e) => e.id)), [data])
+  const [onlySelected, setOnlySelected] = useState(false)
+  const [rarities, setRarities] = useState<number[]>([])
+  const [tags, setTags] = useState<Tag[]>([])
 
-  const results = useMemo(() => {
-    if (!data) return []
+  const infos = useMemo(() => {
+    const m = new Map<number, CeInfo>()
+    for (const e of data ?? []) {
+      const spec = buildCe(e, true)
+      m.set(e.id, { equip: e, tags: tagsOf(spec.effects), useful: spec.effects.some(isRelevantEffect) })
+    }
+    return m
+  }, [data])
+
+  const registered = useMemo(() => new Set(state.ces.map((c) => c.equipId)), [state.ces])
+
+  const groups = useMemo(() => {
     const query = q.trim()
-    if (!query) return []
-    return data
-      .filter((e) => (!usefulOnly || useful.has(e.id)) && (e.name.includes(query) || String(e.collectionNo) === query))
-      .slice(0, 40)
-  }, [data, q, usefulOnly, useful])
+    const list = [...infos.values()]
+      .filter((c) => !usefulOnly || c.useful || registered.has(c.equip.id))
+      .filter((c) => !onlySelected || registered.has(c.equip.id))
+      .filter((c) => !rarities.length || rarities.includes(c.equip.rarity))
+      .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
+      .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
+      .sort((a, b) => b.equip.collectionNo - a.equip.collectionNo)
+    const byRarity = new Map<number, CeInfo[]>()
+    for (const c of list) byRarity.set(c.equip.rarity, [...(byRarity.get(c.equip.rarity) ?? []), c])
+    return [...byRarity.entries()].sort((a, b) => b[0] - a[0])
+  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered])
 
   const setCes = (fn: (l: CeEntry[]) => CeEntry[]) => update((s) => ({ ...s, ces: fn(s.ces) }))
+  const toggle = (id: number) =>
+    setCes((l) => (l.some((c) => c.equipId === id) ? l.filter((c) => c.equipId !== id) : [...l, { equipId: id, mlb: true, count: 1 }]))
 
   return (
     <div>
       <Section title="所持概念礼装">
         <p className="muted">
-          周回に使う礼装を登録してください（カレイドスコープ、ブラック・グレイル など）。未登録の枠は「自由枠」（ATK 0）として扱います。
-          未凸の礼装は Lv1 の ATK で計算します。
+          アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。未登録の枠は「自由枠」（ATK 0）として扱い、未凸の礼装は Lv1 の ATK
+          で計算します。
         </p>
-        {!load && <button onClick={() => setLoad(true)}>礼装データを読み込む</button>}
-        {loading && load && <p className="muted">礼装データを読み込み中…</p>}
+        {loading && <p className="muted">礼装データを読み込み中…</p>}
         {error && <p className="error">読み込み失敗: {error}</p>}
         {data && (
-          <div className="picker">
-            <div className="row">
-              <input placeholder="礼装名または図鑑番号で検索" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="svt-grid-wrap">
+            <table className="filter-table">
+              <tbody>
+                <tr>
+                  <th>レア</th>
+                  <td>
+                    <FilterChips options={[5, 4, 3, 2, 1].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
+                  </td>
+                </tr>
+                <tr>
+                  <th>効果</th>
+                  <td>
+                    <FilterChips options={TAG_LABEL} value={tags} onChange={setTags} />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="row wrap">
+              <input placeholder="礼装名または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
               <label>
                 <input type="checkbox" checked={usefulOnly} onChange={(e) => setUsefulOnly(e.target.checked)} />
                 周回向けの効果のみ
               </label>
+              <label>
+                <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
+                登録済みのみ
+              </label>
             </div>
-            {results.length > 0 && (
-              <ul className="pick-list">
-                {results.map((e) => (
-                  <li key={e.id}>
+            {groups.map(([rarity, list]) => (
+              <div key={rarity} className="rarity-group">
+                <h3>
+                  {'★'.repeat(rarity)}
+                  <small className="muted">
+                    {' '}
+                    {list.filter((c) => registered.has(c.equip.id)).length} / {list.length}
+                  </small>
+                </h3>
+                <div className="svt-grid">
+                  {list.map((c) => (
                     <button
-                      className="pick"
-                      onClick={() =>
-                        setCes((l) => (l.some((c) => c.equipId === e.id) ? l : [...l, { equipId: e.id, mlb: true, count: 1 }]))
-                      }
+                      key={c.equip.id}
+                      className={`svt-tile ${registered.has(c.equip.id) ? 'on' : ''}`}
+                      title={`No.${c.equip.collectionNo} ${c.equip.name}`}
+                      onClick={() => toggle(c.equip.id)}
                     >
-                      <Face src={e.face} size={32} />
-                      <span>
-                        No.{e.collectionNo} {e.name} <small className="muted">★{e.rarity}</small>
-                      </span>
-                      <span className="pick-label">追加</span>
+                      <Face src={c.equip.face} size={52} />
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+                  ))}
+                </div>
+              </div>
+            ))}
+            {groups.length === 0 && <p className="muted">該当する礼装がありません。</p>}
           </div>
         )}
       </Section>
       <Section title={`登録済み（${state.ces.length}）`}>
         {state.ces.length === 0 && <p className="muted">まだ登録がありません。</p>}
         <div className="svt-list">
-          {state.ces.map((c) => {
-            const e = byId.get(c.equipId)
-            return (
-              <div key={c.equipId} className="svt-row">
-                <div className="svt-name">
-                  <Face src={e?.face} />
-                  <div>{e?.name ?? c.equipId}</div>
+          {[...state.ces]
+            .sort((a, b) => (infos.get(b.equipId)?.equip.rarity ?? 0) - (infos.get(a.equipId)?.equip.rarity ?? 0))
+            .map((c) => {
+              const e = infos.get(c.equipId)?.equip
+              return (
+                <div key={c.equipId} className="svt-row">
+                  <div className="svt-name">
+                    <Face src={e?.face} />
+                    <div>
+                      <div>{e?.name ?? c.equipId}</div>
+                      {e && <small className="muted">★{e.rarity}</small>}
+                    </div>
+                  </div>
+                  <div className="svt-fields">
+                    <label>
+                      限凸
+                      <input
+                        type="checkbox"
+                        checked={c.mlb}
+                        onChange={(ev) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, mlb: ev.target.checked } : x)))}
+                      />
+                    </label>
+                    <label>
+                      枚数
+                      <NumberInput
+                        value={c.count}
+                        min={1}
+                        max={6}
+                        width={44}
+                        onChange={(v) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, count: v } : x)))}
+                      />
+                    </label>
+                    <button className="danger" onClick={() => setCes((l) => l.filter((x) => x.equipId !== c.equipId))}>
+                      削除
+                    </button>
+                  </div>
                 </div>
-                <div className="svt-fields">
-                  <label>
-                    限凸
-                    <input
-                      type="checkbox"
-                      checked={c.mlb}
-                      onChange={(ev) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, mlb: ev.target.checked } : x)))}
-                    />
-                  </label>
-                  <label>
-                    枚数
-                    <NumberInput
-                      value={c.count}
-                      min={1}
-                      max={6}
-                      width={44}
-                      onChange={(v) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, count: v } : x)))}
-                    />
-                  </label>
-                  <button className="danger" onClick={() => setCes((l) => l.filter((x) => x.equipId !== c.equipId))}>
-                    削除
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+              )
+            })}
         </div>
       </Section>
     </div>

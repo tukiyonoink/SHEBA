@@ -90,6 +90,13 @@ export interface BasicServant {
   rarity: number
   face: string
   type: string
+  classId?: number
+  attribute?: string
+  /** 以下はビルド時に同梱したデータにのみ含まれる（絞り込み用） */
+  npCard?: 'arts' | 'buster' | 'quick'
+  npTarget?: 'all' | 'one' | 'support'
+  /** カード構成（例: "BAAAQ"） */
+  deck?: string
 }
 
 export interface NiceEquip {
@@ -109,11 +116,13 @@ export interface NiceMysticCode {
   name: string
   maxLv: number
   skills: NiceSkill[]
+  extraAssets?: { item?: { male?: string; female?: string }; masterFace?: { male?: string; female?: string } }
 }
 
 export interface NiceClassBoard {
   id: number
   name: string
+  icon?: string
   classes: { classId: number; className: string }[]
   squares: { id: number; skillType: string; targetSkill?: NiceSkill | null; upSkillLv?: number }[]
 }

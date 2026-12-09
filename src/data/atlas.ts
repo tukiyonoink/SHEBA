@@ -135,7 +135,7 @@ export const getBasicServants = () =>
   cached('basic_servant', () =>
     staticOrApi('basic_servant.json', async () => {
       const all = await fetchJson<BasicServant[]>(`/export/${REGION}/basic_servant.json`)
-      return all.filter(isPlayableServant).map(slimBasicServant)
+      return all.filter(isPlayableServant).map((b) => slimBasicServant(b))
     }),
   )
 

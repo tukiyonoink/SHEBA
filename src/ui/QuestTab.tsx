@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
+import type { FreeQuestWar } from '../data/atlas'
 import { questFromPhase } from '../engine/quest'
 import type { EnemySpec } from '../engine/types'
 import type { AppState } from '../store'
@@ -37,26 +38,23 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
     <div>
       {freeWars.data && (
         <Section title="フリークエスト">
-          <div className="war-grid">
-            {freeWars.data.map((w) => (
-              <button
-                key={w.id}
-                className={`war ${w.id === freeWarId ? 'active' : ''}`}
-                title={w.name}
-                onClick={() => setFreeWarId(w.id === freeWarId ? null : w.id)}
-              >
-                {w.banner ? (
-                  <img
-                    src={w.banner}
-                    alt=""
-                    loading="lazy"
-                    onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
-                  />
-                ) : null}
-                <span>{w.name}</span>
-              </button>
-            ))}
-          </div>
+          {groupWarsByPart(freeWars.data).map(([part, wars]) => (
+            <div key={part} className="war-part">
+              <h3>{part}</h3>
+              <div className="war-grid">
+                {wars.map((w) => (
+                  <button
+                    key={w.id}
+                    className={`war ${w.id === freeWarId ? 'active' : ''}`}
+                    title={w.name}
+                    onClick={() => setFreeWarId(w.id === freeWarId ? null : w.id)}
+                  >
+                    <WarBanner src={w.banner} name={w.name} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
           {selectedWar && (
             <>
               <h3 className="war-title">{selectedWar.name}</h3>
@@ -164,6 +162,33 @@ export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: 
       </Section>
     </div>
   )
+}
+
+/** 章 ID から部を判定する */
+const PARTS: [string, (id: number) => boolean][] = [
+  ['第1部「Observer on Timeless Temple」', (id) => id < 200],
+  ['第1.5部「Epic of Remnant」', (id) => id >= 200 && id < 300],
+  ['第2部「Cosmos in the Lostbelt」', (id) => id >= 300 && id < 400],
+  ['奏章「Ordeal Call」', (id) => id >= 400 && id < 500],
+]
+
+function groupWarsByPart(wars: FreeQuestWar[]): [string, FreeQuestWar[]][] {
+  const out: [string, FreeQuestWar[]][] = PARTS.map(([name]) => [name, []])
+  const other: FreeQuestWar[] = []
+  for (const w of wars) {
+    const i = PARTS.findIndex(([, test]) => test(w.id))
+    if (i >= 0) out[i][1].push(w)
+    else other.push(w)
+  }
+  if (other.length) out.push(['その他', other])
+  return out.filter(([, l]) => l.length)
+}
+
+/** 章のバナー（画像が無い・読めない場合は章の名前を表示） */
+function WarBanner({ src, name }: { src?: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  if (!src || failed) return <span className="war-name">{name}</span>
+  return <img src={src} alt={name} loading="lazy" onError={() => setFailed(true)} />
 }
 
 function newEnemy(): EnemySpec {
