@@ -65,10 +65,8 @@ describe('damage formula', () => {
     u.passives = [{ kind: 'gainNp', target: 'self', value: 10000, rate: 1000, targetTraits: [] }]
     const r = simulate(plan, q, rel, opts)
     expect(r.ok).toBe(true)
-    // ヒット分配で切り捨てるため合計は 9315 以下になる
-    const total = Math.floor(10000 * 0.23 * 4.5 * 0.9) // 浮動小数の誤差で 9314
-    const dealt = r.turns[0].nps[0].targets[0].damage
-    expect(dealt).toBe(Math.floor((total * 20) / 100) + Math.floor((total * 30) / 100) + Math.floor((total * 50) / 100))
+    // ゲームと同じく 32bit 浮動小数で計算すると 9315。hit への配分は端数を最後の hit にまとめるので合計も 9315
+    expect(r.turns[0].nps[0].targets[0].damage).toBe(9315)
   })
 
   it('applies atk / card / np damage buffs and class advantage', () => {

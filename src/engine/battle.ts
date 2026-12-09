@@ -13,27 +13,11 @@ import type {
   UnitSpec,
 } from './types'
 import { CARD_TRAIT } from './types'
+import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits } from './formula'
 
 export const RAND_MIN = 0.9
 export const GAUGE_FULL = 10000
 export const GAUGE_MAX = 30000
-
-/** 宝具カードのダメージ補正 */
-const NP_CARD_DAMAGE: Record<CardType, number> = { buster: 1.5, arts: 1.0, quick: 0.8 }
-/** 通常カードのダメージ補正（1〜3 枚目） */
-const CARD_DAMAGE: Record<CardType, number[]> = {
-  buster: [1.5, 1.8, 2.1],
-  arts: [1.0, 1.2, 1.4],
-  quick: [0.8, 0.96, 1.12],
-}
-/** 宝具カードの NP 獲得補正 */
-const NP_CARD_GAUGE: Record<CardType, number> = { buster: 0, arts: 3, quick: 1 }
-/** 通常カードの NP 獲得補正（1〜3 枚目） */
-const CARD_GAUGE: Record<CardType, number[]> = {
-  buster: [0, 0, 0],
-  arts: [3, 4.5, 6],
-  quick: [1, 1.5, 2],
-}
 
 export interface SkillUse {
   turn: number
@@ -192,73 +176,91 @@ function attackTraits(u: UnitState, p: AttackParams): Set<number> {
   return s
 }
 
-/** 最低乱数でのダメージ（小数切り捨て前の合計）と、NP 獲得計算用の係数を返す */
+/** 攻撃 1 回分の計算条件を、バフ・相性から組み立てる（最低乱数） */
 function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, used: Set<ActiveBuff>) {
   const selfT = attackTraits(u, p)
   const holderT = withField(u.traits, ctx.field)
   const enemyHolderT = withField(e.traits, ctx.field)
   const t = ctx.turn
+  const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, e.traits, holderT, t, used)
+  const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, e.traits, selfT, enemyHolderT, t)
 
-  const cardBuff = sumBuffs(u.buffs, ['upCommandall', 'downCommandall'], selfT, e.traits, holderT, t, used) / 1000
-  const cardPower = sumBuffs(u.buffs, ['upCommandatk'], selfT, e.traits, holderT, t, used) / 1000
-  const cardResist =
-    sumBuffs(e.buffs, ['upDefencecommandall', 'downDefencecommandall'], e.traits, selfT, enemyHolderT, t) / 1000
-  const atkBuff = sumBuffs(u.buffs, ['upAtk', 'downAtk'], selfT, e.traits, holderT, t, used) / 1000
-  let defBuff = sumBuffs(e.buffs, ['upDefence', 'downDefence'], e.traits, selfT, enemyHolderT, t) / 1000
+  // カードのダメージ補正は commandAtk（upCommandatk / upCommandall）、
+  // NP 獲得の補正は commandNpAtk（upCommandnp / upCommandall）
+  const cardAtk = clamp(mine(['upCommandall', 'downCommandall', 'upCommandatk', 'downCommandatk']), -1000, 4000)
+  const cardNp = clamp(mine(['upCommandall', 'downCommandall', 'upCommandnp', 'downCommandnp']), -1000, 4000)
+  const resistAtk = theirs(['upDefencecommandall', 'downDefencecommandall', 'upDefenceCommanddamage', 'downDefenceCommanddamage'])
+  const resistNp = theirs(['upDefencecommandall', 'downDefencecommandall', 'upDefenceCommandnp', 'downDefenceCommandnp'])
+  const atkBuff = clamp(mine(['upAtk', 'downAtk']), -1000, 4000)
+  let defBuff = clamp(theirs(['upDefence', 'downDefence']), -1000, Infinity)
   if (p.pierce && defBuff > 0) defBuff = 0
-  const power =
-    sumBuffs(
-      u.buffs,
-      ['upDamage', 'downDamage', 'upDamageIndividuality', 'upDamageIndividualityActiveonly'],
-      selfT,
-      e.traits,
-      holderT,
-      t,
-      used,
-    ) / 1000
-  const npDmg = p.isNp ? sumBuffs(u.buffs, ['upNpdamage', 'downNpdamage'], selfT, e.traits, holderT, t, used) / 1000 : 0
-  const critDmg = p.crit ? sumBuffs(u.buffs, ['upCriticaldamage'], selfT, e.traits, holderT, t, used) / 1000 : 0
-  const flat = sumBuffs(u.buffs, ['addDamage'], selfT, e.traits, holderT, t, used)
-  const npGainBuff = sumBuffs(u.buffs, ['upDropnp', 'downDropnp'], selfT, e.traits, holderT, t, used) / 1000
+  const power = clamp(
+    mine([
+      'upDamage',
+      'downDamage',
+      'upDamageIndividuality',
+      'downDamageIndividuality',
+      'upDamageIndividualityActiveonly',
+      'downDamageIndividualityActiveonly',
+    ]),
+    -1000,
+    10000,
+  )
+  const npDmg = p.isNp ? clamp(mine(['upNpdamage', 'downNpdamage']), -1000, 5000) : 0
+  const critDmg = p.crit ? clamp(mine(['upCriticaldamage', 'downCriticaldamage']), -1000, 5000) : 0
+  const special = mine(['upDamageSpecial'])
+  const flat = mine(['addDamage', 'subDamage'])
+  const npGainBuff = clamp(mine(['upDropnp', 'downDropnp']), -1000, 4000)
+
+  const npDef = p.isNp ? theirs(['upDefenceNpdamage', 'downDefenceNpdamage']) : 0
+  const specialDef = theirs(['upSpecialdefence', 'downSpecialdefence'])
+  const receive = theirs(['addSelfdamage', 'subSelfdamage'])
 
   const rel = ctx.rel
-  const classAtk = (rel.classAttackRate[u.spec.className] ?? 1000) / 1000
-  const triangle = (rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000) / 1000
-  const attr = (rel.attributeRelation[u.spec.attribute]?.[e.spec.attribute] ?? 1000) / 1000
-
-  const cardCorr = p.isNp ? NP_CARD_DAMAGE[p.card] : CARD_DAMAGE[p.card][clamp(p.position, 0, 2)]
-  const fcb = !p.isNp && p.firstCard === 'buster' ? 0.5 : 0
-  const cardMod = Math.max(1 + clamp(cardBuff, -1, 4) + cardPower - cardResist, 0)
-  const atkMod = Math.max(1 + clamp(atkBuff, -1, 4) - clamp(defBuff, -1, 10), 0)
-  const powerMod = Math.max(
-    1 + clamp(power, -1, 10) + (p.isNp ? clamp(npDmg, -1, 5) : 0) + (p.crit ? clamp(critDmg, -1, 5) : 0),
-    0.001,
-  )
-  const rate = p.isNp ? p.npMultiplier / 1000 : 1
-  const damage =
-    u.atk *
-      0.23 *
-      rate *
-      (fcb + cardCorr * cardMod) *
-      classAtk *
-      triangle *
-      attr *
-      RAND_MIN *
-      atkMod *
-      (p.crit ? 2 : 1) *
-      powerMod *
-      (p.superCorrection / 1000) +
-    flat
-
-  const gaugeCorr = p.isNp ? NP_CARD_GAUGE[p.card] : CARD_GAUGE[p.card][clamp(p.position, 0, 2)]
-  const gaugeFcb = !p.isNp && p.firstCard === 'arts' ? 1 : 0
-  const gaugeCardTerm = gaugeFcb + gaugeCorr * Math.max(1 + clamp(cardBuff, -1, 4) - cardResist, 0)
-  return { damage: Math.max(0, Math.floor(damage)), gaugeCardTerm, npGainBuff }
-}
-
-function hitGain(base: number, cardTerm: number, tdRate: number, npGainBuff: number, crit: boolean, overkill: boolean) {
-  const g = Math.floor(base * cardTerm * (tdRate / 1000) * Math.max(1 + npGainBuff, 0) * (crit ? 2 : 1))
-  return overkill ? Math.floor(g * 1.5) : g
+  const damage = calcDamage({
+    ...DAMAGE_DEFAULTS,
+    attack: u.atk,
+    card: p.card,
+    damageRate: p.isNp ? p.npMultiplier : 1000,
+    npSpecificAttackRate: p.superCorrection,
+    classAttackRate: rel.classAttackRate[u.spec.className] ?? 1000,
+    classAdvantage: rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000,
+    attributeAdvantage: rel.attributeRelation[u.spec.attribute]?.[e.spec.attribute] ?? 1000,
+    isNp: p.isNp,
+    chainPos: p.position + 1,
+    firstCard: p.firstCard,
+    critical: p.crit,
+    cardBuff: 1000 + cardAtk,
+    cardResist: 1000 + resistAtk,
+    attackBuff: 1000 + atkBuff,
+    defenseBuff: 1000 + defBuff,
+    damageBuff: power,
+    criticalDamageBuff: critDmg,
+    npDamageBuff: npDmg,
+    npDamageDefBuff: npDef,
+    specialDamageBuff: special,
+    specialDefenseBuff: specialDef,
+    damageAdditionBuff: flat,
+    damageReceiveAdditionBuff: receive,
+    random: Math.round(RAND_MIN * 1000),
+    totalHits: 100,
+  })
+  const gain = (charge: number, overkill: boolean) =>
+    calcNpGain({
+      ...NP_GAIN_DEFAULTS,
+      attackerNpCharge: charge,
+      defenderNpRate: e.spec.tdRate,
+      isNp: p.isNp,
+      card: p.card,
+      chainPos: p.position + 1,
+      firstCard: p.firstCard,
+      critical: p.crit,
+      cardBuff: 1000 + cardNp,
+      cardResist: 1000 + resistNp,
+      npGainBuff: 1000 + npGainBuff,
+      isOverkill: overkill,
+    })
+  return { damage, gain }
 }
 
 export class Battle {
@@ -442,12 +444,11 @@ export class Battle {
         )
         const hpBefore = en.hp
         let dealt = 0
-        for (const h of u.spec.np.hits) {
-          const hitDmg = Math.floor((atk.damage * h) / 100)
-          const before = dealt
+        for (const hitDmg of splitHits(atk.damage, u.spec.np.hits)) {
           dealt += hitDmg
-          const overkill = before >= hpBefore || (this.ctx.opts.overkillOnKillingHit && dealt >= hpBefore)
-          rec.refund += hitGain(u.spec.np.npGain, atk.gaugeCardTerm, en.spec.tdRate, atk.npGainBuff, false, overkill)
+          // ゲームでは hit 後の HP が 0 未満ならオーバーキル。既定では、とどめの hit は数えない（保守的）
+          const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
+          rec.refund += atk.gain(u.spec.np.npGain, overkill)
         }
         en.hp = hpBefore - dealt
         rec.targets.push({ name: en.spec.name, hp: hpBefore, damage: dealt, killed: en.hp <= 0 })
