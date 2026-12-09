@@ -1,0 +1,230 @@
+import { useMemo, useRef, useState } from 'react'
+import type { SkillUse } from '../engine/battle'
+import { compareSolutions } from '../engine/search'
+import type { SearchProgress, Solution } from '../engine/search'
+import { prepareSearch } from '../prepare'
+import type { WorkerMessage } from '../search.worker'
+import type { AppState } from '../store'
+import { CLASS_LABEL, Face, Section } from './common'
+
+const CARD_LABEL = { arts: 'Arts', buster: 'Buster', quick: 'Quick' } as const
+
+type Grouped = Solution & { altMcs: string[] }
+
+const usesKey = (s: Solution) =>
+  s.plan.skillUses
+    .map((u) => `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}`)
+    .sort()
+    .join(',')
+
+export function SearchTab({ state }: { state: AppState }) {
+  const [status, setStatus] = useState('')
+  const [progress, setProgress] = useState<SearchProgress | null>(null)
+  const [solutions, setSolutions] = useState<Solution[]>([])
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
+  const [shown, setShown] = useState(20)
+  const workerRef = useRef<Worker | null>(null)
+
+  // 同じ編成・礼装・宝具担当の結果はまとめ、最良のものだけ表示する（他に使えるマスター礼装は併記）
+  const sorted = useMemo(() => {
+    const all = [...solutions].sort((a, b) => compareSolutions(a.metrics, b.metrics, state.settings.criteria))
+    const groups = new Map<string, Grouped>()
+    for (const s of all) {
+      const key = `${s.plan.units.map((u, i) => `${u.key}|${s.plan.ces[i]?.key ?? '-'}`).join(',')}#${s.plan.npOrder.map((o) => o.join('.')).join('/')}`
+      const g = groups.get(key)
+      if (!g) groups.set(key, { ...s, altMcs: [] })
+      else if (s.plan.mc && g.plan.mc && usesKey(s) === usesKey(g)) {
+        const name = s.plan.mc.name
+        if (name !== g.plan.mc?.name && !g.altMcs.includes(name)) g.altMcs.push(name)
+      }
+    }
+    return [...groups.values()]
+  }, [solutions, state.settings.criteria])
+
+  const start = async () => {
+    setError('')
+    setSolutions([])
+    setProgress(null)
+    setShown(20)
+    setRunning(true)
+    try {
+      const input = await prepareSearch(state, setStatus)
+      if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
+      setStatus('探索中…')
+      workerRef.current?.terminate()
+      const worker = new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' })
+      workerRef.current = worker
+      const found: Solution[] = []
+      let flushTimer: number | undefined
+      const flush = () => {
+        flushTimer = undefined
+        setSolutions([...found])
+      }
+      worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
+        const m = ev.data
+        if (m.type === 'solution') {
+          found.push(m.solution)
+          flushTimer ??= window.setTimeout(flush, 300)
+        } else if (m.type === 'progress') {
+          setProgress(m.progress)
+          if (m.progress.done) {
+            flush()
+            setRunning(false)
+            setStatus(`探索完了（${(m.progress.elapsedMs / 1000).toFixed(1)} 秒）`)
+            worker.terminate()
+          }
+        } else {
+          setError(m.message)
+          setRunning(false)
+          worker.terminate()
+        }
+      }
+      worker.postMessage(input)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setRunning(false)
+      setStatus('')
+    }
+  }
+
+  const stop = () => {
+    workerRef.current?.terminate()
+    setRunning(false)
+    setStatus('中断しました')
+  }
+
+  return (
+    <div>
+      <Section title="編成を探す">
+        <p className="muted">
+          最低乱数で 1 Wave 1 ターンずつ倒しきれる編成を探します。宝具のダメージ・NP リファンドは最低乱数・オーバーキルは保守的に計算します。
+        </p>
+        <div className="row">
+          <button className="primary" onClick={start} disabled={running}>
+            探索開始
+          </button>
+          {running && <button onClick={stop}>中断</button>}
+          <span className="muted">{status}</span>
+        </div>
+        {progress && (
+          <p className="muted">
+            編成チェック {progress.checkedParties.toLocaleString()} / {progress.totalParties.toLocaleString()}・ 候補{' '}
+            {progress.candidates.toLocaleString()}・ 見つかった編成 {progress.found}
+          </p>
+        )}
+        {error && <p className="error">{error}</p>}
+      </Section>
+      {sorted.length > 0 && (
+        <Section title={`結果（${sorted.length} 件）`}>
+          {sorted.slice(0, shown).map((s, i) => (
+            <SolutionCard key={s.signature} sol={s} rank={i + 1} />
+          ))}
+          {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+        </Section>
+      )}
+      {!running && progress?.done && sorted.length === 0 && (
+        <Section title="結果">
+          <p>
+            条件を満たす編成が見つかりませんでした。サーヴァント・礼装の追加、殴りの許容、1 Wave あたりの宝具数の増加などを試してください。
+          </p>
+        </Section>
+      )}
+    </div>
+  )
+}
+
+function skillLabel(sol: Solution, u: SkillUse): string {
+  const p = sol.plan
+  const name =
+    u.actor === 'mc'
+      ? `[マスター] ${p.mc?.skills[u.slot]?.name ?? ''}`
+      : `${p.units[u.actor].name}${p.units[u.actor].isSupport ? '(サポ)' : ''} S${u.slot + 1}「${p.units[u.actor].skills[u.slot]?.name ?? ''}」`
+  const target = u.target !== undefined ? ` → ${p.units[u.target].name}` : ''
+  return name + target
+}
+
+function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
+  const [open, setOpen] = useState(rank <= 3)
+  const m = sol.metrics
+  const p = sol.plan
+  return (
+    <div className="solution">
+      <div className="solution-head" onClick={() => setOpen((o) => !o)}>
+        <span className="rank">#{rank}</span>
+        <div className="party">
+          {p.units.map((u, i) => (
+            <div key={u.key} className="member">
+              <Face src={u.face} size={40} />
+              <div>
+                <div>
+                  {u.name}
+                  {u.isSupport && <span className="tag">サポート</span>}
+                </div>
+                <small className="muted">
+                  {CLASS_LABEL[u.className] ?? u.className} / 礼装: {p.ces[i]?.name ?? '自由'}
+                  {p.ces[i] && !p.ces[i]!.mlb && '（未凸）'}
+                </small>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="metrics">
+          <span>約 {m.seconds} 秒</span>
+          <span>スキル {m.skills} 回</span>
+          <span>宝具 {m.npCount} 回</span>
+          {m.punches > 0 && <span>殴り {m.punches} 回</span>}
+          <span>礼装自由枠 {m.freeCe}</span>
+          <span>
+            マスター礼装: {p.mc?.name ?? '自由'}
+            {sol.altMcs.length > 0 && `（${sol.altMcs.join('・')} でも可）`}
+          </span>
+        </div>
+      </div>
+      {open && (
+        <div className="turns">
+          {sol.sim.turns.map((t) => (
+            <div key={t.turn} className="turn">
+              <h4>
+                {t.turn} ターン目
+                <small className="muted"> NP: {t.gaugesBefore.map((g) => `${Math.floor(g / 100)}%`).join(' / ')}</small>
+              </h4>
+              {t.skills.length > 0 && (
+                <ul>
+                  {t.skills.map((u, i) => (
+                    <li key={i}>{skillLabel(sol, u)}</li>
+                  ))}
+                </ul>
+              )}
+              {t.nps.map((n, i) => {
+                const u = p.units[n.actor]
+                return (
+                  <div key={i} className="np">
+                    宝具: {u.name}「{u.np.name}」({CARD_LABEL[u.np.card]}) OC{n.oc * 100}%
+                    <ul>
+                      {n.targets.map((x, j) => (
+                        <li key={j} className={x.killed ? '' : 'error'}>
+                          {x.name}: {x.damage.toLocaleString()} / HP {x.hp.toLocaleString()}（
+                          {x.killed ? `撃破・余裕 ${Math.floor((x.damage / x.hp - 1) * 100)}%` : '残り'}）
+                        </li>
+                      ))}
+                    </ul>
+                    <small className="muted">
+                      NP リファンド {Math.floor(n.refund / 100)}% → 宝具後 {Math.floor(n.gaugeAfter / 100)}%
+                    </small>
+                  </div>
+                )
+              })}
+              {t.punches.map((pu, i) => (
+                <div key={i} className="np">
+                  殴り: {p.units[pu.attacker].name} の {CARD_LABEL[pu.card]}
+                  {pu.crit ? '（クリティカル）' : ''} → {pu.enemy} {pu.damage.toLocaleString()} / 残り HP {pu.hp.toLocaleString()}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

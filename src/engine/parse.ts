@@ -1,0 +1,336 @@
+// Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
+import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
+import type { EquipSummary } from '../data/atlas'
+import type {
+  CardType,
+  CeSpec,
+  Condition,
+  Effect,
+  McSpec,
+  SkillSpec,
+  TargetKind,
+  UnitSpec,
+} from './types'
+
+export const CARD_ID_TO_TYPE: Record<string, CardType | undefined> = {
+  '1': 'arts',
+  '2': 'buster',
+  '3': 'quick',
+}
+
+/** 計算に影響するバフ種別（味方側） */
+export const ALLY_BUFF_TYPES = new Set([
+  'upAtk',
+  'downAtk',
+  'upCommandall',
+  'downCommandall',
+  'upCommandatk',
+  'upNpdamage',
+  'downNpdamage',
+  'upDamage',
+  'downDamage',
+  'upDamageIndividuality',
+  'upDamageIndividualityActiveonly',
+  'addDamage',
+  'upCriticaldamage',
+  'upChagetd',
+  'upDropnp',
+  'downDropnp',
+])
+
+/** 計算に影響するバフ種別（敵に付与するデバフ） */
+export const ENEMY_BUFF_TYPES = new Set([
+  'downDefence',
+  'upDefence',
+  'downDefencecommandall',
+  'upDefencecommandall',
+])
+
+function mapTarget(t: string): TargetKind {
+  switch (t) {
+    case 'self':
+      return 'self'
+    case 'ptOne':
+    case 'ptOneOther':
+      return 'ptOne'
+    case 'ptAll':
+    case 'ptFull':
+      return 'ptAll'
+    case 'ptOther':
+    case 'ptOtherFull':
+      return 'ptOther'
+    case 'enemy':
+      return 'enemy'
+    case 'enemyAll':
+    case 'enemyFull':
+      return 'enemyAll'
+    default:
+      return 'unsupported'
+  }
+}
+
+function pickSval(list: SVal[] | undefined, index: number): SVal | undefined {
+  if (!list || list.length === 0) return undefined
+  return list[Math.min(Math.max(index, 0), list.length - 1)]
+}
+
+function num(v: unknown, fallback: number): number {
+  return typeof v === 'number' ? v : fallback
+}
+
+function buildCondition(buff: NiceFunction['buffs'][number]): Condition {
+  const script = (buff.script ?? {}) as Record<string, unknown>
+  const holder: number[] = []
+  let holderNegative = false
+  const indv = script.INDIVIDUALITIE as { id: number; negative?: boolean } | undefined
+  if (indv && typeof indv.id === 'number') {
+    holder.push(indv.id)
+    holderNegative = !!indv.negative
+  }
+  for (const key of ['INDIVIDUALITIE_OR', 'INDIVIDUALITIE_AND']) {
+    const list = script[key] as { id: number }[] | undefined
+    if (Array.isArray(list)) for (const t of list) holder.push(t.id)
+  }
+  const andCheck = script.checkIndvType === 1
+  return {
+    self: buff.ckSelfIndv.map((t) => t.id),
+    selfAnd: andCheck,
+    op: buff.ckOpIndv.map((t) => t.id),
+    opAnd: andCheck,
+    holder,
+    holderNegative,
+  }
+}
+
+/** 1 つの function を、指定したパラメータ（スキルレベル等）で Effect に変換する */
+export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effect[] {
+  if (!sval) return []
+  const target = mapTarget(f.funcTargetType)
+  const rate = num(sval.Rate, 1000)
+  const targetTraits = (f.functvals ?? []).map((t) => t.id)
+  const ft = f.funcType
+
+  if (ft === 'addState' || ft === 'addStateShort') {
+    const buff = f.buffs[0]
+    if (!buff) return []
+    return [
+      {
+        kind: 'buff',
+        target,
+        buffType: buff.type,
+        value: num(sval.Value, 0),
+        turn: num(sval.Turn, -1),
+        count: num(sval.Count, -1),
+        rate,
+        cond: buildCondition(buff),
+        targetTraits,
+      },
+    ]
+  }
+  if (ft === 'gainNp' || ft === 'lossNp') {
+    return [{ kind: ft, target, value: num(sval.Value, 0), rate, targetTraits }]
+  }
+  if (ft === 'shortenSkill') {
+    return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0) }]
+  }
+  if (ft.startsWith('damageNp')) {
+    const eff: Effect = {
+      kind: 'damage',
+      target: target === 'enemyAll' ? 'enemyAll' : 'enemy',
+      funcType: ft,
+      multiplier: num(sval.Value, 0),
+      pierce: ft === 'damageNpPierce',
+    }
+    // 特攻：対象特性を持つ敵へ Correction 倍。複雑な条件の特攻は保守的に無視する
+    if (ft === 'damageNpIndividual' && typeof sval.Target === 'number' && typeof sval.Correction === 'number') {
+      eff.superTrait = sval.Target
+      eff.superCorrection = sval.Correction
+    }
+    return [eff]
+  }
+  return []
+}
+
+export function isRelevantEffect(e: Effect): boolean {
+  switch (e.kind) {
+    case 'gainNp':
+    case 'lossNp':
+      return e.target !== 'enemy' && e.target !== 'enemyAll' && e.target !== 'unsupported'
+    case 'shortenSkill':
+      return true
+    case 'damage':
+      return true
+    case 'buff':
+      if (e.target === 'enemy' || e.target === 'enemyAll') return ENEMY_BUFF_TYPES.has(e.buffType)
+      if (e.target === 'unsupported') return false
+      return ALLY_BUFF_TYPES.has(e.buffType)
+  }
+}
+
+function skillEffects(skill: NiceSkill, level: number): Effect[] {
+  const out: Effect[] = []
+  for (const f of skill.functions) out.push(...functionToEffects(f, pickSval(f.svals, level - 1)))
+  return out
+}
+
+/** 同じ num を持つスキルのうち、強化後（priority 最大）のものを選ぶ */
+function latestSkills(skills: NiceSkill[]): NiceSkill[] {
+  const byNum = new Map<number, NiceSkill>()
+  for (const s of skills) {
+    const cur = byNum.get(s.num)
+    if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byNum.set(s.num, s)
+  }
+  return [...byNum.values()].sort((a, b) => a.num - b.num)
+}
+
+export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number): SkillSpec {
+  const effects = skillEffects(skill, level)
+  const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
+  return {
+    owner,
+    slot,
+    name: skill.name,
+    cooldown: cd,
+    effects,
+    relevant: effects.some(isRelevantEffect),
+    needsTarget: effects.some((e) => e.target === 'ptOne'),
+  }
+}
+
+export interface ServantBuild {
+  level: number
+  npLevel: number
+  skillLevels: [number, number, number]
+  /** アペンドスキル 1〜5 のレベル（0 = 未開放） */
+  appendLevels: number[]
+  fouAtk: number
+  npSeconds?: number
+}
+
+export interface ClassBoardInput {
+  classes: string[]
+  skills: NiceSkill[]
+}
+
+export const DEFAULT_NP_SECONDS = 15
+
+export function buildUnit(
+  key: string,
+  svt: NiceServant,
+  build: ServantBuild,
+  isSupport: boolean,
+  classBoards: ClassBoardInput[],
+  face?: string,
+): UnitSpec {
+  const npChoice = [...svt.noblePhantasms]
+    .filter((np) => CARD_ID_TO_TYPE[np.card])
+    .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
+  const npLevel = Math.min(Math.max(build.npLevel, 1), 5)
+  const effectsByOc: Effect[][] = []
+  if (npChoice) {
+    for (let oc = 1; oc <= 5; oc++) {
+      const key = (oc === 1 ? 'svals' : `svals${oc}`) as 'svals' | 'svals2' | 'svals3' | 'svals4' | 'svals5'
+      const effs: Effect[] = []
+      for (const f of npChoice.functions) {
+        const list = f[key] ?? f.svals
+        effs.push(...functionToEffects(f, pickSval(list, npLevel - 1)))
+      }
+      effectsByOc.push(effs)
+    }
+  }
+  const dmg = effectsByOc[0]?.find((e) => e.kind === 'damage')
+
+  const skills = latestSkills(svt.skills).map((s, i) => toSkillSpec('svt', i, s, build.skillLevels[i] ?? 10))
+
+  const passives: Effect[] = []
+  for (const p of svt.classPassive) passives.push(...skillEffects(p, 1))
+  const appends = [...svt.appendPassive].sort((a, b) => a.num - b.num)
+  appends.forEach((a, i) => {
+    const lv = build.appendLevels[i] ?? 0
+    if (lv > 0) passives.push(...skillEffects(a.skill, lv))
+  })
+  // アペンド5（スキル再装填）は「各スキルの CT を 1 回だけ 1 短縮」として扱う
+  const append5 = (build.appendLevels[4] ?? 0) > 0
+  if (append5) for (const s of skills) s.cooldown = Math.max(0, s.cooldown - 1)
+
+  for (const b of classBoards) {
+    if (!b.classes.includes(svt.className)) continue
+    for (const sk of b.skills) passives.push(...skillEffects(sk, 1))
+  }
+
+  const level = Math.min(Math.max(build.level, 1), svt.atkGrowth.length)
+  const baseAtk = svt.atkGrowth[level - 1] ?? 0
+
+  const cardHits = {
+    arts: svt.hitsDistribution['1'] ?? [100],
+    buster: svt.hitsDistribution['2'] ?? [100],
+    quick: svt.hitsDistribution['3'] ?? [100],
+  }
+  const allEffects = [...skills.flatMap((s) => s.effects)]
+
+  return {
+    key,
+    svtId: svt.id,
+    name: svt.name,
+    face,
+    className: svt.className,
+    attribute: svt.attribute,
+    traits: svt.traits.map((t) => t.id),
+    atk: baseAtk + build.fouAtk,
+    isSupport,
+    cards: svt.cards.map((c) => CARD_ID_TO_TYPE[c]).filter((c): c is CardType => !!c),
+    cardHits,
+    cardNpGain: svt.noblePhantasms[0]?.npGain?.arts?.[0] ?? 0,
+    np: {
+      name: npChoice?.name ?? '',
+      card: (npChoice && CARD_ID_TO_TYPE[npChoice.card]) || 'buster',
+      hits: npChoice?.npDistribution ?? [100],
+      npGain: npChoice?.npGain?.np?.[0] ?? 0,
+      effectsByOc,
+      damaging: !!dmg,
+      aoe: dmg?.kind === 'damage' && dmg.target === 'enemyAll',
+    },
+    npLevel,
+    skills,
+    passives,
+    npSeconds: build.npSeconds ?? DEFAULT_NP_SECONDS,
+    hasCardFix: allEffects.some((e) => e.kind === 'buff' && /fixCommandcard/i.test(e.buffType)),
+  }
+}
+
+/** 礼装のスキルは凸状態（condLimitCount）ごとに別スキルなので、該当するものを選ぶ */
+export function buildCe(e: EquipSummary, mlb: boolean): CeSpec {
+  const limit = mlb ? 4 : 0
+  const byNum = new Map<number, NiceSkill>()
+  for (const s of e.skills) {
+    if ((s.condLimitCount ?? 0) > limit) continue
+    const cur = byNum.get(s.num)
+    if (!cur || (s.condLimitCount ?? 0) > (cur.condLimitCount ?? 0) || s.priority > cur.priority) byNum.set(s.num, s)
+  }
+  const effects: Effect[] = []
+  for (const s of byNum.values()) effects.push(...skillEffects(s, 1))
+  return {
+    key: `ce:${e.id}:${mlb ? 'mlb' : 'nlb'}`,
+    equipId: e.id,
+    name: e.name,
+    face: e.face,
+    // 礼装レベルは入力しないので、凸済みは最大 ATK、未凸は Lv1 の ATK（保守的）
+    atk: mlb ? e.atkMax : e.atkBase,
+    mlb,
+    effects,
+    relevant: effects.some(isRelevantEffect),
+  }
+}
+
+export function buildMc(mc: { id: number; name: string; skills: NiceSkill[] }, level: number): McSpec {
+  const skillLv = Math.min(Math.max(level, 1), 10)
+  return {
+    key: `mc:${mc.id}`,
+    mcId: mc.id,
+    name: mc.name,
+    level,
+    skills: [...mc.skills]
+      .sort((a, b) => a.num - b.num)
+      .map((s, i) => toSkillSpec('mc', i, s, skillLv)),
+  }
+}

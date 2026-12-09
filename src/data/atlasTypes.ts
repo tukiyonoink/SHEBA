@@ -1,0 +1,158 @@
+// Atlas Academy API (https://api.atlasacademy.io) のうち、本ツールで使う部分だけの型定義。
+
+export interface Trait {
+  id: number
+  name: string
+}
+
+export type SVal = Record<string, number | number[] | undefined> & {
+  Rate?: number
+  Turn?: number
+  Count?: number
+  Value?: number
+  Correction?: number
+  Target?: number
+}
+
+export interface Buff {
+  id: number
+  name: string
+  type: string
+  ckSelfIndv: Trait[]
+  ckOpIndv: Trait[]
+  script?: Record<string, unknown>
+  vals?: Trait[]
+}
+
+export interface NiceFunction {
+  funcId: number
+  funcType: string
+  funcTargetType: string
+  funcTargetTeam: string
+  functvals: Trait[]
+  funcquestTvals: Trait[]
+  buffs: Buff[]
+  svals: SVal[]
+  svals2?: SVal[]
+  svals3?: SVal[]
+  svals4?: SVal[]
+  svals5?: SVal[]
+}
+
+export interface NiceSkill {
+  id: number
+  num: number
+  name: string
+  priority: number
+  condQuestId?: number
+  condLimitCount?: number
+  coolDown: number[]
+  functions: NiceFunction[]
+  icon?: string
+}
+
+export interface NiceNP {
+  id: number
+  num: number
+  name: string
+  card: string // "1" arts, "2" buster, "3" quick
+  priority: number
+  npDistribution: number[]
+  npGain: Record<string, number[]>
+  functions: NiceFunction[]
+  effectFlags?: string[]
+}
+
+export interface NiceServant {
+  id: number
+  collectionNo: number
+  name: string
+  className: string
+  rarity: number
+  attribute: string
+  traits: Trait[]
+  cards: string[]
+  hitsDistribution: Record<string, number[]>
+  atkGrowth: number[]
+  lvMax: number
+  skills: NiceSkill[]
+  classPassive: NiceSkill[]
+  appendPassive: { num: number; skill: NiceSkill }[]
+  noblePhantasms: NiceNP[]
+  extraAssets?: { faces?: { ascension?: Record<string, string> } }
+}
+
+export interface BasicServant {
+  id: number
+  collectionNo: number
+  name: string
+  className: string
+  rarity: number
+  face: string
+  type: string
+}
+
+export interface NiceEquip {
+  id: number
+  collectionNo: number
+  name: string
+  rarity: number
+  atkBase: number
+  atkMax: number
+  lvMax: number
+  skills: NiceSkill[]
+  extraAssets?: { faces?: { equip?: Record<string, string> } }
+}
+
+export interface NiceMysticCode {
+  id: number
+  name: string
+  maxLv: number
+  skills: NiceSkill[]
+}
+
+export interface NiceClassBoard {
+  id: number
+  name: string
+  classes: { classId: number; className: string }[]
+  squares: { id: number; skillType: string; targetSkill?: NiceSkill | null; upSkillLv?: number }[]
+}
+
+export interface QuestEnemy {
+  deck: string
+  deckId: number
+  name: string
+  hp: number
+  lv: number
+  svt: { id: number; name: string; className: string; attribute: string; face?: string }
+  traits: Trait[]
+  serverMod: { tdRate: number; tdAttackRate: number; starRate: number }
+}
+
+export interface NiceQuestPhase {
+  id: number
+  name: string
+  phase: number
+  warLongName: string
+  spotName: string
+  individuality: Trait[]
+  stages: { wave: number; enemies: QuestEnemy[] }[]
+}
+
+export interface BasicWar {
+  id: number
+  name: string
+  longName: string
+  eventId: number
+  eventName: string
+}
+
+export interface NiceWarQuest {
+  id: number
+  name: string
+  type: string
+  afterClear: string
+  phases: number[]
+  phasesWithEnemies?: number[]
+  spotName: string
+}

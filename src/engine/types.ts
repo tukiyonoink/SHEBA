@@ -1,0 +1,164 @@
+// 計算エンジン内部で使う型。Atlas のデータを parse.ts でこの形に変換してから使う。
+
+export type CardType = 'arts' | 'buster' | 'quick'
+
+export const CARD_TRAIT: Record<CardType | 'extra' | 'np', number> = {
+  arts: 4001,
+  buster: 4002,
+  quick: 4003,
+  extra: 4004,
+  np: 4007,
+}
+
+export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'enemy' | 'enemyAll' | 'unsupported'
+
+export interface Condition {
+  /** バフ保持者（＋攻撃カード）側に必要な特性 */
+  self: number[]
+  selfAnd: boolean
+  /** 相手側に必要な特性 */
+  op: number[]
+  opAnd: boolean
+  /** script.INDIVIDUALITIE 系：保持者またはフィールドが持つ/持たない特性 */
+  holder: number[]
+  holderNegative: boolean
+}
+
+export interface BuffEffect {
+  kind: 'buff'
+  target: TargetKind
+  buffType: string
+  value: number
+  turn: number // -1 = 永続
+  count: number // -1 = 無制限
+  rate: number
+  cond: Condition
+  /** 対象に必要な特性（functvals） */
+  targetTraits: number[]
+}
+
+export interface GaugeEffect {
+  kind: 'gainNp' | 'lossNp'
+  target: TargetKind
+  value: number // 1/100 % 単位（10000 = 100%）
+  rate: number
+  targetTraits: number[]
+}
+
+export interface DamageEffect {
+  kind: 'damage'
+  target: 'enemy' | 'enemyAll'
+  funcType: string
+  multiplier: number // 宝具倍率（1000 = 100%）
+  superTrait?: number
+  superCorrection?: number // 1000 = 1.0倍
+  pierce: boolean
+}
+
+export interface ShortenSkillEffect {
+  kind: 'shortenSkill'
+  target: TargetKind
+  value: number
+}
+
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect
+
+export interface SkillSpec {
+  /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
+  owner: 'svt' | 'mc'
+  slot: number // 0-based
+  name: string
+  cooldown: number
+  effects: Effect[]
+  /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */
+  relevant: boolean
+  needsTarget: boolean
+}
+
+export interface NpSpec {
+  name: string
+  card: CardType
+  hits: number[]
+  /** 宝具の NP 獲得率（1 ヒットあたり, 1/100 %） */
+  npGain: number
+  /** OC 1〜5 ごとの効果リスト（index 0 = OC100%） */
+  effectsByOc: Effect[][]
+  damaging: boolean
+  aoe: boolean
+}
+
+export interface UnitSpec {
+  key: string
+  svtId: number
+  name: string
+  face?: string
+  className: string
+  attribute: string
+  traits: number[]
+  atk: number
+  isSupport: boolean
+  cards: CardType[]
+  cardHits: Record<CardType, number[]>
+  /** 通常カードの NP 獲得率（arts 基準, 1/100 %） */
+  cardNpGain: number
+  np: NpSpec
+  npLevel: number
+  skills: SkillSpec[]
+  /** 戦闘開始時に適用される常時効果（クラススキル・アペンド・クラススコア） */
+  passives: Effect[]
+  /** 宝具演出の秒数 */
+  npSeconds: number
+  hasCardFix: boolean
+}
+
+export interface CeSpec {
+  key: string
+  equipId: number
+  name: string
+  face?: string
+  atk: number
+  mlb: boolean
+  effects: Effect[]
+  /** 計算に影響する効果を含むか */
+  relevant: boolean
+}
+
+export interface McSpec {
+  key: string
+  mcId: number
+  name: string
+  level: number
+  skills: SkillSpec[]
+}
+
+export interface EnemySpec {
+  name: string
+  className: string
+  attribute: string
+  traits: number[]
+  hp: number
+  /** NP 獲得補正（1000 = 1.0倍） */
+  tdRate: number
+  face?: string
+}
+
+export interface QuestSpec {
+  id?: number
+  phase?: number
+  name: string
+  fieldTraits: number[]
+  waves: EnemySpec[][]
+}
+
+export interface Relations {
+  classAttackRate: Record<string, number>
+  classRelation: Record<string, Record<string, number>>
+  attributeRelation: Record<string, Record<string, number>>
+}
+
+export interface SimOptions {
+  allowPunch: boolean
+  allowCrit: boolean
+  /** 撃破したヒット自体もオーバーキル扱いにするか（既定 false = 保守的） */
+  overkillOnKillingHit: boolean
+}

@@ -1,0 +1,54 @@
+import { useState } from 'react'
+import { useAppState } from './store'
+import { CeTab } from './ui/CeTab'
+import { MasterTab } from './ui/MasterTab'
+import { QuestTab } from './ui/QuestTab'
+import { SearchTab } from './ui/SearchTab'
+import { ServantTab } from './ui/ServantTab'
+import { SettingsTab } from './ui/SettingsTab'
+
+const TABS = [
+  ['quest', 'クエスト'],
+  ['owned', '所持サーヴァント'],
+  ['supports', 'サポート候補'],
+  ['ces', '概念礼装'],
+  ['master', 'マスター'],
+  ['settings', '設定'],
+  ['search', '探索'],
+] as const
+
+type TabId = (typeof TABS)[number][0]
+
+export default function App() {
+  const [state, update, replace] = useAppState()
+  const [tab, setTab] = useState<TabId>('quest')
+
+  return (
+    <div className="app">
+      <header>
+        <h1>SHEBA</h1>
+        <span className="muted">FGO 周回編成サーチ</span>
+      </header>
+      <nav className="tabs">
+        {TABS.map(([id, label]) => (
+          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            {label}
+            {id === 'owned' && state.owned.length > 0 && <span className="badge">{state.owned.length}</span>}
+          </button>
+        ))}
+      </nav>
+      <main>
+        {tab === 'quest' && <QuestTab state={state} update={update} />}
+        {tab === 'owned' && <ServantTab state={state} update={update} mode="owned" />}
+        {tab === 'supports' && <ServantTab state={state} update={update} mode="supports" />}
+        {tab === 'ces' && <CeTab state={state} update={update} />}
+        {tab === 'master' && <MasterTab state={state} update={update} />}
+        {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
+        {tab === 'search' && <SearchTab state={state} />}
+      </main>
+      <footer className="muted">
+        ゲームデータ: <a href="https://atlasacademy.io/">Atlas Academy</a>。非公式ツールです。
+      </footer>
+    </div>
+  )
+}

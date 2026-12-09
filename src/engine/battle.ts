@@ -1,0 +1,575 @@
+// 1 つの周回プラン（編成・礼装・スキル使用・宝具の順番）を最低乱数でシミュレーションする。
+import type {
+  BuffEffect,
+  CardType,
+  CeSpec,
+  Condition,
+  Effect,
+  EnemySpec,
+  McSpec,
+  QuestSpec,
+  Relations,
+  SimOptions,
+  UnitSpec,
+} from './types'
+import { CARD_TRAIT } from './types'
+
+export const RAND_MIN = 0.9
+export const GAUGE_FULL = 10000
+export const GAUGE_MAX = 30000
+
+/** 宝具カードのダメージ補正 */
+const NP_CARD_DAMAGE: Record<CardType, number> = { buster: 1.5, arts: 1.0, quick: 0.8 }
+/** 通常カードのダメージ補正（1〜3 枚目） */
+const CARD_DAMAGE: Record<CardType, number[]> = {
+  buster: [1.5, 1.8, 2.1],
+  arts: [1.0, 1.2, 1.4],
+  quick: [0.8, 0.96, 1.12],
+}
+/** 宝具カードの NP 獲得補正 */
+const NP_CARD_GAUGE: Record<CardType, number> = { buster: 0, arts: 3, quick: 1 }
+/** 通常カードの NP 獲得補正（1〜3 枚目） */
+const CARD_GAUGE: Record<CardType, number[]> = {
+  buster: [0, 0, 0],
+  arts: [3, 4.5, 6],
+  quick: [1, 1.5, 2],
+}
+
+export interface SkillUse {
+  turn: number
+  /** 0〜2 = 前衛の並び、'mc' = マスター礼装 */
+  actor: number | 'mc'
+  slot: number
+  target?: number
+}
+
+export interface Plan {
+  units: UnitSpec[]
+  ces: (CeSpec | null)[]
+  mc: McSpec | null
+  /** wave ごとの宝具を撃つ前衛 index（撃つ順） */
+  npOrder: number[][]
+  skillUses: SkillUse[]
+}
+
+interface ActiveBuff {
+  buffType: string
+  value: number
+  until: number
+  count: number
+  cond: Condition
+}
+
+interface UnitState {
+  spec: UnitSpec
+  ce: CeSpec | null
+  atk: number
+  traits: Set<number>
+  gauge: number
+  buffs: ActiveBuff[]
+  cdReady: number[]
+}
+
+interface EnemyState {
+  spec: EnemySpec
+  hp: number
+  traits: Set<number>
+  buffs: ActiveBuff[]
+}
+
+export interface NpRecord {
+  actor: number
+  oc: number
+  gaugeBefore: number
+  targets: { name: string; hp: number; damage: number; killed: boolean }[]
+  refund: number
+  gaugeAfter: number
+}
+
+export interface PunchRecord {
+  enemy: string
+  hp: number
+  damage: number
+  attacker: number
+  card: CardType
+  crit: boolean
+}
+
+export interface TurnRecord {
+  turn: number
+  skills: SkillUse[]
+  gaugesBefore: number[]
+  nps: NpRecord[]
+  punches: PunchRecord[]
+}
+
+export type FailKind = 'gauge' | 'damage' | 'cooldown' | 'invalid'
+
+export interface SimResult {
+  ok: boolean
+  turns: TurnRecord[]
+  failTurn?: number
+  failKind?: FailKind
+  /** 失敗時の達成度 0〜1（探索の評価に使う） */
+  progress: number
+  failActor?: number
+  /** ゲージ不足時の不足量 */
+  gaugeShort?: number
+  npCount: number
+  punchCount: number
+}
+
+interface Ctx {
+  rel: Relations
+  opts: SimOptions
+  field: Set<number>
+  turn: number
+}
+
+function condOk(c: Condition, selfTraits: Set<number>, opTraits: Set<number>, holderTraits: Set<number>): boolean {
+  if (c.self.length) {
+    const hit = c.selfAnd ? c.self.every((t) => selfTraits.has(t)) : c.self.some((t) => selfTraits.has(t))
+    if (!hit) return false
+  }
+  if (c.op.length) {
+    const hit = c.opAnd ? c.op.every((t) => opTraits.has(t)) : c.op.some((t) => opTraits.has(t))
+    if (!hit) return false
+  }
+  if (c.holder.length) {
+    const has = c.holder.some((t) => holderTraits.has(t))
+    if (c.holderNegative ? has : !has) return false
+  }
+  return true
+}
+
+/** 条件を満たすバフの合計値（1000 = 100%）。使ったカウント制バフを used に入れる */
+function sumBuffs(
+  buffs: ActiveBuff[],
+  types: readonly string[],
+  selfTraits: Set<number>,
+  opTraits: Set<number>,
+  holderTraits: Set<number>,
+  turn: number,
+  used?: Set<ActiveBuff>,
+): number {
+  let total = 0
+  for (const b of buffs) {
+    if (b.until < turn || b.count === 0) continue
+    if (!types.includes(b.buffType)) continue
+    if (!condOk(b.cond, selfTraits, opTraits, holderTraits)) continue
+    const sign = b.buffType.startsWith('down') ? -1 : 1
+    total += sign * b.value
+    if (used && b.count > 0) used.add(b)
+  }
+  return total
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(Math.max(v, lo), hi)
+}
+
+function withField(traits: Set<number>, field: Set<number>): Set<number> {
+  const s = new Set(traits)
+  for (const t of field) s.add(t)
+  return s
+}
+
+interface AttackParams {
+  card: CardType
+  isNp: boolean
+  npMultiplier: number // 1000 = 100%
+  superCorrection: number // 1000 = 1.0
+  pierce: boolean
+  position: number // 0-based（通常カードのみ）
+  firstCard: CardType | null
+  crit: boolean
+}
+
+function attackTraits(u: UnitState, p: AttackParams): Set<number> {
+  const s = new Set(u.traits)
+  s.add(CARD_TRAIT[p.card])
+  s.add(p.isNp ? CARD_TRAIT.np : 4008)
+  return s
+}
+
+/** 最低乱数でのダメージ（小数切り捨て前の合計）と、NP 獲得計算用の係数を返す */
+function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, used: Set<ActiveBuff>) {
+  const selfT = attackTraits(u, p)
+  const holderT = withField(u.traits, ctx.field)
+  const enemyHolderT = withField(e.traits, ctx.field)
+  const t = ctx.turn
+
+  const cardBuff = sumBuffs(u.buffs, ['upCommandall', 'downCommandall'], selfT, e.traits, holderT, t, used) / 1000
+  const cardPower = sumBuffs(u.buffs, ['upCommandatk'], selfT, e.traits, holderT, t, used) / 1000
+  const cardResist =
+    sumBuffs(e.buffs, ['upDefencecommandall', 'downDefencecommandall'], e.traits, selfT, enemyHolderT, t) / 1000
+  const atkBuff = sumBuffs(u.buffs, ['upAtk', 'downAtk'], selfT, e.traits, holderT, t, used) / 1000
+  let defBuff = sumBuffs(e.buffs, ['upDefence', 'downDefence'], e.traits, selfT, enemyHolderT, t) / 1000
+  if (p.pierce && defBuff > 0) defBuff = 0
+  const power =
+    sumBuffs(
+      u.buffs,
+      ['upDamage', 'downDamage', 'upDamageIndividuality', 'upDamageIndividualityActiveonly'],
+      selfT,
+      e.traits,
+      holderT,
+      t,
+      used,
+    ) / 1000
+  const npDmg = p.isNp ? sumBuffs(u.buffs, ['upNpdamage', 'downNpdamage'], selfT, e.traits, holderT, t, used) / 1000 : 0
+  const critDmg = p.crit ? sumBuffs(u.buffs, ['upCriticaldamage'], selfT, e.traits, holderT, t, used) / 1000 : 0
+  const flat = sumBuffs(u.buffs, ['addDamage'], selfT, e.traits, holderT, t, used)
+  const npGainBuff = sumBuffs(u.buffs, ['upDropnp', 'downDropnp'], selfT, e.traits, holderT, t, used) / 1000
+
+  const rel = ctx.rel
+  const classAtk = (rel.classAttackRate[u.spec.className] ?? 1000) / 1000
+  const triangle = (rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000) / 1000
+  const attr = (rel.attributeRelation[u.spec.attribute]?.[e.spec.attribute] ?? 1000) / 1000
+
+  const cardCorr = p.isNp ? NP_CARD_DAMAGE[p.card] : CARD_DAMAGE[p.card][clamp(p.position, 0, 2)]
+  const fcb = !p.isNp && p.firstCard === 'buster' ? 0.5 : 0
+  const cardMod = Math.max(1 + clamp(cardBuff, -1, 4) + cardPower - cardResist, 0)
+  const atkMod = Math.max(1 + clamp(atkBuff, -1, 4) - clamp(defBuff, -1, 10), 0)
+  const powerMod = Math.max(
+    1 + clamp(power, -1, 10) + (p.isNp ? clamp(npDmg, -1, 5) : 0) + (p.crit ? clamp(critDmg, -1, 5) : 0),
+    0.001,
+  )
+  const rate = p.isNp ? p.npMultiplier / 1000 : 1
+  const damage =
+    u.atk *
+      0.23 *
+      rate *
+      (fcb + cardCorr * cardMod) *
+      classAtk *
+      triangle *
+      attr *
+      RAND_MIN *
+      atkMod *
+      (p.crit ? 2 : 1) *
+      powerMod *
+      (p.superCorrection / 1000) +
+    flat
+
+  const gaugeCorr = p.isNp ? NP_CARD_GAUGE[p.card] : CARD_GAUGE[p.card][clamp(p.position, 0, 2)]
+  const gaugeFcb = !p.isNp && p.firstCard === 'arts' ? 1 : 0
+  const gaugeCardTerm = gaugeFcb + gaugeCorr * Math.max(1 + clamp(cardBuff, -1, 4) - cardResist, 0)
+  return { damage: Math.max(0, Math.floor(damage)), gaugeCardTerm, npGainBuff }
+}
+
+function hitGain(base: number, cardTerm: number, tdRate: number, npGainBuff: number, crit: boolean, overkill: boolean) {
+  const g = Math.floor(base * cardTerm * (tdRate / 1000) * Math.max(1 + npGainBuff, 0) * (crit ? 2 : 1))
+  return overkill ? Math.floor(g * 1.5) : g
+}
+
+export class Battle {
+  units: UnitState[]
+  enemies: EnemyState[] = []
+  reserve: EnemyState[] = []
+  ctx: Ctx
+  mcReady: number[] = []
+
+  plan: Plan
+  quest: QuestSpec
+
+  constructor(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions) {
+    this.plan = plan
+    this.quest = quest
+    this.ctx = { rel, opts, field: new Set(quest.fieldTraits), turn: 1 }
+    this.units = plan.units.map((spec, i) => {
+      const ce = plan.ces[i] ?? null
+      return {
+        spec,
+        ce,
+        atk: spec.atk + (ce?.atk ?? 0),
+        traits: new Set(spec.traits),
+        gauge: 0,
+        buffs: [],
+        cdReady: spec.skills.map(() => 1),
+      }
+    })
+    this.mcReady = (plan.mc?.skills ?? []).map(() => 1)
+    // 戦闘開始時の効果（パッシブ → 礼装）
+    this.units.forEach((u, i) => {
+      for (const e of u.spec.passives) this.applyEffect(e, i, i, true)
+    })
+    this.units.forEach((u, i) => {
+      if (u.ce) for (const e of u.ce.effects) this.applyEffect(e, i, i, true)
+    })
+  }
+
+  loadWave(w: number) {
+    const all = this.quest.waves[w] ?? []
+    const states = all.map((spec) => ({ spec, hp: spec.hp, traits: new Set(spec.traits), buffs: [] as ActiveBuff[] }))
+    this.enemies = states.slice(0, 3)
+    this.reserve = states.slice(3)
+  }
+
+  aliveEnemies() {
+    return this.enemies.filter((e) => e.hp > 0)
+  }
+
+  refillEnemies() {
+    const alive = this.enemies.filter((e) => e.hp > 0)
+    while (alive.length < 3 && this.reserve.length) alive.push(this.reserve.shift()!)
+    this.enemies = alive
+  }
+
+  /** 効果を 1 つ適用する。permanent は戦闘開始時の常時効果 */
+  applyEffect(e: Effect, source: number, target: number | undefined, permanent: boolean, enemyTarget?: EnemyState) {
+    const t = this.ctx.turn
+    if (e.kind === 'damage') return
+    const allyTargets = (): number[] => {
+      switch (e.target) {
+        case 'self':
+          return [source]
+        case 'ptOne':
+          return target === undefined ? [] : [target]
+        case 'ptAll':
+          return this.units.map((_, i) => i)
+        case 'ptOther':
+          return this.units.map((_, i) => i).filter((i) => i !== source)
+        default:
+          return []
+      }
+    }
+    const traitOk = (traits: Set<number>, need: number[]) => need.length === 0 || need.some((x) => traits.has(x))
+
+    if (e.kind === 'gainNp' || e.kind === 'lossNp') {
+      if (e.rate < 1000) return
+      for (const i of allyTargets()) {
+        const u = this.units[i]
+        if (!traitOk(u.traits, e.targetTraits)) continue
+        u.gauge = clamp(u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
+      }
+      return
+    }
+    if (e.kind === 'shortenSkill') {
+      for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c) => c - e.value)
+      return
+    }
+    const b = e as BuffEffect
+    // 確率付与（Rate < 100%）は安定しないので使わない
+    if (b.rate < 1000) return
+    const active: ActiveBuff = {
+      buffType: b.buffType,
+      value: b.value,
+      until: permanent || b.turn < 0 ? Infinity : t + b.turn - 1,
+      count: b.count,
+      cond: b.cond,
+    }
+    if (b.target === 'enemy' || b.target === 'enemyAll') {
+      const targets =
+        b.target === 'enemyAll'
+          ? this.aliveEnemies()
+          : enemyTarget
+            ? [enemyTarget]
+            : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      for (const en of targets) if (traitOk(en.traits, b.targetTraits)) en.buffs.push({ ...active })
+      return
+    }
+    for (const i of allyTargets()) {
+      const u = this.units[i]
+      if (!traitOk(u.traits, b.targetTraits)) continue
+      u.buffs.push({ ...active })
+    }
+  }
+
+  useSkill(use: SkillUse): boolean {
+    const t = this.ctx.turn
+    if (use.actor === 'mc') {
+      const sk = this.plan.mc?.skills[use.slot]
+      if (!sk || this.mcReady[use.slot] > t) return false
+      for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
+      this.mcReady[use.slot] = t + Math.max(sk.cooldown, 1)
+      return true
+    }
+    const u = this.units[use.actor]
+    const sk = u?.spec.skills[use.slot]
+    if (!sk || u.cdReady[use.slot] > t) return false
+    for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
+    u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
+    return true
+  }
+
+  consume(used: Set<ActiveBuff>) {
+    for (const b of used) if (b.count > 0) b.count--
+  }
+
+  fireNp(actor: number, chainPos: number): NpRecord | null {
+    const u = this.units[actor]
+    const t = this.ctx.turn
+    const holderT = withField(u.traits, this.ctx.field)
+    const npTraits = new Set(u.traits)
+    npTraits.add(CARD_TRAIT[u.spec.np.card])
+    npTraits.add(CARD_TRAIT.np)
+    const used = new Set<ActiveBuff>()
+    const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, used))
+    const oc = clamp(Math.floor(u.gauge / GAUGE_FULL) + chainPos + ocUp, 1, 5)
+    const gaugeBefore = u.gauge
+    u.gauge = 0
+    const effects = u.spec.np.effectsByOc[oc - 1] ?? []
+    const rec: NpRecord = { actor, oc, gaugeBefore, targets: [], refund: 0, gaugeAfter: 0 }
+    let stTarget: EnemyState | undefined
+    for (const e of effects) {
+      if (e.kind !== 'damage') {
+        if (e.kind === 'buff' && e.target === 'enemy') {
+          stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+          this.applyEffect(e, actor, actor, false, stTarget)
+        } else {
+          this.applyEffect(e, actor, actor, false)
+        }
+        continue
+      }
+      stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+      const targets = e.target === 'enemyAll' ? this.aliveEnemies() : stTarget ? [stTarget] : []
+      for (const en of targets) {
+        const superCorr = e.superTrait !== undefined && en.traits.has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
+        const atk = computeAttack(
+          u,
+          en,
+          {
+            card: u.spec.np.card,
+            isNp: true,
+            npMultiplier: e.multiplier,
+            superCorrection: superCorr,
+            pierce: e.pierce,
+            position: 0,
+            firstCard: null,
+            crit: false,
+          },
+          this.ctx,
+          used,
+        )
+        const hpBefore = en.hp
+        let dealt = 0
+        for (const h of u.spec.np.hits) {
+          const hitDmg = Math.floor((atk.damage * h) / 100)
+          const before = dealt
+          dealt += hitDmg
+          const overkill = before >= hpBefore || (this.ctx.opts.overkillOnKillingHit && dealt >= hpBefore)
+          rec.refund += hitGain(u.spec.np.npGain, atk.gaugeCardTerm, en.spec.tdRate, atk.npGainBuff, false, overkill)
+        }
+        en.hp = hpBefore - dealt
+        rec.targets.push({ name: en.spec.name, hp: hpBefore, damage: dealt, killed: en.hp <= 0 })
+      }
+    }
+    this.consume(used)
+    u.gauge = clamp(u.gauge + rec.refund, 0, GAUGE_MAX)
+    rec.gaugeAfter = u.gauge
+    this.refillEnemies()
+    return rec
+  }
+
+  /** 宝具で倒しきれなかった敵を通常カードで倒せるか（最低乱数・最弱カード） */
+  punch(npUsed: number, firstCard: CardType | null): { ok: boolean; records: PunchRecord[]; progress: number } {
+    const remaining = [...this.aliveEnemies(), ...this.reserve]
+    const cards = 3 - npUsed
+    const totalHp = remaining.reduce((s, e) => s + e.hp, 0)
+    if (!this.ctx.opts.allowPunch || remaining.length > cards) return { ok: false, records: [], progress: 0 }
+    const position = npUsed
+    const crit = this.ctx.opts.allowCrit
+    const cardFix = this.units.some((u) => u.spec.hasCardFix)
+    const records: PunchRecord[] = []
+    let dealtSum = 0
+    for (const en of remaining) {
+      let pick: PunchRecord | null = null
+      this.units.forEach((u, i) => {
+        for (const card of new Set(u.spec.cards)) {
+          const atk = computeAttack(
+            u,
+            en,
+            { card, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, position, firstCard, crit },
+            this.ctx,
+            new Set(),
+          )
+          const rec = { enemy: en.spec.name, hp: en.hp, damage: atk.damage, attacker: i, card, crit }
+          // カード固定効果があれば最も強いカード、なければ最も弱いカードで判定する
+          if (!pick || (cardFix ? atk.damage > pick.damage : atk.damage < pick.damage)) pick = rec
+        }
+      })
+      if (!pick) return { ok: false, records, progress: 0 }
+      const p = pick as PunchRecord
+      records.push(p)
+      dealtSum += Math.min(p.damage, en.hp)
+      if (p.damage < en.hp) return { ok: false, records, progress: totalHp ? dealtSum / totalHp : 0 }
+    }
+    return { ok: true, records, progress: 1 }
+  }
+
+  endTurn() {
+    const next = this.ctx.turn + 1
+    for (const u of this.units) u.buffs = u.buffs.filter((b) => b.until >= next && b.count !== 0)
+    this.ctx.turn = next
+  }
+}
+
+export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions): SimResult {
+  const battle = new Battle(plan, quest, rel, opts)
+  const turns: TurnRecord[] = []
+  const waves = quest.waves.length
+  let npCount = 0
+  let punchCount = 0
+  for (let w = 0; w < waves; w++) {
+    const turn = w + 1
+    battle.ctx.turn = turn
+    battle.loadWave(w)
+    const waveHp = [...battle.enemies, ...battle.reserve].reduce((s, e) => s + e.hp, 0)
+    const rec: TurnRecord = { turn, skills: [], gaugesBefore: [], nps: [], punches: [] }
+    turns.push(rec)
+    for (const use of plan.skillUses) {
+      if (use.turn !== turn) continue
+      if (!battle.useSkill(use))
+        return { ok: false, turns, failTurn: turn, failKind: 'cooldown', progress: w / waves, npCount, punchCount }
+      rec.skills.push(use)
+    }
+    rec.gaugesBefore = battle.units.map((u) => u.gauge)
+    const order = plan.npOrder[w] ?? []
+    // ゲージ確認は宝具を撃つ前にまとめて行う（宝具選択時点のゲージで判定される）
+    for (const a of order) {
+      const g = battle.units[a].gauge
+      if (g < GAUGE_FULL)
+        return {
+          ok: false,
+          turns,
+          failTurn: turn,
+          failKind: 'gauge',
+          failActor: a,
+          gaugeShort: GAUGE_FULL - g,
+          progress: (w + 0.5 * (g / GAUGE_FULL)) / waves,
+          npCount,
+          punchCount,
+        }
+    }
+    let fired = 0
+    for (const a of order) {
+      if (battle.aliveEnemies().length === 0 && battle.reserve.length === 0) break
+      const r = battle.fireNp(a, fired)
+      if (r) {
+        rec.nps.push(r)
+        fired++
+        npCount++
+      }
+    }
+    if (battle.aliveEnemies().length > 0 || battle.reserve.length > 0) {
+      const remainHp = [...battle.aliveEnemies(), ...battle.reserve].reduce((s, e) => s + Math.max(e.hp, 0), 0)
+      const firstCard = order.length ? battle.units[order[0]].spec.np.card : null
+      const p = battle.punch(fired, firstCard)
+      if (!p.ok) {
+        const dealt = waveHp ? 1 - remainHp / waveHp : 0
+        return {
+          ok: false,
+          turns,
+          failTurn: turn,
+          failKind: 'damage',
+          progress: (w + 0.5 + 0.5 * Math.max(0, Math.min(dealt, 0.999))) / waves,
+          npCount,
+          punchCount,
+        }
+      }
+      rec.punches = p.records
+      punchCount += p.records.length
+    }
+    battle.endTurn()
+  }
+  return { ok: true, turns, progress: 1, npCount, punchCount }
+}

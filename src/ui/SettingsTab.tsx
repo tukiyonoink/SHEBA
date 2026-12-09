@@ -1,0 +1,157 @@
+import { useRef, useState } from 'react'
+import { clearCache } from '../data/atlas'
+import { CRITERION_LABEL } from '../engine/search'
+import type { AppState, Settings } from '../store'
+import { exportState, importState } from '../store'
+import { NumberInput, Section } from './common'
+
+export function SettingsTab({
+  state,
+  update,
+  replace,
+}: {
+  state: AppState
+  update: (fn: (s: AppState) => AppState) => void
+  replace: (s: AppState) => void
+}) {
+  const s = state.settings
+  const set = (p: Partial<Settings>) => update((st) => ({ ...st, settings: { ...st.settings, ...p } }))
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [msg, setMsg] = useState('')
+
+  const move = (i: number, d: number) => {
+    const c = [...s.criteria]
+    const j = i + d
+    if (j < 0 || j >= c.length) return
+    ;[c[i], c[j]] = [c[j], c[i]]
+    set({ criteria: c })
+  }
+
+  return (
+    <div>
+      <Section title="探索の条件">
+        <div className="settings">
+          <label>
+            <input type="checkbox" checked={s.allowPunch} onChange={(e) => set({ allowPunch: e.target.checked })} />
+            殴りを許容する（宝具で倒しきれない敵を、前衛で一番弱いカードで倒せれば OK）
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={s.allowCrit}
+              disabled={!s.allowPunch}
+              onChange={(e) => set({ allowCrit: e.target.checked })}
+            />
+            殴りをクリティカルで計算する（スター 50 個以上ある前提）
+          </label>
+          <label>
+            1 Wave あたりの宝具の最大数
+            <NumberInput value={s.maxNpPerWave} min={1} max={3} width={44} onChange={(v) => set({ maxNpPerWave: v })} />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={s.overkillOnKillingHit}
+              onChange={(e) => set({ overkillOnKillingHit: e.target.checked })}
+            />
+            撃破したヒットもオーバーキル扱いにする（オフの方が安全側）
+          </label>
+          <label>
+            探索の制限時間（秒）
+            <NumberInput value={s.timeLimitSec} min={5} max={600} width={64} onChange={(v) => set({ timeLimitSec: v })} />
+          </label>
+          <label>
+            結果の最大件数
+            <NumberInput value={s.maxResults} min={10} max={1000} width={64} onChange={(v) => set({ maxResults: v })} />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={s.supportCeFromOwned}
+              onChange={(e) => set({ supportCeFromOwned: e.target.checked })}
+            />
+            サポートにも礼装を装備させる（所持礼装と同じものを限凸で持っている前提）
+          </label>
+        </div>
+      </Section>
+
+      <Section title="演出時間の目安">
+        <div className="settings">
+          <label>
+            宝具 1 回（秒・サーヴァント個別設定がない場合）
+            <NumberInput value={s.defaultNpSeconds} min={0} max={120} width={56} onChange={(v) => set({ defaultNpSeconds: v })} />
+          </label>
+          <label>
+            スキル 1 回（秒）
+            <NumberInput value={s.skillSeconds} min={0} max={30} width={56} onChange={(v) => set({ skillSeconds: v })} />
+          </label>
+          <label>
+            通常攻撃 1 回（秒）
+            <NumberInput value={s.punchSeconds} min={0} max={30} width={56} onChange={(v) => set({ punchSeconds: v })} />
+          </label>
+        </div>
+      </Section>
+
+      <Section title="結果の並べ方（上ほど優先）">
+        <ol className="criteria">
+          {s.criteria.map((c, i) => (
+            <li key={c}>
+              <span>{CRITERION_LABEL[c]}</span>
+              <button onClick={() => move(i, -1)} disabled={i === 0}>
+                ↑
+              </button>
+              <button onClick={() => move(i, 1)} disabled={i === s.criteria.length - 1}>
+                ↓
+              </button>
+            </li>
+          ))}
+        </ol>
+      </Section>
+
+      <Section title="データの保存・読み込み">
+        <p className="muted">入力内容はこのブラウザに自動保存されます。別の端末に移すときは書き出し・読み込みを使ってください。</p>
+        <div className="row wrap">
+          <button
+            onClick={() => {
+              const blob = new Blob([exportState(state)], { type: 'application/json' })
+              const a = document.createElement('a')
+              a.href = URL.createObjectURL(blob)
+              a.download = 'sheba-data.json'
+              a.click()
+              URL.revokeObjectURL(a.href)
+            }}
+          >
+            JSON を書き出す
+          </button>
+          <button onClick={() => fileRef.current?.click()}>JSON を読み込む</button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              if (!f) return
+              try {
+                replace(importState(await f.text()))
+                setMsg('読み込みました')
+              } catch (err) {
+                setMsg(`読み込み失敗: ${err instanceof Error ? err.message : String(err)}`)
+              }
+              e.target.value = ''
+            }}
+          />
+          <button
+            onClick={async () => {
+              await clearCache()
+              setMsg('ゲームデータのキャッシュを消去しました。次回の読み込みで最新データを取得します。')
+            }}
+          >
+            ゲームデータを再取得
+          </button>
+        </div>
+        {msg && <p>{msg}</p>}
+      </Section>
+    </div>
+  )
+}
