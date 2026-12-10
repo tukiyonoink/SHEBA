@@ -6,6 +6,7 @@ import type {
   Condition,
   Effect,
   EnemySpec,
+  LeaveEffect,
   McSpec,
   QuestSpec,
   RelationOverride,
@@ -63,6 +64,8 @@ interface UnitState {
   cdReady: number[]
   /** 戦闘不能（自爆など）。控えにも出てこない */
   dead: boolean
+  /** この番号のターンまで行動不能（宝具を撃てない） */
+  stunUntil: number
 }
 
 interface EnemyState {
@@ -318,9 +321,9 @@ export class Battle {
   plan: Plan
   quest: QuestSpec
   /** ターンの終わりに前衛から外れる予定（自爆・退避） */
-  pendingLeaves: { unit: number; mode: 'death' | 'retreat'; due: number }[] = []
+  pendingLeaves: { unit: number; mode: LeaveEffect['mode']; value?: number; due: number }[] = []
   /** 攻撃したら（宝具を撃ったら）そのターンの終わりに外れる状態 */
-  armedLeaves: { unit: number; mode: 'death' | 'retreat'; turn: number }[] = []
+  armedLeaves: { unit: number; mode: LeaveEffect['mode']; turn: number }[] = []
   /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
   holes: number[] = []
   leaves = 0
@@ -340,6 +343,7 @@ export class Battle {
         buffs: [],
         cdReady: spec.skills.map(() => 1),
         dead: false,
+        stunUntil: 0,
       }
     })
     this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
@@ -413,7 +417,7 @@ export class Battle {
         if (!traitOk(this.units[i].traits, e.targetTraits)) continue
         if (e.timing === 'immediate') this.leave(i, e.mode)
         else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
-        else this.pendingLeaves.push({ unit: i, mode: e.mode, due: t + e.turns - 1 })
+        else this.pendingLeaves.push({ unit: i, mode: e.mode, value: e.value, due: t + e.turns - 1 })
       }
       return
     }
@@ -467,7 +471,8 @@ export class Battle {
   }
 
   /** 前衛から外れる。death は即座に前衛から消え（穴埋めはターン終了時）、retreat は控えと入れ替わる */
-  private leave(i: number, mode: 'death' | 'retreat'): boolean {
+  private leave(i: number, mode: LeaveEffect['mode']): boolean {
+    if (mode === 'stun' || mode === 'lossNp') return false
     const pos = this.front.indexOf(i)
     if (pos < 0) return false
     if (mode === 'retreat') {
@@ -631,7 +636,17 @@ export class Battle {
     // ターンの終わりに外れる予定のもの → 空いた枠に控えが入る
     const due = this.pendingLeaves.filter((p) => p.due <= turn)
     this.pendingLeaves = this.pendingLeaves.filter((p) => p.due > turn)
-    for (const p of due) this.leave(p.unit, p.mode)
+    for (const p of due) {
+      const u = this.units[p.unit]
+      if (p.mode === 'lossNp') u.gauge = clamp(u.gauge - (p.value ?? 0), 0, GAUGE_MAX)
+      else if (p.mode === 'stun') u.stunUntil = next
+      else this.leave(p.unit, p.mode)
+    }
+    // 毎ターン終了時の NP 獲得（regainNp）
+    for (const i of this.front) {
+      const u = this.units[i]
+      for (const b of u.buffs) if (b.buffType === 'regainNp' && b.until >= turn) u.gauge = clamp(u.gauge + b.value, 0, GAUGE_MAX)
+    }
     this.holes.sort((a, b) => a - b)
     for (const pos of this.holes) {
       const sub = this.nextSub()
@@ -668,6 +683,20 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
   const waves = quest.waves.length
   let npCount = 0
   let punchCount = 0
+  // 最初の失敗（探索が「どこを直すか」に使う）と、失敗しても最後まで進めたときの不足量の合計（探索の進み具合に使う）
+  let fail: Pick<SimResult, 'failTurn' | 'failKind' | 'failActor' | 'gaugeShort'> | null = null
+  let shortfall = 0
+  const hard = (turn: number, kind: FailKind, actor?: number): SimResult => ({
+    ok: false,
+    turns,
+    failTurn: turn,
+    failKind: kind,
+    ...(actor !== undefined ? { failActor: actor } : {}),
+    progress: Math.max(0, 1 - (shortfall + (waves - turn + 1)) / waves),
+    npCount,
+    punchCount,
+    leaves: battle.leaves,
+  })
   for (let w = 0; w < waves; w++) {
     const turn = w + 1
     battle.ctx.turn = turn
@@ -676,38 +705,27 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     const rec: TurnRecord = { turn, frontStart: [...battle.front], frontAfter: [], skills: [], gaugesBefore: [], nps: [], punches: [] }
     turns.push(rec)
     for (const use of orderedUses(plan.skillUses, turn)) {
-      if (!battle.useSkill(use))
-        return { ok: false, turns, failTurn: turn, failKind: 'cooldown', progress: w / waves, npCount, punchCount, leaves: battle.leaves }
+      if (!battle.useSkill(use)) return hard(turn, 'cooldown')
       rec.skills.push(use)
     }
     rec.frontAfter = [...battle.front]
     rec.gaugesBefore = battle.units.map((u) => u.gauge)
     const order = plan.npOrder[w] ?? []
-    // ゲージ確認は宝具を撃つ前にまとめて行う（宝具選択時点のゲージで判定される）
+    // ゲージ確認は宝具を撃つ前にまとめて行う（宝具選択時点のゲージで判定される）。
+    // 足りなくても最後まで進めて、不足量を数える
     for (const a of order) {
-      if (!battle.front.includes(a))
-        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount, leaves: battle.leaves }
+      if (!battle.front.includes(a) || battle.units[a].stunUntil >= turn) return hard(turn, 'invalid', a)
       const g = battle.units[a].gauge
-      if (g < GAUGE_FULL)
-        return {
-          ok: false,
-          turns,
-          failTurn: turn,
-          failKind: 'gauge',
-          failActor: a,
-          gaugeShort: GAUGE_FULL - g,
-          progress: (w + 0.5 * (g / GAUGE_FULL)) / waves,
-          npCount,
-          punchCount,
-          leaves: battle.leaves,
-        }
+      if (g < GAUGE_FULL) {
+        shortfall += (GAUGE_FULL - g) / GAUGE_FULL
+        fail ??= { failTurn: turn, failKind: 'gauge', failActor: a, gaugeShort: GAUGE_FULL - g }
+      }
     }
     let fired = 0
     for (const a of order) {
       if (battle.aliveEnemies().length === 0 && battle.reserve.length === 0) break
       // 同じターンの前の宝具で自爆・退避させられた騎は撃てない
-      if (!battle.front.includes(a))
-        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount, leaves: battle.leaves }
+      if (!battle.front.includes(a)) return hard(turn, 'invalid', a)
       const r = battle.fireNp(a, fired)
       if (r) {
         rec.nps.push(r)
@@ -720,22 +738,26 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
       const firstCard = order.length ? battle.units[order[0]].spec.np.card : null
       const p = battle.punch(fired, firstCard)
       if (!p.ok) {
-        const dealt = waveHp ? 1 - remainHp / waveHp : 0
-        return {
-          ok: false,
-          turns,
-          failTurn: turn,
-          failKind: 'damage',
-          progress: (w + 0.5 + 0.5 * Math.max(0, Math.min(dealt, 0.999))) / waves,
-          npCount,
-          punchCount,
-          leaves: battle.leaves,
-        }
+        const left = waveHp ? Math.max(0.001, Math.min(remainHp / waveHp, 1)) : 1
+        shortfall += left
+        fail ??= { failTurn: turn, failKind: 'damage' }
+      } else {
+        rec.punches = p.records
+        punchCount += p.records.length
       }
-      rec.punches = p.records
-      punchCount += p.records.length
     }
     battle.endTurn()
+  }
+  if (fail) {
+    return {
+      ok: false,
+      turns,
+      ...fail,
+      progress: Math.max(0, 1 - shortfall / waves),
+      npCount,
+      punchCount,
+      leaves: battle.leaves,
+    }
   }
   return { ok: true, turns, progress: 1, npCount, punchCount, leaves: battle.leaves }
 }

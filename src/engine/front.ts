@@ -33,7 +33,7 @@ export interface NpLeave {
 /** 宝具を撃った直後に自分（または他の前衛）が外れる宝具か */
 export function npLeaveOf(u: UnitSpec): NpLeave | null {
   for (const e of u.np.effectsByOc[0] ?? []) {
-    if (e.kind !== 'leave' || e.timing !== 'immediate') continue
+    if (e.kind !== 'leave' || e.timing !== 'immediate' || (e.mode !== 'death' && e.mode !== 'retreat')) continue
     if (e.target === 'self' || e.target === 'ptFirstOther')
       return { mode: e.mode, target: e.target === 'self' ? 'self' : 'other', second: e.targetTraits.length > 0 }
   }

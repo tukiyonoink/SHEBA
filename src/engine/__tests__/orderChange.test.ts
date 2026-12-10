@@ -210,10 +210,11 @@ describe('オーダーチェンジを使う編成の探索', () => {
     expect(run(input(false))).toHaveLength(0)
     const sols = run(input(true))
     expect(sols.length).toBeGreaterThan(0)
-    const best = sols[0]
-    expect(best.metrics.orderChange).toBe(1)
+    // 入れ替えを使わずに解ける編成は無いので、どの解も入れ替えが 1 回（他の騎を控えにした別解もありうる）
+    for (const s of sols) expect(s.metrics.orderChange).toBe(1)
+    // D を控えに置き、2 ターン目に入れ替える解がある（1 ターン目から入れ替える別解もありうる）
+    const best = sols.find((s) => s.plan.units[3].key === 'D' && s.plan.skillUses.some((u) => u.swapIn !== undefined && u.turn === 2))!
     expect(best.plan.units).toHaveLength(4)
-    expect(best.plan.units[3].key).toBe('D')
     const oc = best.plan.skillUses.find((u) => u.swapIn !== undefined)!
     expect(oc.turn).toBe(2)
     expect(oc.swapIn).toBe(3)

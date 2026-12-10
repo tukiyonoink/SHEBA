@@ -9,7 +9,7 @@ import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
 import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
-import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './types'
+import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
 
 export type Criterion = 'orderChange' | 'time' | 'skills' | 'freeCe' | 'npCount'
 
@@ -106,14 +106,15 @@ function isGaugeEffect(e: Effect): boolean {
 }
 
 /** 「全スキル・全マスター礼装スキル・最強礼装」で、その wave を倒しきれるかの上限チェック */
-function upperBoundOk(
+/** 上限チェック：敵を倒せるなら 1 以上（余裕の大きさ＝与ダメージ/HP の最小値）、倒せなければ 1 未満 */
+function upperBoundRatio(
   party: UnitSpec[],
   npActor: number,
   wave: number,
   input: SearchInput,
   virtualCe: CeSpec,
   checkGauge: boolean,
-): boolean {
+): number {
   const plan: Plan = {
     units: party,
     ces: party.map((_, i) => (i === npActor ? virtualCe : null)),
@@ -129,12 +130,34 @@ function upperBoundOk(
   })
   for (const mc of input.mcs)
     for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, npActor, npActor, false)
-  if (checkGauge && b.units[npActor].gauge < GAUGE_FULL) return false
+  if (checkGauge && b.units[npActor].gauge < GAUGE_FULL) return 0
   b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
-  b.fireNp(npActor, 0)
-  if (b.aliveEnemies().length === 0 && b.reserve.length === 0) return true
-  if (!input.settings.allowPunch) return false
-  return b.punch(1, party[npActor].np.card).ok
+  const rec = b.fireNp(npActor, 0)
+  if (b.aliveEnemies().length === 0 && b.reserve.length === 0) {
+    const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
+    return Math.max(1, Number.isFinite(worst) ? worst : 1)
+  }
+  if (input.settings.allowPunch && b.punch(1, party[npActor].np.card).ok) return 1
+  return 0.5
+}
+
+/** upperBoundRatio の連続版：倒せなくても「与ダメージ/HP」の最小値を返す（編成の有望さの見積もり用） */
+function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: SearchInput, virtualCe: CeSpec): number {
+  const plan: Plan = { units: party, ces: party.map((_, i) => (i === npActor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
+  const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
+  b.ctx.turn = wave + 1
+  b.loadWave(wave)
+  party.forEach((u, i) => {
+    for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, npActor, false)
+  })
+  for (const mc of input.mcs)
+    for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, npActor, npActor, false)
+  b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
+  const rec = b.fireNp(npActor, 0)
+  const alive = b.aliveEnemies().length
+  const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
+  const r = Number.isFinite(worst) ? worst : 1
+  return alive === 0 ? Math.max(1, r) : Math.min(0.95, r)
 }
 
 /** 礼装プールから、上限チェック用に「ATK 最大・各効果の最大値」を合成した仮想礼装を作る */
@@ -229,7 +252,12 @@ function cooldownFree(uses: SkillUse[], actor: number | 'mc', slot: number, turn
 interface Node {
   plan: Plan
   res: SimResult
+  /** 進み具合が上がらなかった手が連続した回数（毎ターンの NP 獲得など、あとで効く手を許すため少しだけ許す） */
+  stall: number
 }
+
+/** 進み具合が上がらない手を何手まで続けてよいか */
+const MAX_STALL = 2
 
 export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSettings): Metrics {
   const svtSkills = plan.skillUses.filter((u) => u.actor !== 'mc').length
@@ -391,6 +419,142 @@ export class Planner {
     return out
   }
 
+  /** 前衛の変化（自爆・オーダーチェンジ・控えの自動投入）を宝具担当から追って、ターンごとの前衛を返す */
+  private timeline(plan: Plan): { start: number[]; after: number[] }[] {
+    const oc = ocOf(plan)
+    let st = initialFront(plan.units.length)
+    const out: { start: number[]; after: number[] }[] = []
+    for (let w = 0; w < this.input.quest.waves.length; w++) {
+      const start = [...st.front]
+      const cur = oc && oc.turn - 1 === w ? applySwap(st, oc.target!, oc.swapIn!) : st
+      out.push({ start, after: [...cur.front] })
+      st = stepNps(plan.units, cur, plan.npOrder[w] ?? [])
+    }
+    return out
+  }
+
+  /**
+   * 使えるスキル・マスター礼装のスキルを足したプラン（最大限の支援）。これでも倒せない編成は、どう減らしても倒せない。
+   * 火力のバフは使えるようになり次第すべて使う。NP を増やすだけのスキルは、NP ゲージが足りないターンに、
+   * 不足量を埋められる最小のものから足す（先に使っても宝具で消えるだけなので）。倒せれば minimize で不要な手を削る。
+   * 使うと自分に不利な効果（自爆・行動不能・NP 減少）が付くスキルは最後のターンだけ。
+   */
+  maxPlan(base: Plan, mc: McSpec | null): Plan {
+    const p = cloneplan(base)
+    p.mc = mc
+    const W = this.input.quest.waves.length
+    const tl = this.timeline(p)
+    const oc = ocOf(p)
+    const last = new Map<string, number>()
+    const ready = (key: string, cd: number, t: number) => {
+      const l = last.get(key)
+      return l === undefined || t - l >= Math.max(cd, 1)
+    }
+    const penalty = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'leave')
+    /** NP ゲージを増やす量（宝具担当に届く分） */
+    const gainOf = (sk: { effects: Effect[] }) =>
+      sk.effects.reduce((n, e) => n + (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? e.value : 0), 0)
+    // 毎ターン NP が増える効果（regainNp）は何ターンにも効くので、NP ゲージの調整には使わず、すぐ使う
+    const regains = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'buff' && e.buffType === 'regainNp')
+    const gaugeOnly = (sk: { effects: Effect[] }) => gainOf(sk) > 0 && !regains(sk)
+
+    interface Slot {
+      actor: number | 'mc'
+      slot: number
+      sk: SkillSpec
+      leaving: boolean
+    }
+    for (let t = 1; t <= W; t++) {
+      const { start, after } = tl[t - 1]
+      const np = p.npOrder[t - 1] ?? []
+      const targetAfter = np.find((i) => after.includes(i)) ?? after[0]
+      const targetStart = np.find((i) => start.includes(i)) ?? start[0]
+      const slots: Slot[] = []
+      for (const i of new Set([...start, ...after])) {
+        const leaving = !!oc && i === oc.target && t === oc.turn
+        if (!after.includes(i) && !leaving) continue
+        p.units[i].skills.forEach((sk, k) => slots.push({ actor: i, slot: k, sk, leaving }))
+      }
+      p.mc?.skills.forEach((sk, k) => {
+        if (!sk.orderChange) slots.push({ actor: 'mc', slot: k, sk, leaving: false })
+      })
+      const usable = (x: Slot) =>
+        x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, x.sk.cooldown, t) &&
+        !(x.sk.needsTarget && (x.leaving ? targetStart : targetAfter) === undefined)
+      const add = (x: Slot) => {
+        const target = x.sk.needsTarget ? (x.leaving ? targetStart : targetAfter) : undefined
+        p.skillUses.push({ turn: t, actor: x.actor, slot: x.slot, target })
+        last.set(`${x.actor}:${x.slot}`, t)
+      }
+      // NP を増やさないスキル（火力のバフなど）はすぐ使う
+      for (const x of slots) if (usable(x) && !gaugeOnly(x.sk)) add(x)
+      // NP ゲージが足りなければ、不足を埋められる最小のスキル（無ければ最大のもの）から足す
+      for (let guard = 0; guard < 12; guard++) {
+        const r = this.run(p)
+        if (!(r.failKind === 'gauge' && r.failTurn === t)) break
+        const need = r.gaugeShort ?? 0
+        const pool = slots.filter((x) => usable(x) && gaugeOnly(x.sk))
+        if (!pool.length) break
+        pool.sort((a, b) => gainOf(a.sk) - gainOf(b.sk))
+        add(pool.find((x) => gainOf(x.sk) >= need) ?? pool[pool.length - 1])
+      }
+      // 火力が足りなければ、まだ使っていないスキル（NP も増やすもの）も足す
+      for (let guard = 0; guard < 12; guard++) {
+        const r = this.run(p)
+        if (!(r.failKind === 'damage' && r.failTurn === t)) break
+        const pool = slots.filter((x) => usable(x))
+        if (!pool.length) break
+        add(pool[0])
+      }
+    }
+    return p
+  }
+
+  /**
+   * base（編成・宝具担当・必要ならオーダーチェンジ）に対するプランを探す。
+   * まず「最大限の支援」で倒せるかを 1 回のシミュレーションで調べ、倒せれば不要な手を削って返す。
+   * 礼装が要るときは、宝具担当に強そうな礼装を付けて試す。最大限の支援でもほとんど届かないものは捨てる。
+   */
+  solve(base: Plan): { plan: Plan; res: SimResult }[] {
+    const mcs: (McSpec | null)[] = base.mc ? [base.mc] : this.input.mcs.length ? this.input.mcs : [null]
+    const room = costLimit(this.input.settings) - planCost(base)
+    const primary = [...new Set(base.npOrder.flat())][0]
+    let near = 0
+    for (const mc of mcs) {
+      // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
+      const variants: (CeSpec | null)[] = [null]
+      if (primary !== undefined && !base.ces[primary]) variants.push(...this.ceCandidates(room, base.units[primary].isSupport).map((c) => c.spec))
+      for (const ce of variants) {
+        const b = ce ? { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? ce : c)) } : base
+        const p0 = this.maxPlan(b, mc)
+        const r0 = this.run(p0)
+        if (r0.ok) return [this.minimize(p0)]
+        near = Math.max(near, r0.progress)
+      }
+    }
+    return near >= 0.85 ? this.search(base, false, 4, 8) : []
+  }
+
+  private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
+  private ceCandidates(room: number, support = false): { spec: CeSpec }[] {
+    const k = support ? 'support' : 'own'
+    if (!this.ceRank[k]) {
+      const value = (c: CeSpec) =>
+        c.atk / 10 +
+        c.effects.reduce((n, e) => {
+          if (e.kind === 'gainNp') return n + e.value / 20
+          if (e.kind === 'buff' && ['upCommandall', 'upCommandatk', 'upNpdamage', 'upAtk', 'upDamage', 'upChagetd'].includes(e.buffType)) return n + e.value / 10
+          return n
+        }, 0)
+      const specs = support ? this.supportCes : this.cePool.map((c) => c.spec)
+      this.ceRank[k] = [...specs]
+        .sort((a, b) => value(b) - value(a))
+        .slice(0, 5)
+        .map((spec) => ({ spec }))
+    }
+    return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room)
+  }
+
   /** 成功プランから不要なスキル・礼装・マスター礼装を取り除く */
   minimize(plan: Plan): { plan: Plan; res: SimResult } {
     let cur = cloneplan(plan)
@@ -427,7 +591,7 @@ export class Planner {
   search(base: Plan, allowCe: boolean, beamWidth = 4, maxIter = 14): { plan: Plan; res: SimResult }[] {
     const first = this.run(base)
     if (first.ok) return [this.minimize(base)]
-    let beam: Node[] = [{ plan: base, res: first }]
+    let beam: Node[] = [{ plan: base, res: first, stall: 0 }]
     const seen = new Set<string>([planSignature(base)])
     const successes: Plan[] = []
     for (let iter = 0; iter < maxIter && beam.length; iter++) {
@@ -439,12 +603,16 @@ export class Planner {
           seen.add(sig)
           const r = this.run(p)
           if (r.ok) successes.push(p)
-          else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid' && r.progress > node.res.progress + EPS)
-            next.push({ plan: p, res: r })
+          else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
+            const better = r.progress > node.res.progress + EPS
+            // 同じ位置（または少し後ろ）で止まる手も、少しだけ続けて許す。途中で別のスキルを足して初めて効く手がある
+            if (better || (r.progress >= node.res.progress - EPS && node.stall < MAX_STALL))
+              next.push({ plan: p, res: r, stall: better ? 0 : node.stall + 1 })
+          }
         }
       }
       if (successes.length) break
-      next.sort((a, b) => b.res.progress - a.res.progress || a.plan.skillUses.length - b.plan.skillUses.length)
+      next.sort((a, b) => b.res.progress - a.res.progress || a.stall - b.stall || a.plan.skillUses.length - b.plan.skillUses.length)
       beam = next.slice(0, beamWidth)
     }
     const out: { plan: Plan; res: SimResult }[] = []
@@ -470,6 +638,8 @@ function npAssignments(
   input: SearchInput,
   swap: { wave: number; out: number; inn: number } | null,
   ubOk: (actor: number, wave: number, st: FrontState) => boolean,
+  /** その騎が（最良の支援があっても）その wave を宝具で倒せる見込みがあるか。無ければ宝具担当に選ばない */
+  possible: (unit: UnitSpec, wave: number) => boolean = () => true,
 ): number[][][] {
   const waves = input.quest.waves
   const out: number[][][] = []
@@ -480,7 +650,7 @@ function npAssignments(
       return
     }
     const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
-    const dmg = cur.front.filter((i) => party[i].np.damaging)
+    const dmg = cur.front.filter((i) => party[i].np.damaging && possible(party[i], w))
     for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
       for (const perm of permutations(dmg, k)) {
         const aoe = perm.some((i) => party[i].np.aoe)
@@ -499,38 +669,150 @@ function npAssignments(
   return out
 }
 
-/** 通常探索に使う時間の割合（オーダーチェンジ編成も探すときは、残りをそちらに回す） */
-const REGULAR_TIME_SHARE = 0.6
+/** 時間の配分（上限時間に対する割合）。列挙 → 通常編成の詳細探索 → 控えのある編成の探索 */
+const ENUM_SHARE = 0.12
+const REGULAR_SHARE = 0.35
+
+/** 支援役の効果を「各種類の最大値」で合成した仮想の騎。どんな支援を受けても勝てない攻撃役を除くために使う */
+function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
+  const best = new Map<string, Effect>()
+  for (const u of pool) {
+    const effects = [...u.skills.flatMap((s) => s.effects), ...u.passives]
+    for (const e of effects) {
+      if (!isDamageBuff(e) || e.kind !== 'buff') continue
+      if (e.target === 'self' || e.target === 'unsupported') continue
+      const enemy = e.target === 'enemy' || e.target === 'enemyAll'
+      const key = `${e.buffType}:${enemy ? 'e' : 'a'}:${e.cond.self.join(',')}`
+      const cur = best.get(key) as BuffEffect | undefined
+      if (!cur || cur.value < e.value) best.set(key, e)
+    }
+  }
+  const effects: Effect[] = [...best.values()].map((e) => {
+    const b = e as BuffEffect
+    const enemy = b.target === 'enemy' || b.target === 'enemyAll'
+    return { ...b, target: enemy ? 'enemyAll' : 'ptOne', targetTraits: [], cond: { ...b.cond, holder: [] } } as Effect
+  })
+  return {
+    ...proto,
+    key: 'virtual-helper',
+    isSupport: false,
+    cost: 0,
+    skills: [{ owner: 'svt', slot: 0, name: 'virtual', cooldown: 1, effects, relevant: true, needsTarget: true }],
+    passives: [],
+    np: { ...proto.np, damaging: false },
+  }
+}
+
+/** スキルを waves ターンのあいだに使える回数の上限 */
+const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1
+
+/**
+ * NP ゲージの上限チェック：Buster 宝具には NP 獲得が無いので、撃つ回数 × 100% を、
+ * 開始時のゲージ・礼装・全スキル・マスター礼装・他の騎の宝具で賄えない担当は成り立たない。
+ * 返すのは 供給/必要 の最小値（1 未満なら不成立。Buster 担当がいなければ Infinity）。
+ * （Arts / Quick は宝具の NP 獲得の目安を足す）
+ */
+function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput, ceGain: number): number {
+  const waves = input.quest.waves.length
+  const uses = new Map<number, number>()
+  for (const a of npOrder.flat()) uses.set(a, (uses.get(a) ?? 0) + 1)
+  const gainOf = (e: Effect, owner: number, a: number): number => {
+    if (e.kind === 'gainNp') {
+      if (e.rate < 1000) return 0
+      if (e.target === 'self') return owner === a ? e.value : 0
+      if (e.target === 'ptOther' || e.target === 'ptFirstOther') return owner === a ? 0 : e.value
+      return e.target === 'ptOne' || e.target === 'ptAll' ? e.value : 0
+    }
+    if (e.kind === 'buff' && e.buffType === 'regainNp' && e.rate >= 1000) {
+      const own = e.target === 'self' ? owner === a : true
+      return own ? e.value * Math.min(e.turn < 0 ? waves : e.turn, waves) : 0
+    }
+    return 0
+  }
+  let worst = Infinity
+  for (const [a, n] of uses) {
+    const u = party[a]
+    // Arts / Quick は宝具自身の NP 獲得で賄える（目安：Arts 30%、Quick 15%。最後の宝具の分は要らない）
+    const refund = u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500
+    let supply = ceGain + refund * (n - 1)
+    for (const e of u.passives) supply += gainOf(e, a, a)
+    party.forEach((s, i) => {
+      for (const sk of s.skills) {
+        if (!sk.relevant) continue
+        const casts = castsWithin(sk.cooldown, waves)
+        for (const e of sk.effects) supply += gainOf(e, i, a) * casts
+      }
+      // 他の騎の宝具の NP 獲得（蛇女房など）
+      const k = uses.get(i) ?? 0
+      if (k && i !== a) for (const e of s.np.effectsByOc[0] ?? []) supply += gainOf(e, i, a) * k
+    })
+    let mcBest = 0
+    for (const mc of input.mcs) {
+      let t = 0
+      for (const sk of mc.skills) for (const e of sk.effects) t += gainOf(e, -1, a) * castsWithin(sk.cooldown, waves)
+      mcBest = Math.max(mcBest, t)
+    }
+    supply += mcBest
+    worst = Math.min(worst, supply / (GAUGE_FULL * n))
+  }
+  return worst
+}
+
+const relevantSkillScore = (u: UnitSpec) =>
+  u.skills.reduce((n, s) => n + (s.relevant ? s.effects.filter((e) => isDamageBuff(e) || isGaugeEffect(e)).length : 0), 0)
+
+function choose2(n: number) {
+  return (n * (n - 1)) / 2
+}
 
 export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution, void, unknown> {
   const started = Date.now()
-  const { owned, supports, settings } = input
+  const { settings } = input
+  const T = settings.timeLimitMs
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
   const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
   const planner = new Planner(input, cePool, input.supportCes)
-
-  // 前衛候補の組み合わせ：サポートは 0〜1 騎。コスト上限を超える組み合わせは除く（礼装は後で余りの範囲で付ける）
-  const maxCost = costLimit(settings)
-  const parties: UnitSpec[][] = []
-  const addParty = (p: UnitSpec[]) => {
-    if (unitsCost(p) <= maxCost) parties.push(p)
-  }
-  for (const trio of combinations(owned, 3)) addParty(trio)
-  for (const sup of supports) for (const pair of combinations(owned, 2)) addParty([sup, ...pair])
-  for (const sup of supports) if (owned.length < 2) addParty([sup, ...owned])
-
   const waveCount = input.quest.waves.length
+  const maxCost = costLimit(settings)
+
+  // 攻撃役になれる騎（最良の支援 2 騎・最強礼装があっても倒せない wave がある騎は、その wave の宝具担当にしない）
+  const allUnits = [...input.owned, ...input.supports]
+  const attackerOk = new Map<UnitSpec, boolean[]>()
+  /** 最良の支援があるときの余裕（wave ごとの与ダメージ/HP の最小値）。大きいほど有力な攻撃役 */
+  const attackerMargin = new Map<UnitSpec, number>()
+  if (allUnits.length) {
+    const helper = makeVirtualHelper(allUnits, allUnits[0])
+    for (const u of allUnits) {
+      if (!u.np.damaging) continue
+      const ratios = input.quest.waves.map((_, w) => upperBoundRatio([u, helper, helper], 0, w, input, virtualCe, false))
+      attackerOk.set(u, ratios.map((r) => r >= 1))
+      attackerMargin.set(u, Math.min(...ratios))
+    }
+  }
+  const possible = (u: UnitSpec, w: number) => attackerOk.get(u)?.[w] ?? false
+  const canAttack = (u: UnitSpec) => attackerOk.get(u)?.some(Boolean) ?? false
+
+  // 役に立たない騎（攻撃役にも支援役にもならない）は外し、強そうな順に並べる（時間切れでも有力な編成から調べられるように）
+  const score = (u: UnitSpec) => (canAttack(u) ? 1000 + (attackerMargin.get(u) ?? 0) * 100 : 0) + relevantSkillScore(u) * 10 + (u.np.damaging ? 1 : 0)
+  const useful = (u: UnitSpec) => canAttack(u) || u.skills.some((s) => s.relevant) || !!npLeaveOf(u)
+  const byScore = (a: UnitSpec, b: UnitSpec) => score(b) - score(a)
+  // 役に立たない騎でも、編成の頭数合わせ（3 騎そろえる）には要る。コストの安い順に 2 騎だけ残す
+  const fillers = input.owned.filter((u) => !useful(u)).sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0)).slice(0, 2)
+  const owned = [...input.owned.filter(useful).sort(byScore), ...fillers]
+  const supports = input.supports.filter(useful).sort(byScore)
+
   const ocMcs = settings.allowOrderChange ? input.mcs.filter((m) => m.skills.some((s) => s.orderChange)) : []
   const ocEnabled = ocMcs.length > 0 && waveCount >= 2
-  const hasSuicide = parties.some((p) => p.some((u) => npLeaveOf(u))) && owned.length > 3 - 1
+  const hasSuicide = [...owned, ...supports].some((u) => npLeaveOf(u)) && owned.length >= 3
   const quadEnabled = ocEnabled || hasSuicide
-  const regularLimit = settings.timeLimitMs * (quadEnabled ? REGULAR_TIME_SHARE : 1)
+  const enumLimit = T * (quadEnabled ? ENUM_SHARE : 0.4)
+  const regularLimit = T * (quadEnabled ? REGULAR_SHARE : 1)
 
   const solutions: Solution[] = []
   const seen = new Set<string>()
   let checked = 0
   let candidates = 0
-  const total = parties.length
+  const total = (owned.length >= 3 ? (owned.length * choose2(owned.length - 1)) / 3 : 0) + supports.length * choose2(owned.length)
   let lastYield = Date.now()
   let phase: SearchProgress['phase'] = 'party'
   const progress = (done: boolean): SearchProgress => ({
@@ -554,15 +836,16 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     const key = `${units.map((u) => u.key).join(',')}:${actor}:${wave}`
     let v = ubCache.get(key)
     if (v === undefined) {
-      v = upperBoundOk(units, actor, wave, input, virtualCe, wave === 0)
+      v = upperBoundRatio(units, actor, wave, input, virtualCe, wave === 0) >= 1
       ubCache.set(key, v)
     }
     return v
   }
-
   // 上限チェックの対象：その wave の前衛と、それまでに前衛から外れた騎（外れる前に使ったスキルが残っているので）
   const ubFor = (units: UnitSpec[], st: FrontState, actor: number, wave: number) =>
     ubCheck([...st.front, ...st.gone].map((i) => units[i]), st.front.indexOf(actor), wave)
+  const assignsFor = (units: UnitSpec[], swap: { wave: number; out: number; inn: number } | null) =>
+    npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave), possible)
 
   const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
     const sig = planSignature(plan)
@@ -573,33 +856,51 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     yield sol
   }
 
-  // まず上限チェックで候補を絞り込み、余裕の大きい編成から詳しく探す
-  const viable: { party: UnitSpec[]; assigns: number[][][] }[] = []
-  for (const party of parties) {
+  // 1 wave 目を倒せる前衛と、最後まで前衛だけで倒せる編成（上限チェックで絞り込む）
+  const front0: UnitSpec[][] = []
+  const viable: { party: UnitSpec[]; assigns: number[][][]; surplus: number }[] = []
+  const withSurplus = (units: UnitSpec[], assigns: number[][][]) => {
+    const scored = assigns.map((o) => ({ o, v: gaugeSurplus(units, o, input, ceGain) })).filter((x) => x.v >= 1)
+    scored.sort((a, b) => b.v - a.v)
+    return { assigns: scored.map((x) => x.o), surplus: scored.length ? scored[0].v : 0 }
+  }
+  const cap = (v: number) => Math.min(v, 2)
+  const ceGain = virtualCe.effects.reduce((n, e) => n + (e.kind === 'gainNp' ? e.value : 0), 0)
+  const consider = (party: UnitSpec[]) => {
     checked++
-    if (!party.some((u) => u.np.damaging)) continue
-    const assigns = npAssignments(party, input, null, (actor, wave, st) => ubFor(party, st, actor, wave))
+    if (unitsCost(party) > maxCost) return
+    // 1 wave 目を倒せる攻撃役がいなければ、前衛としても控えありの編成の前衛としても使えない
+    if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) return
+    front0.push(party)
+    const { assigns, surplus } = withSurplus(party, assignsFor(party, null))
     if (assigns.length) {
-      viable.push({ party, assigns })
+      viable.push({ party, assigns, surplus })
       candidates++
     }
+  }
+  const partyGen = function* (): Generator<UnitSpec[]> {
+    for (const trio of combinations(owned, 3)) yield trio
+    for (const sup of supports) for (const pair of combinations(owned, 2)) yield [sup, ...pair]
+    for (const sup of supports) if (owned.length < 2) yield [sup, ...owned]
+  }
+  for (const party of partyGen()) {
+    consider(party)
     if (due()) yield progress(false)
-    if (Date.now() - started > regularLimit) break
+    if (Date.now() - started > enumLimit) break
   }
 
-  // 宝具担当が少ない（同じ人が撃ち続けられる）編成、サポート入りの編成を先に
-  viable.sort((a, b) => {
-    const ca = a.assigns[0].flat().length
-    const cb = b.assigns[0].flat().length
-    return ca - cb
-  })
+  // 宝具担当が少ない（同じ人が撃ち続けられる）編成を先に
+  // 供給の余裕が大きい（NP を回しやすい）編成を先に。有限値どうしで比べる
+  viable.sort((a, b) => a.assigns[0].flat().length - b.assigns[0].flat().length || cap(b.surplus) - cap(a.surplus))
 
+  let detailed = 0
   for (const { party, assigns } of viable) {
+    detailed++
     if (Date.now() - started > regularLimit || solutions.length >= settings.maxResults) break
-    for (const npOrder of assigns.slice(0, 12)) {
+    for (const npOrder of assigns.slice(0, 4)) {
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [] }
-      const results = [...planner.search(base, true), ...planner.search(base, false)]
+      const results = planner.solve(base)
       for (const r of results) yield* record(r.plan, r.res)
       if (due()) yield progress(false)
     }
@@ -608,58 +909,126 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   // 控えのある編成：前衛 3 騎＋控え 1 騎。
   // - オーダーチェンジ：s ターン目に前衛 1 騎（サポート以外）と控えを入れ替える
   // - 自爆：前衛が宝具で倒れたら、ターンの終わりに控えが自動で前衛に出る（入れ替えなし）
+  // 4 騎の組み合わせは多いので、攻撃役（余裕の大きい上位）＋支援役の候補から作り、NP の供給が足りる組み合わせを
+  // 余裕の大きい順に調べる。
   if (quadEnabled) {
     phase = 'orderChange'
     yield progress(false)
-    const limit = settings.timeLimitMs
-    search: for (const front of parties) {
-      if (front.length < FRONT_SIZE) continue
-      const suicide = front.some((u) => npLeaveOf(u))
-      if (!ocEnabled && !suicide) continue
-      for (const back of owned) {
-        if (front.includes(back)) continue
-        // 宝具も役に立つスキルも無い騎を控えに入れても意味がない
-        if (!back.np.damaging && !back.skills.some((s) => s.relevant)) continue
-        const units = [...front, back]
-        if (unitsCost(units) > maxCost) continue
-        // 入れ替えなし（自爆で控えが出る）
-        if (suicide) {
-          if (Date.now() - started > limit || solutions.length >= settings.maxResults) break search
-          const assigns = npAssignments(units, input, null, (actor, wave, st) => ubFor(units, st, actor, wave))
-          checked++
-          if (assigns.length) {
-            candidates++
-            for (const npOrder of assigns.slice(0, 6)) {
-              if (Date.now() - started > limit) break search
-              const base: Plan = { units, ces: units.map(() => null), mc: null, npOrder, skillUses: [] }
-              const results = [...planner.search(base, true), ...planner.search(base, false)]
-              for (const r of results) yield* record(r.plan, r.res)
-              if (due()) yield progress(false)
+    const attackers = owned.filter(canAttack).slice(0, 8)
+    const helpers = [...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 45)
+    const pool = [...new Set([...helpers, ...attackers])]
+    interface Quad {
+      units: UnitSpec[]
+      surplus: number
+      est: number
+    }
+    const quads: Quad[] = []
+    const seenQuad = new Set<string>()
+    const addQuad = (units: UnitSpec[]) => {
+      const key = units.map((u) => u.key).sort().join('|')
+      if (seenQuad.has(key)) return
+      seenQuad.add(key)
+      if (unitsCost(units) > maxCost) return
+      if (!ocEnabled && !units.some((u) => npLeaveOf(u))) return
+      // 各攻撃役が全 wave の宝具を撃つとして、NP の供給が足りる最大の余裕
+      let surplus = 0
+      units.forEach((u, i) => {
+        if (!canAttack(u)) return
+        const v = gaugeSurplus(units, Array.from({ length: waveCount }, () => [i]), input, ceGain)
+        surplus = Math.max(surplus, v)
+      })
+      // 同じ騎が全 wave を撃つ編成で足りなければ、途中で宝具担当が替わる（入れ替え・自爆）場合も見る
+      if (surplus < 1 && waveCount >= 2) {
+        const atk = units.map((u, i) => (canAttack(u) ? i : -1)).filter((i) => i >= 0)
+        for (const a of atk)
+          for (const b of atk) {
+            if (a === b) continue
+            for (let k = 1; k < waveCount; k++) {
+              const order = Array.from({ length: waveCount }, (_, w) => [w < k ? a : b])
+              surplus = Math.max(surplus, gaugeSurplus(units, order, input, ceGain))
             }
           }
+      }
+      if (surplus >= 1) quads.push({ units, surplus, est: 0 })
+    }
+    // 見積もり：攻撃役 a が 1 騎の支援 h を受けたときの wave ごとの与ダメージ比。4 騎の有望さを足し算せず掛け算で近似する
+    const ratioOf = new Map<string, number>()
+    const baseOf = (a: UnitSpec, w: number) => {
+      const k = `${a.key}||${w}`
+      let v = ratioOf.get(k)
+      if (v === undefined) {
+        v = Math.max(damageRatio([a], 0, w, input, virtualCe), 1e-3)
+        ratioOf.set(k, v)
+      }
+      return v
+    }
+    const pairOf = (a: UnitSpec, h: UnitSpec, w: number) => {
+      const k = `${a.key}|${h.key}|${w}`
+      let v = ratioOf.get(k)
+      if (v === undefined) {
+        v = Math.max(damageRatio([a, h], 0, w, input, virtualCe), 1e-3)
+        ratioOf.set(k, v)
+      }
+      return v
+    }
+    const estimate = (units: UnitSpec[]) => {
+      let worst = Infinity
+      for (let w = 0; w < waveCount; w++) {
+        let best = 0
+        for (const a of units) {
+          if (!canAttack(a)) continue
+          const base = baseOf(a, w)
+          const gains = units.filter((h) => h !== a).map((h) => pairOf(a, h, w) / base).sort((x, y) => y - x)
+          best = Math.max(best, base * gains[0] * (gains[1] ?? 1))
         }
-        if (!ocEnabled) continue
-        for (let out = 0; out < FRONT_SIZE; out++) {
-          if (front[out].isSupport) continue
-          for (let swapTurn = 2; swapTurn <= waveCount; swapTurn++) {
-            if (Date.now() - started > limit || solutions.length >= settings.maxResults) break search
-            const swap = { wave: swapTurn - 1, out, inn: FRONT_SIZE }
-            const assigns = npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave))
-            checked++
-            if (!assigns.length) continue
-            candidates++
-            for (const mc of ocMcs) {
-              const slot = mc.skills.findIndex((s) => s.orderChange)
-              const ocUse: SkillUse = { turn: swapTurn, actor: 'mc', slot, target: out, swapIn: FRONT_SIZE }
-              for (const npOrder of assigns.slice(0, 6)) {
-                if (Date.now() - started > limit) break search
-                const base: Plan = { units, ces: units.map(() => null), mc, npOrder, skillUses: [ocUse] }
-                const results = [...planner.search(base, true), ...planner.search(base, false)]
-                // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
-                for (const r of results) if (ocOf(r.plan)) yield* record(r.plan, r.res)
-                if (due()) yield progress(false)
+        worst = Math.min(worst, best)
+      }
+      return worst
+    }
+    for (const a of attackers) {
+      const rest = pool.filter((u) => u !== a)
+      for (const trio of combinations(rest, 3)) addQuad([a, ...trio])
+      for (const sup of supports) for (const pair of combinations(rest, 2)) addQuad([sup, a, ...pair])
+      if (Date.now() - started > T) break
+    }
+    for (const q of quads) q.est = Math.min(estimate(q.units), 1.2)
+    quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus))
+    search: for (const quad of quads) {
+      // 一番有力な攻撃役は前衛に残す（控えにも、入れ替えで下げもしない）
+      const primary = quad.units.reduce((m, u) => ((attackerMargin.get(u) ?? 0) > (attackerMargin.get(m) ?? 0) ? u : m), quad.units[0])
+      // 控えにする騎（サポートは控えにできない）
+      // （攻撃役が他にいなければ、一番有力な攻撃役は控えにしない。いれば控えにして入れ替えで出す編成も見る）
+      const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
+      const benches = quad.units.map((_, i) => i).sort((x, y) => Number(quad.units[x] === primary) - Number(quad.units[y] === primary))
+      for (const bi of benches) {
+        if (quad.units[bi].isSupport || (quad.units[bi] === primary && !hasOtherAttacker)) continue
+        const front = quad.units.filter((_, i) => i !== bi)
+        const units = [...front, quad.units[bi]]
+        if (Date.now() - started > T || solutions.length >= settings.maxResults) break search
+        const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec }[] = []
+        if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
+        if (ocEnabled)
+          for (let out = 0; out < FRONT_SIZE; out++) {
+            if (front[out].isSupport || front[out] === primary) continue
+            for (let swapTurn = 1; swapTurn <= waveCount; swapTurn++)
+              for (const mc of ocMcs) {
+                const slot = mc.skills.findIndex((sk) => sk.orderChange)
+                arrangements.push({ swap: { wave: swapTurn - 1, out, inn: FRONT_SIZE }, oc: { turn: swapTurn, actor: 'mc', slot, target: out, swapIn: FRONT_SIZE }, mc })
               }
-            }
+          }
+        for (const arr of arrangements) {
+          if (Date.now() - started > T) break search
+          const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
+          checked++
+          if (!assigns.length) continue
+          candidates++
+          for (const npOrder of assigns.slice(0, 3)) {
+            if (Date.now() - started > T) break search
+            const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
+            const results = planner.solve(base)
+            // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
+            for (const r of results) if (arr.oc ? ocOf(r.plan) : true) yield* record(r.plan, r.res)
+            if (due()) yield progress(false)
           }
         }
       }

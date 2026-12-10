@@ -76,9 +76,11 @@ export interface ShortenSkillEffect {
 }
 
 /**
- * 前衛から外れる効果（自爆・退避）。
+ * 前衛から外れる効果（自爆・退避）と、ターン終了時に起きる自分への不利な効果。
  * - death：即死（戦闘不能。控えがいれば、ターン終了時に空いた枠へ自動で出る）
  * - retreat：控えに退避（控えがいなければ何も起きない）
+ * - stun：ターン終了時に行動不能になる（次のターンは宝具を撃てない。オベロンの「夢のおわり」）
+ * - lossNp：ターン終了時に NP を失う（オベロンの「朝のひばり」の対象が 20% 失う）
  * timing：immediate = 宝具・スキルの直後、turnEnd = `turns` ターン目の終わり（使ったターンが 1）、
  * afterAttack = 使ったターンに攻撃（宝具）したらそのターンの終わり
  * targetTraits が空でないときは、対象がその特性を持つときだけ（蛇女房の「2 回目の使用時」）
@@ -86,7 +88,9 @@ export interface ShortenSkillEffect {
 export interface LeaveEffect {
   kind: 'leave'
   target: TargetKind
-  mode: 'death' | 'retreat'
+  mode: 'death' | 'retreat' | 'stun' | 'lossNp'
+  /** lossNp で失う量（10000 = 100%） */
+  value?: number
   timing: 'immediate' | 'turnEnd' | 'afterAttack'
   turns: number
   targetTraits: number[]
