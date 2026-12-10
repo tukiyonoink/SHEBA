@@ -31,6 +31,8 @@ export interface EquipSummary {
   face?: string
   /** 絆礼装 */
   bond?: boolean
+  /** イベント礼装（イベントのガチャ・報酬の礼装） */
+  event?: boolean
   /** 絆礼装の持ち主のサーヴァント ID */
   bondOwner?: number
 }
@@ -172,6 +174,7 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     skills: e.skills.map((s) => slimSkill(s, true)),
     face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,
     ...(e.flag === 'svtEquipFriendShip' ? { bond: true } : {}),
+    ...(e.flag === 'svtEquipEvent' || e.flag === 'svtEquipEventReward' ? { event: true } : {}),
     ...(e.bondEquipOwner ? { bondOwner: e.bondEquipOwner } : {}),
   }
 }

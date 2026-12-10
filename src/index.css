@@ -202,3 +202,5 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .import-status.same { background: var(--line); color: var(--muted); }
 .import-status.warn { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
 .group-toggle { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.rarity-group.sub-group { margin-left: 12px; }
+.rarity-group.sub-group h3 { font-size: 0.85rem; margin-top: 6px; }

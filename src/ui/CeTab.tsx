@@ -61,6 +61,16 @@ function tagsOf(effects: Effect[]): Set<Tag> {
 
 const BOND = '絆礼装'
 
+interface Group {
+  key: string
+  label: string
+  list: CeInfo[]
+  /** 開け閉めできる枠（最初は閉じている） */
+  foldable: boolean
+  /** レアリティの枠の中の小さな枠 */
+  sub?: boolean
+}
+
 interface CeInfo {
   equip: EquipSummary
   tags: Set<Tag>
@@ -74,8 +84,8 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
   const [onlySelected, setOnlySelected] = useState(false)
   const [rarities, setRarities] = useState<number[]>([])
   const [tags, setTags] = useState<Tag[]>([])
-  // 絆礼装は数が多いので最初は閉じておく
-  const [closed, setClosed] = useState<Set<string>>(() => new Set([BOND]))
+  // 絆礼装・イベント礼装の枠は数が多いので最初は閉じておき、開いたものだけ覚える
+  const [opened, setOpened] = useState<Set<string>>(() => new Set())
 
   const infos = useMemo(() => {
     const m = new Map<number, CeInfo>()
@@ -99,23 +109,34 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
       .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
       .sort((a, b) => b.equip.collectionNo - a.equip.collectionNo)
-    const byRarity = new Map<number, CeInfo[]>()
+    const byRarity = new Map<number, { main: CeInfo[]; event: CeInfo[] }>()
     const bond: CeInfo[] = []
     for (const c of list) {
-      if (c.equip.bond) bond.push(c)
-      else byRarity.set(c.equip.rarity, [...(byRarity.get(c.equip.rarity) ?? []), c])
+      if (c.equip.bond) {
+        bond.push(c)
+        continue
+      }
+      const g = byRarity.get(c.equip.rarity) ?? { main: [], event: [] }
+      ;(c.equip.event ? g.event : g.main).push(c)
+      byRarity.set(c.equip.rarity, g)
+    }
+    const out: Group[] = []
+    for (const [r, g] of [...byRarity.entries()].sort((a, b) => b[0] - a[0])) {
+      const label = '★'.repeat(r)
+      if (g.main.length) out.push({ key: `r${r}`, label, list: g.main, foldable: false })
+      // イベント礼装はレアリティごとに小さな枠にまとめて閉じておく
+      if (g.event.length) out.push({ key: `r${r}-event`, label: `${label} イベント礼装`, list: g.event, foldable: true, sub: true })
     }
     // 絆礼装は別枠でまとめ、所持サーヴァントのものを先に並べる（sort は安定なので、それ以外の順は保たれる）
-    const out: [string, CeInfo[]][] = [...byRarity.entries()].sort((a, b) => b[0] - a[0]).map(([r, l]) => ['★'.repeat(r), l])
     const owns = (c: CeInfo) => (c.equip.bondOwner !== undefined && ownedSvts.has(c.equip.bondOwner) ? 1 : 0)
-    if (bond.length) out.push([BOND, [...bond].sort((a, b) => owns(b) - owns(a))])
+    if (bond.length) out.push({ key: 'bond', label: BOND, list: [...bond].sort((a, b) => owns(b) - owns(a)), foldable: true })
     return out
   }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts])
 
-  const toggleOpen = (label: string) =>
-    setClosed((s) => {
+  const toggleOpen = (key: string) =>
+    setOpened((s) => {
       const n = new Set(s)
-      if (!n.delete(label)) n.add(label)
+      if (!n.delete(key)) n.add(key)
       return n
     })
 
@@ -146,7 +167,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       <Section title="所持概念礼装">
         <p className="muted">
           アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。未登録の枠は「自由枠」（ATK 0）として扱い、未凸の礼装は Lv1 の ATK
-          で計算します。3 凸の上限を超えるレベルを入れると限凸になります。絆礼装は所持サーヴァントのものを先に並べます。
+          で計算します。3 凸の上限を超えるレベルを入れると限凸になります。イベント礼装と絆礼装は枠を閉じてあります（見出しを押すと開きます）。絆礼装は所持サーヴァントのものを先に並べます。
         </p>
         {loading && <p className="muted">礼装データを読み込み中…</p>}
         {error && <p className="error">読み込み失敗: {error}</p>}
@@ -179,14 +200,14 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                 登録済みのみ
               </label>
             </div>
-            {groups.map(([label, list]) => {
+            {groups.map(({ key, label, list, foldable, sub }) => {
               // 名前で探しているときは閉じた枠も開く
-              const isClosed = closed.has(label) && !q.trim()
+              const isClosed = foldable && !opened.has(key) && !q.trim()
               return (
-                <div key={label} className={`rarity-group ${label === BOND ? 'bond-group' : ''}`}>
+                <div key={key} className={`rarity-group ${key === 'bond' ? 'bond-group' : ''} ${sub ? 'sub-group' : ''}`}>
                   <h3>
-                    {label === BOND ? (
-                      <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(label)}>
+                    {foldable ? (
+                      <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(key)}>
                         {isClosed ? '▶' : '▼'} {label}
                       </button>
                     ) : (
