@@ -79,7 +79,7 @@ export interface NiceServant {
   classPassive: NiceSkill[]
   appendPassive: { num: number; skill: NiceSkill }[]
   noblePhantasms: NiceNP[]
-  extraAssets?: { faces?: { ascension?: Record<string, string> } }
+  extraAssets?: { faces?: { ascension?: Record<string, string>; costume?: Record<string, string> } }
 }
 
 export interface BasicServant {

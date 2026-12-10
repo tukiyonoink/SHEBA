@@ -262,7 +262,12 @@ export function buildUnit(
   }
   const dmg = effectsByOc[0]?.find((e) => e.kind === 'damage')
 
-  const skills = latestSkills(svt.skills).map((s, i) => toSkillSpec('svt', i, s, build.skillLevels[i] ?? 10))
+  const skills = latestSkills(svt.skills).map((s, i) => {
+    const lv = build.skillLevels[i] ?? 10
+    // レベル 0 は未開放（使えない）
+    if (lv <= 0) return { ...toSkillSpec('svt', i, s, 1), cooldown: 99, effects: [], relevant: false, needsTarget: false, orderChange: undefined }
+    return toSkillSpec('svt', i, s, lv)
+  })
 
   const passives: Effect[] = []
   for (const p of svt.classPassive) passives.push(...skillEffects(p, 1))

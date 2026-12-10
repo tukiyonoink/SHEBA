@@ -127,6 +127,25 @@ async function staticOrApi<T>(file: string, fromApi: () => Promise<T>): Promise<
   return fromApi()
 }
 
+/** スクショ取り込み用の顔アイコンの特徴量（同梱データのみ。生成は scripts/face-refs.ts） */
+export interface FaceRefsData {
+  svtIds: number[]
+  names: string[]
+  feats: Uint8Array
+}
+
+export function getFaceRefs(): Promise<FaceRefsData> {
+  return cached('faces', async () => {
+    const meta = await getDataMeta()
+    const base = staticBase()
+    if (!meta || !base) throw new Error('取り込み用のデータがありません（npm run data で生成してください）')
+    const [idx, bin] = await Promise.all([fetch(`${base}faces.json`), fetch(`${base}faces.bin`)])
+    if (!idx.ok || !bin.ok) throw new Error('取り込み用のデータを読み込めませんでした')
+    const { svtIds, names } = (await idx.json()) as { svtIds: number[]; names: string[] }
+    return { svtIds, names, feats: new Uint8Array(await bin.arrayBuffer()) }
+  })
+}
+
 export async function clearCache(): Promise<void> {
   memory.clear()
   metaPromise = null

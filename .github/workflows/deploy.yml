@@ -25,6 +25,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # スクショ取り込み用の顔アイコン（2000 枚ほど）を毎回取り直さないようにする
+      - uses: actions/cache@v4
+        with:
+          path: .cache/faces
+          key: faces-${{ github.run_id }}
+          restore-keys: faces-
       - run: npm run data
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3

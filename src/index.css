@@ -185,3 +185,19 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast button { background: transparent; color: #9fb7ff; border-color: transparent; white-space: nowrap; font-weight: bold; }
+
+/* スクショ取り込み */
+.file-button { position: relative; overflow: hidden; display: inline-flex; }
+.file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-button span { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
+.import-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px; margin-top: 8px; }
+.import-item { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.import-item.off { opacity: 0.5; }
+.import-item.unsure { border-color: var(--danger); }
+.import-thumb { width: 44px; height: auto; border-radius: 4px; flex-shrink: 0; }
+.import-fields { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.import-fields select { max-width: 100%; }
+.import-fields input[type='number'] { padding: 3px; }
+.import-status { font-size: 0.75rem; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.import-status.same { background: var(--line); color: var(--muted); }
+.import-status.warn { background: transparent; color: var(--danger); border: 1px solid var(--danger); }

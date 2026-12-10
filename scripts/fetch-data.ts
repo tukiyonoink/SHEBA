@@ -4,6 +4,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
+import { buildFaceRefs } from './face-refs.ts'
 import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
 import {
   slimEventWars,
@@ -58,6 +59,12 @@ async function main() {
     if (!ids.has(s.id)) continue
     total += await save(`servants/${s.id}.json`, slimServant(s))
   }
+
+  console.log('faces…')
+  total += await buildFaceRefs(
+    servants.filter((s) => ids.has(s.id)),
+    OUT,
+  )
 
   console.log('equips…')
   const equips = await fetchJson<NiceEquip[]>(`/export/${REGION}/nice_equip.json`)

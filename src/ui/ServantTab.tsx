@@ -4,6 +4,7 @@ import type { AppState, ServantEntry } from '../store'
 import { newServantEntry } from '../store'
 import { CLASS_LABEL, Face, Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
+import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
 
 /** 画面下に数秒だけ出す通知（登録直後の「詳細を入力」、解除直後の「元に戻す」） */
@@ -116,6 +117,14 @@ export function ServantTab({
 
   return (
     <div>
+      {!isSupport && (
+        <Section title="スクショから取り込み">
+          <p className="muted">
+            ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後に長押しで入力してください。
+          </p>
+          <ImportPanel owned={list} byId={byId} onApply={setList} />
+        </Section>
+      )}
       <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
         <ServantGrid
           selected={selectedMap}

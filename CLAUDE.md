@@ -18,7 +18,8 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - Vite 8 + React 19 + TypeScript（`erasableSyntaxOnly`：コンストラクタ引数プロパティは不可）、vitest、oxlint、idb-keyval。`vite.config.ts` は `base: './'`。
 - 確認コマンド：`npx tsc -b` / `npm test` / `npm run build`
 - データ：Atlas Academy API（JP）。`npm run data`（= `node scripts/fetch-data.ts`、Node ≥22.18）で、軽量化した JSON を `public/data/JP` に生成する。このディレクトリは gitignore 済みで、CI がビルド時に生成する。サンドボックスで実行するときは `NODE_USE_ENV_PROXY=1` を付ける。
-  - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）。
+  - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）、スクショ取り込み用の顔アイコン特徴量（`faces.json` / `faces.bin`）。
+  - 顔アイコン（全再臨・霊衣、約 2000 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。
   - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
 - 探索は Web Worker（`src/search.worker.ts`）で実行する。
 
@@ -37,6 +38,12 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `atlasTypes.ts`
 - `src/ui/`：画面ごとのタブ
   - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示）、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
+- `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行、画面は `src/ui/ImportPanel.tsx`）
+  - `grid.ts`：カード位置の検出。縦エッジの自己相関で横の間隔（＝表示サイズ、5〜7 列）を求め、縮小エッジ画像にカードの平均形状（`cardTemplate.ts`）を当てて格子の位置を決める
+  - `match.ts`：顔の照合。顔アイコンを 16×16 マスの平均色にし、明るさの倍率（中央値）を合わせ、差の小さい 55% のマスだけで距離を取る（文字の重なり・スキル上限の暗転に強い）。8×8 で 150 件に絞ってから精密に比べる
+  - `recognize.ts`：1 回目の照合で自信のあるカードを使って位置のずれを補正し、2 回目で全カードを照合する
+  - `ocr.ts`：Lv とスキルレベル。白（スキルは黄色も）の連結成分を文字として切り出し、`digitTemplates.ts` と比べる。書式に合わなければ記号から順に最大 2 文字捨てる。「-」（未開放スキル）は 0
+  - テンプレートの作り直し：`SHOTS_DIR=… node scripts/import-templates.ts`（正解は `src/import/__tests__/screenshots.expected.json`）。回帰テストは `SHOTS_DIR=… npx vitest run src/import`。スクショはリポジトリに入れない（個人のもの）
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v1` に保存する
 - `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う
 
@@ -49,6 +56,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - 評価順：オダチェン・自爆の少なさ → スキル数 → 演出時間 → 礼装の空き枠。この順は設定で並べ替えられる。
 - 敵のパッシブ：クエスト取得時に敵の `classPassive` / `addPassive` から、防御系の常時効果（防御アップ・カード/宝具/特殊耐性・ダメージカット・クラス相性の上書き）だけを `EnemySpec.passives` に取り込む（`quest.ts` の `enemyPassives`）。自分自身に付く効果だけ扱う。能動スキル（AI が使う）は、1 ターン 1 Wave の前提では敵が動く前に倒すので扱わない。戦闘不能時の発動（ガッツ等）・条件つき発動は未対応。成功率 1000 以上（5000 など）は常に成功として扱う。
 - オーダーチェンジ（礼装スキル `replaceMember`、CT 13〜15）：`Plan.units` の先頭 3 騎が前衛、残りが控え。`SkillUse.swapIn` を持つマスタースキルが入れ替え（`target` = 下がる前衛）。`Battle.front` が現在の前衛で、スキル・宝具・全体バフ・殴りは前衛だけ、ターン経過で減るバフも前衛だけ（Chaldea と同じ）。そのターンのスキルは「下がる騎の分 → 入れ替え → その他」の順（`orderedUses`）。探索は通常探索（時間の 6 割）のあと、残りで「前衛 3 騎＋控え 1 騎・サポートは入れ替えない・2 ターン目以降に 1 回」を探す。CT が長いので複数回の入れ替えは扱わない。評価の「オダチェンの少なさ」は入れ替え回数。
+- スキルレベル 0 は未開放（`buildUnit` で使えないスキルとして扱う）。
 - 未対応：自滅による入れ替え、クラススコアの部分取得、敵の能動スキル・ガッツ、NP の代わりにクリティカルで倒す編成の探索。
 - ダメージ式・NP 獲得式は `src/engine/formula.ts` に分けてある。ゲームと同じく 32bit 浮動小数（`Math.fround`）で演算ごとに丸め、hit 配分は端数を最後の hit にまとめる。実機照合済みの値（Chaldea のテストケース）で `formula.test.ts` が検証している。実データ経由の確認は `live-formula.test.ts`（LIVE=1）。
 - ゲームのオーバーキル判定は「hit 後の HP が 0 未満」。設定の「とどめの hit もオーバーキル扱い」を ON にするとこれと一致する。既定 OFF（保守的）。

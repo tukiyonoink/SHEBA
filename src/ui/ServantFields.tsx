@@ -50,13 +50,13 @@ export function ServantFields({
           ))}
         </span>
       </span>
-      <span className="field">
+      <span className="field" title="スキルレベル（0 = 未開放）">
         スキル
         {e.skills.map((lv, i) => (
           <NumberInput
             key={i}
             value={lv}
-            min={1}
+            min={0}
             max={10}
             width={44}
             title={`スキル${i + 1}`}
