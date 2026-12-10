@@ -288,7 +288,8 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
     state = {
       ...state,
       owned: [...byId.values()].map((e) => {
-        if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === 501900) return { ...e, skills: [10, 10, 10] as ServantEntry['skills'] }
+        if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 3000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === ARASH) return { ...e, npLevel: 5, fou: 1000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
