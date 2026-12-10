@@ -1,108 +1,128 @@
+import type { ReactNode } from 'react'
+import type { BasicServant } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
-import { NumberInput } from './common'
+import { CLASS_LABEL, Face, NumberInput } from './common'
+import { WheelNumber } from './WheelNumber'
 
 /** レアリティごとの最終再臨時のレベル上限 */
 const NATURAL_MAX_LEVEL: Record<number, number> = { 5: 90, 4: 80, 3: 70, 2: 65, 1: 60, 0: 65 }
 
-/** 1 騎分の育成状況の入力欄。登録済み一覧と詳細シートで共用する */
+/** 0（未開放）は「-」で表す */
+const skillText = (v: number) => (v === 0 ? '-' : String(v))
+
+/**
+ * 1 騎分の育成状況の入力欄。詳細パネルと登録済み一覧で共用する。
+ * 1 行目：名前・クラス・レアリティ・レベル、2 行目：スキルと宝具、3 行目：アペンド、4 行目：フォウなど
+ */
 export function ServantFields({
   entry: e,
-  rarity,
+  servant: b,
   defaultNpSeconds,
   onPatch,
   onDelete,
+  label,
 }: {
   entry: ServantEntry
-  rarity?: number
+  servant?: BasicServant
   defaultNpSeconds: number
   onPatch: (p: Partial<ServantEntry>) => void
   onDelete: () => void
+  /** 名前の後ろに付ける見出し（「2 騎目」など） */
+  label?: ReactNode
 }) {
-  const natural = rarity === undefined ? undefined : NATURAL_MAX_LEVEL[rarity]
+  const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
   return (
-    <div className="svt-fields">
-      <label>
-        使う
-        <input type="checkbox" checked={e.enabled} onChange={(ev) => onPatch({ enabled: ev.target.checked })} />
-      </label>
-      <span className="field">
-        Lv
-        <NumberInput value={e.level} min={1} max={120} onChange={(v) => onPatch({ level: v })} />
-        {levelPresets.map((lv) => (
-          <button
-            key={lv}
-            className={`mini ${e.level === lv ? 'active' : ''}`}
-            title={lv === natural ? '最終再臨時の上限' : undefined}
-            onClick={() => onPatch({ level: lv })}
-          >
-            {lv === natural ? `上限` : lv}
-          </button>
-        ))}
-      </span>
-      <span className="field">
-        宝具Lv
-        <span className="seg">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} className={e.npLevel === n ? 'active' : ''} onClick={() => onPatch({ npLevel: n })}>
-              {n}
-            </button>
+    <div className="svt-card">
+      <div className="svt-card-head">
+        <Face src={b?.face} size={40} />
+        <div className="svt-card-title">
+          <div className="svt-card-name">
+            {b?.name ?? e.svtId}
+            {label && <small className="muted"> {label}</small>}
+          </div>
+          <div className="svt-card-sub">
+            <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>
+            <span className="field">
+              Lv
+              <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
+              {levelPresets.map((lv) => (
+                <button
+                  key={lv}
+                  className={`mini ${e.level === lv ? 'active' : ''}`}
+                  title={lv === natural ? '最終再臨時の上限' : undefined}
+                  onClick={() => onPatch({ level: lv })}
+                >
+                  {lv === natural ? '上限' : lv}
+                </button>
+              ))}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="svt-card-row">
+        <span className="field" title="スキルレベル（- = 未開放）。数字を上下にドラッグして変えます">
+          スキル
+          {e.skills.map((lv, i) => (
+            <WheelNumber
+              key={i}
+              value={lv}
+              min={0}
+              max={10}
+              format={skillText}
+              title={`スキル${i + 1}`}
+              onChange={(v) => {
+                const skills = [...e.skills] as ServantEntry['skills']
+                skills[i] = v
+                onPatch({ skills })
+              }}
+            />
           ))}
         </span>
-      </span>
-      <span className="field" title="スキルレベル（0 = 未開放）">
-        スキル
-        {e.skills.map((lv, i) => (
-          <NumberInput
-            key={i}
-            value={lv}
-            min={0}
-            max={10}
-            width={44}
-            title={`スキル${i + 1}`}
-            onChange={(v) => {
-              const skills = [...e.skills] as ServantEntry['skills']
-              skills[i] = v
-              onPatch({ skills })
-            }}
+        <span className="field np-field" title="宝具レベル。数字を上下にドラッグして変えます">
+          宝具
+          <WheelNumber value={e.npLevel} min={1} max={5} title="宝具レベル" onChange={(v) => onPatch({ npLevel: v })} />
+        </span>
+      </div>
+      <div className="svt-card-row">
+        <span className="field" title="アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます">
+          アペンド
+          {e.appends.map((lv, i) => (
+            <WheelNumber
+              key={i}
+              value={lv}
+              min={0}
+              max={10}
+              format={skillText}
+              title={`アペンド${i + 1}`}
+              onChange={(v) => {
+                const appends = [...e.appends] as ServantEntry['appends']
+                appends[i] = v
+                onPatch({ appends })
+              }}
+            />
+          ))}
+        </span>
+      </div>
+      <div className="svt-card-row">
+        <label>
+          ATKフォウ
+          <NumberInput value={e.fou} min={0} max={2000} width={64} onChange={(v) => onPatch({ fou: v })} />
+        </label>
+        <label title="宝具演出の秒数。空欄なら設定の既定値を使います。">
+          宝具秒数
+          <input
+            type="number"
+            style={{ width: 56 }}
+            value={e.npSeconds ?? ''}
+            placeholder={String(defaultNpSeconds)}
+            onChange={(ev) => onPatch({ npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
           />
-        ))}
-      </span>
-      <span className="field" title="アペンドスキル 1〜5 のレベル（0 = 未開放）。2 番目が開始時 NP チャージ。">
-        アペンド
-        {e.appends.map((lv, i) => (
-          <NumberInput
-            key={i}
-            value={lv}
-            min={0}
-            max={10}
-            width={44}
-            title={`アペンド${i + 1}`}
-            onChange={(v) => {
-              const appends = [...e.appends] as ServantEntry['appends']
-              appends[i] = v
-              onPatch({ appends })
-            }}
-          />
-        ))}
-      </span>
-      <label>
-        ATKフォウ
-        <NumberInput value={e.fou} min={0} max={2000} width={64} onChange={(v) => onPatch({ fou: v })} />
-      </label>
-      <label title="宝具演出の秒数。空欄なら設定の既定値を使います。">
-        宝具秒数
-        <input
-          type="number"
-          style={{ width: 56 }}
-          value={e.npSeconds ?? ''}
-          placeholder={String(defaultNpSeconds)}
-          onChange={(ev) => onPatch({ npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
-        />
-      </label>
-      <button className="danger" onClick={onDelete}>
-        削除
-      </button>
+        </label>
+        <button className="danger mini" onClick={onDelete}>
+          削除
+        </button>
+      </div>
     </div>
   )
 }

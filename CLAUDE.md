@@ -38,6 +38,8 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `atlasTypes.ts`
 - `src/ui/`：画面ごとのタブ
   - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示）、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
+  - `ServantTab`：アイコンをタップすると登録して詳細パネルに出す（表示中のものをもう一度タップで解除、トーストで元に戻せる）。詳細パネルは PC（幅 900px 以上）では右に sticky、スマホでは一覧の下に sticky（画面下に貼り付く、たためる）。同じサーヴァントの追加は詳細パネルの「＋1 騎」。1 騎分の入力欄は `ServantFields`（名前の行に Lv、スキルの行の右端に宝具）。以前の「使う」チェックは廃止（`enabled` は見ない）
+  - `WheelNumber`：スキル・アペンド・宝具のレベル入力。数字を上下にドラッグして回す（下に引くと小さく）。フォーカス中はマウスホイール・↑↓ キーも可
 - `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行。読み取りの共通部分は `src/ui/shotReader.ts`、画面はサーヴァントが `src/ui/ImportPanel.tsx`（スキル強化画面）、礼装が `src/ui/CeImportPanel.tsx`（霊基一覧の概念礼装））。`recognize(img, refs, kind)` の `kind` で切り替える
   - `grid.ts`：カード位置の検出。縦エッジの自己相関で横の間隔（＝表示サイズ、5〜7 列）を求め、縮小エッジ画像にカードの平均形状（`cardTemplate.ts`）を当てて格子の位置を決める
   - `match.ts`：顔の照合。顔アイコンを 16×16 マスの平均色にし、明るさの倍率（中央値）を合わせ、差の小さい 55% のマスだけで距離を取る（文字の重なり・スキル上限の暗転に強い）。8×8 で 150 件に絞ってから精密に比べる

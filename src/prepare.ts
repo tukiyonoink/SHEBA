@@ -38,8 +38,8 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     .map((b) => ({ classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
 
   const entries = [
-    ...state.owned.filter((e) => e.enabled).map((e) => ({ e, support: false })),
-    ...state.supports.filter((e) => e.enabled).map((e) => ({ e, support: true })),
+    ...state.owned.map((e) => ({ e, support: false })),
+    ...state.supports.map((e) => ({ e, support: true })),
   ]
   const units: { unit: UnitSpec; support: boolean }[] = []
   let i = 0

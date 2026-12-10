@@ -15,6 +15,7 @@ export interface ServantEntry {
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */
+  /** 以前の「使う」チェックの名残り（今は見ない。常に true） */
   enabled: boolean
 }
 

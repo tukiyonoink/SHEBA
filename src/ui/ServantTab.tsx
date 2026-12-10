@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { AppState, ServantEntry } from '../store'
 import { newServantEntry } from '../store'
-import { CLASS_LABEL, Face, Section, useBasicServants } from './common'
+import { Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
 import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
 
-/** 画面下に数秒だけ出す通知（登録直後の「詳細を入力」、解除直後の「元に戻す」） */
+/** 画面下に数秒だけ出す通知（解除直後の「元に戻す」） */
 type Toast = { key: number; text: string; action: string; run: () => void }
 const TOAST_MS = 5000
 
@@ -54,8 +54,10 @@ export function ServantTab({
     [list, byId],
   )
   const isSupport = mode === 'supports'
-  /** 詳細シートで開いているサーヴァント */
-  const [detailId, setDetailId] = useState<number | null>(null)
+  /** 詳細パネルに出しているサーヴァント */
+  const [focusId, setFocusId] = useState<number | null>(null)
+  /** 詳細パネルをたたんでいるか（スマホで一覧を広く見たいとき） */
+  const [folded, setFolded] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastKey = useRef(0)
   useEffect(() => {
@@ -63,12 +65,6 @@ export function ServantTab({
     const t = window.setTimeout(() => setToast(null), TOAST_MS)
     return () => window.clearTimeout(t)
   }, [toast])
-  useEffect(() => {
-    if (detailId === null) return
-    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && setDetailId(null)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [detailId])
   const showToast = (t: Omit<Toast, 'key'>) => setToast({ ...t, key: ++toastKey.current })
 
   // 宝具レベルが 2 以上ならアイコンに表示する（同じサーヴァントが複数なら最大値）
@@ -83,59 +79,94 @@ export function ServantTab({
   const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, [mode]: fn(s[mode]) }))
   const patch = (uid: string, p: Partial<ServantEntry>) => setList((l) => l.map((e) => (e.uid === uid ? { ...e, ...p } : e)))
 
-  const toggle = (b: BasicServant, registered: boolean) => {
-    if (registered) {
-      const removed = list.filter((x) => x.svtId === b.id)
-      setList((l) => l.filter((x) => x.svtId !== b.id))
-      if (detailId === b.id) setDetailId(null)
-      showToast({
-        text: `${b.name} を解除しました`,
-        action: '元に戻す',
-        run: () => setList((l) => [...l.filter((x) => x.svtId !== b.id), ...removed]),
-      })
-    } else {
-      setList((l) => [...l, newServantEntry(b.id, isSupport)])
-      showToast({ text: `${b.name} を登録しました`, action: '詳細を入力', run: () => setDetailId(b.id) })
-    }
+  const unregister = (b: BasicServant) => {
+    const removed = list.filter((x) => x.svtId === b.id)
+    setList((l) => l.filter((x) => x.svtId !== b.id))
+    if (focusId === b.id) setFocusId(null)
+    showToast({
+      text: `${b.name} を解除しました`,
+      action: '元に戻す',
+      run: () => setList((l) => [...l.filter((x) => x.svtId !== b.id), ...removed]),
+    })
   }
-  const openDetail = (b: BasicServant) => {
-    if (!selectedMap.has(b.id)) setList((l) => [...l, newServantEntry(b.id, isSupport)])
+  /**
+   * アイコンのタップ：未登録なら登録して詳細を出す。登録済みなら詳細を出し、詳細を出しているものをもう一度タップすると解除する
+   */
+  const tap = (b: BasicServant, registered: boolean) => {
     setToast(null)
-    setDetailId(b.id)
+    if (!registered) {
+      setList((l) => [...l, newServantEntry(b.id, isSupport)])
+      setFocusId(b.id)
+    } else if (focusId !== b.id) setFocusId(b.id)
+    else unregister(b)
   }
-  const fields = (e: ServantEntry) => (
+  const fields = (e: ServantEntry, label?: string) => (
     <ServantFields
+      key={e.uid}
       entry={e}
-      rarity={byId.get(e.svtId)?.rarity}
+      servant={byId.get(e.svtId)}
+      label={label}
       defaultNpSeconds={state.settings.defaultNpSeconds}
       onPatch={(p) => patch(e.uid, p)}
-      onDelete={() => setList((l) => l.filter((x) => x.uid !== e.uid))}
+      onDelete={() => {
+        const b = byId.get(e.svtId)
+        if (b && list.filter((x) => x.svtId === e.svtId).length === 1) unregister(b)
+        else setList((l) => l.filter((x) => x.uid !== e.uid))
+      }}
     />
   )
-  const detail = detailId === null ? undefined : byId.get(detailId)
-  const detailEntries = list.filter((e) => e.svtId === detailId)
+  const focus = focusId === null ? undefined : byId.get(focusId)
+  const focusEntries = list.filter((e) => e.svtId === focusId)
 
   return (
     <div>
       {!isSupport && (
         <Section title="スクショから取り込み">
           <p className="muted">
-            ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後に長押しで入力してください。
+            ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後にアイコンをタップして入力してください。
           </p>
           <ImportPanel owned={list} byId={byId} onApply={setList} />
         </Section>
       )}
-      <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
-        <ServantGrid
-          selected={selectedMap}
-          onToggle={toggle}
-          onDetail={openDetail}
-          badges={badges}
-          onClear={(ids) => setList((l) => l.filter((x) => !ids.includes(x.svtId)))}
-          pinned={isSupport ? COMMON_SUPPORTS : undefined}
-          pinnedTitle="よく使うサポート"
-        />
-      </Section>
+      {/* PC は左に一覧・右に詳細、スマホは上に一覧・下に詳細（画面の下に貼り付く） */}
+      <div className="svt-split">
+        <div className="svt-split-main">
+          <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
+            <ServantGrid
+              selected={selectedMap}
+              onToggle={tap}
+              focused={focusId ?? undefined}
+              badges={badges}
+              onClear={(ids) => setList((l) => l.filter((x) => !ids.includes(x.svtId)))}
+              pinned={isSupport ? COMMON_SUPPORTS : undefined}
+              pinnedTitle="よく使うサポート"
+            />
+            <p className="muted notes">
+              アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。
+            </p>
+          </Section>
+        </div>
+        <aside className={`svt-detail ${folded ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
+          <div className="svt-detail-head">
+            <strong>詳細</strong>
+            {focus && (
+              <button className="mini" onClick={() => setList((l) => [...l, newServantEntry(focus.id, isSupport)])} title="同じサーヴァントをもう 1 騎追加">
+                ＋1 騎
+              </button>
+            )}
+            <button className="mini fold-btn" onClick={() => setFolded((f) => !f)}>
+              {folded ? '▲ 開く' : '▼ たたむ'}
+            </button>
+          </div>
+          {!folded && (
+            <>
+              {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
+              {focus && focusEntries.length === 0 && <p className="muted">{focus.name} は登録されていません。</p>}
+              {focusEntries.map((e, i) => fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
+            </>
+          )}
+        </aside>
+      </div>
       <Section title={`登録済み（${list.length}）`}>
         {list.length === 0 && <p className="muted">まだ登録がありません。</p>}
         <div className="svt-list">
@@ -145,19 +176,8 @@ export function ServantTab({
             const header = b && (!prev || prev.rarity !== b.rarity) ? <h3 className="rarity-head">{'★'.repeat(b.rarity) || '★0'}</h3> : null
             return (
               <div key={e.uid} className="svt-entry">
-              {header}
-              <div className={`svt-row ${e.enabled ? '' : 'disabled'}`}>
-                <div className="svt-name">
-                  <Face src={b?.face} />
-                  <div>
-                    <div>{b?.name ?? e.svtId}</div>
-                    <small className="muted">
-                      {b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}
-                    </small>
-                  </div>
-                </div>
+                {header}
                 {fields(e)}
-              </div>
               </div>
             )
           })}
@@ -168,39 +188,9 @@ export function ServantTab({
               ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
               : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
           </p>
-          <p className="muted">
-            アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。長押し（PC は右クリック）でレベルや宝具レベルなどの詳細を入力できます。
-          </p>
+          <p className="muted">スキル・アペンド・宝具の数字は、上下にドラッグすると回せます（PC はクリックしてからマウスホイールや ↑↓ キーでも変えられます）。</p>
         </div>
       </Section>
-      {detailId !== null && (
-        <div className="sheet-backdrop" onClick={() => setDetailId(null)}>
-          <div className="sheet" role="dialog" aria-label="サーヴァントの詳細" onClick={(ev) => ev.stopPropagation()}>
-            <div className="sheet-head">
-              <Face src={detail?.face} size={44} />
-              <div className="sheet-title">
-                <div>{detail?.name ?? detailId}</div>
-                <small className="muted">
-                  {detail ? `${CLASS_LABEL[detail.className] ?? detail.className} ★${detail.rarity}` : ''}
-                </small>
-              </div>
-              <button className="primary" onClick={() => setDetailId(null)}>
-                閉じる
-              </button>
-            </div>
-            {detailEntries.length === 0 && <p className="muted">登録がありません。</p>}
-            {detailEntries.map((e, i) => (
-              <div key={e.uid} className="sheet-entry">
-                {detailEntries.length > 1 && <h4>{i + 1} 騎目</h4>}
-                {fields(e)}
-              </div>
-            ))}
-            <div className="row">
-              <button onClick={() => setList((l) => [...l, newServantEntry(detailId, isSupport)])}>同じサーヴァントをもう 1 騎追加</button>
-            </div>
-          </div>
-        </div>
-      )}
       {toast && (
         <div key={toast.key} className="toast" role="status">
           <span>{toast.text}</span>

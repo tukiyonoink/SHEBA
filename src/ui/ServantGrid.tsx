@@ -83,7 +83,7 @@ const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.cla
 /** 長押しとみなす時間（ミリ秒） */
 const LONG_PRESS_MS = 450
 
-/** レアリティごとに区切ったアイコン一覧。★4・★5 はクラスごとに行を分ける。クリックで登録・解除、長押し（右クリック）で詳細 */
+/** レアリティごとに区切ったアイコン一覧。★4・★5 はクラスごとに行を分ける。クリックで onToggle、長押し（右クリック）で onDetail */
 export function ServantGrid({
   selected,
   onToggle,
@@ -92,6 +92,7 @@ export function ServantGrid({
   onClear,
   pinned,
   pinnedTitle,
+  focused,
 }: {
   /** 登録済みのサーヴァント ID と登録数 */
   selected: Map<number, number>
@@ -105,6 +106,8 @@ export function ServantGrid({
   /** 一番上に別枠で並べるサーヴァント（図鑑番号）。下の一覧にも残す */
   pinned?: number[]
   pinnedTitle?: string
+  /** 詳細を表示中のサーヴァント（枠を強調する） */
+  focused?: number
 }) {
   const { data, error, loading } = useBasicServants()
   const [rarities, setRarities] = useState<number[]>([])
@@ -158,7 +161,7 @@ export function ServantGrid({
     return (
       <button
         key={s.id}
-        className={`svt-tile ${count ? 'on' : ''}`}
+        className={`svt-tile ${count ? 'on' : ''} ${focused === s.id ? 'focus' : ''}`}
         title={`No.${s.collectionNo} ${s.name}（${CLASS_LABEL[s.className] ?? s.className}）${onDetail ? '\n長押し・右クリックで詳細' : ''}`}
         onPointerDown={(ev) => {
           if (!onDetail || ev.button !== 0) return
