@@ -7,12 +7,14 @@
 //    編成も探す（CT が 13 ターン以上なので 1 回だけ。サポートは入れ替えない）
 import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
+import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
+import type { FrontState } from './front'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './types'
 
 export type Criterion = 'orderChange' | 'time' | 'skills' | 'freeCe' | 'npCount'
 
 export const CRITERION_LABEL: Record<Criterion, string> = {
-  orderChange: 'オダチェン・自滅の少なさ',
+  orderChange: 'オダチェン・自爆の少なさ',
   time: '演出時間の短さ',
   skills: 'スキル使用の少なさ',
   freeCe: '礼装の自由枠の多さ',
@@ -239,7 +241,7 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
   const ownCount = plan.units.filter((u) => !u.isSupport).length
   const ceUsed = ownSlots.filter((c) => c).length
   return {
-    orderChange: plan.skillUses.filter((u) => u.swapIn !== undefined).length,
+    orderChange: plan.skillUses.filter((u) => u.swapIn !== undefined).length + sim.leaves,
     skills: svtSkills + mcSkills,
     mcSkills,
     npCount: sim.npCount,
@@ -281,22 +283,20 @@ function ocOf(plan: Plan): SkillUse | undefined {
 }
 
 /** t ターン目に、その騎がスキルを使える（前衛にいる）か。下がる騎はそのターンの入れ替え前まで、出る騎は入れ替え後から */
-function actorFrontAt(plan: Plan, i: number, t: number): boolean {
-  const oc = ocOf(plan)
-  if (oc && i === oc.target) return t <= oc.turn
-  if (oc && i === oc.swapIn) return t >= oc.turn
-  return i < FRONT_SIZE
+function actorFrontAt(res: SimResult, i: number, t: number): boolean {
+  const r = res.turns[t - 1]
+  if (!r) return i < FRONT_SIZE
+  return r.frontStart.includes(i) || r.frontAfter.includes(i)
 }
 
 /** t ターン目に actor がスキルを使うとき、target を対象にできるか */
-function canTarget(plan: Plan, actor: number | 'mc', target: number, t: number): boolean {
+function canTarget(plan: Plan, res: SimResult, actor: number | 'mc', target: number, t: number): boolean {
+  const r = res.turns[t - 1]
+  if (!r) return target < FRONT_SIZE
   const oc = ocOf(plan)
-  if (!oc) return target < FRONT_SIZE
   // 下がる騎が入れ替え前に使うスキルは、まだ入れ替わっていない前衛にしか使えない
-  if (actor === oc.target && t === oc.turn) return target < FRONT_SIZE
-  if (target === oc.target) return t < oc.turn
-  if (target === oc.swapIn) return t >= oc.turn
-  return target < FRONT_SIZE
+  if (oc && actor === oc.target && t === oc.turn) return r.frontStart.includes(target)
+  return r.frontAfter.includes(target)
 }
 
 export class Planner {
@@ -329,11 +329,11 @@ export class Planner {
 
     const addSkill = (actor: number | 'mc', slot: number, cd: number, needsTarget: boolean, base: Plan) => {
       for (let t = 1; t <= T; t++) {
-        if (actor !== 'mc' && !actorFrontAt(base, actor, t)) continue
+        if (actor !== 'mc' && !actorFrontAt(res, actor, t)) continue
         if (!cooldownFree(base.skillUses, actor, slot, t, cd)) continue
         const targets = needsTarget ? targetsFor() : [undefined]
         for (const target of targets) {
-          if (target !== undefined && !canTarget(base, actor, target, t)) continue
+          if (target !== undefined && !canTarget(base, res, actor, target, t)) continue
           const p = cloneplan(base)
           p.skillUses.push({ turn: t, actor, slot, target })
           out.push(p)
@@ -462,42 +462,37 @@ export class Planner {
 
 /**
  * wave ごとの宝具担当の組み合わせ（宝具回数の少ない順）。
- * allowed(w) は w 番目の wave で前衛にいる騎（party の index）。ubOk(actor, w) は上限チェック。
+ * 自爆・退避・オーダーチェンジ・控えの自動投入で前衛が変わるので、wave ごとに FrontState を進めながら決める。
+ * swap は「その wave の頭にオーダーチェンジする」指定。ubOk(actor, wave, state) は上限チェック。
  */
 function npAssignments(
   party: UnitSpec[],
   input: SearchInput,
-  allowed: (wave: number) => number[],
-  ubOk: (actor: number, wave: number) => boolean,
+  swap: { wave: number; out: number; inn: number } | null,
+  ubOk: (actor: number, wave: number, st: FrontState) => boolean,
 ): number[][][] {
   const waves = input.quest.waves
-  const perWave: number[][][] = waves.map((enemies, w) => {
-    const opts: number[][] = []
-    const dmg = allowed(w).filter((i) => party[i].np.damaging)
-    for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
-      for (const perm of permutations(dmg, k)) {
-        const aoe = perm.some((i) => party[i].np.aoe)
-        if (!aoe && !input.settings.allowPunch && perm.length < enemies.length) continue
-        if (k === 1 && !ubOk(perm[0], w)) continue
-        opts.push(perm)
-      }
-    }
-    return opts
-  })
   const out: number[][][] = []
-  const rec = (w: number, acc: number[][]) => {
+  const rec = (w: number, st: FrontState, acc: number[][]) => {
     if (out.length > 200) return
     if (w === waves.length) {
       out.push(acc.map((x) => [...x]))
       return
     }
-    for (const o of perWave[w]) {
-      acc.push(o)
-      rec(w + 1, acc)
-      acc.pop()
+    const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
+    const dmg = cur.front.filter((i) => party[i].np.damaging)
+    for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
+      for (const perm of permutations(dmg, k)) {
+        const aoe = perm.some((i) => party[i].np.aoe)
+        if (!aoe && !input.settings.allowPunch && perm.length < waves[w].length) continue
+        if (k === 1 && !ubOk(perm[0], w, cur)) continue
+        acc.push(perm)
+        rec(w + 1, stepNps(party, cur, perm), acc)
+        acc.pop()
+      }
     }
   }
-  rec(0, [])
+  rec(0, initialFront(party.length), [])
   const count = (a: number[][]) => a.reduce((s, x) => s + x.length, 0)
   // 宝具回数が少ない順、次に担当者が少ない順（同じ人が撃ち続ける方が単純）
   out.sort((a, b) => count(a) - count(b) || new Set(a.flat()).size - new Set(b.flat()).size)
@@ -527,7 +522,9 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const waveCount = input.quest.waves.length
   const ocMcs = settings.allowOrderChange ? input.mcs.filter((m) => m.skills.some((s) => s.orderChange)) : []
   const ocEnabled = ocMcs.length > 0 && waveCount >= 2
-  const regularLimit = settings.timeLimitMs * (ocEnabled ? REGULAR_TIME_SHARE : 1)
+  const hasSuicide = parties.some((p) => p.some((u) => npLeaveOf(u))) && owned.length > 3 - 1
+  const quadEnabled = ocEnabled || hasSuicide
+  const regularLimit = settings.timeLimitMs * (quadEnabled ? REGULAR_TIME_SHARE : 1)
 
   const solutions: Solution[] = []
   const seen = new Set<string>()
@@ -563,6 +560,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     return v
   }
 
+  // 上限チェックの対象：その wave の前衛と、それまでに前衛から外れた騎（外れる前に使ったスキルが残っているので）
+  const ubFor = (units: UnitSpec[], st: FrontState, actor: number, wave: number) =>
+    ubCheck([...st.front, ...st.gone].map((i) => units[i]), st.front.indexOf(actor), wave)
+
   const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
     const sig = planSignature(plan)
     if (seen.has(sig)) return
@@ -577,8 +578,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   for (const party of parties) {
     checked++
     if (!party.some((u) => u.np.damaging)) continue
-    const front = party.map((_, i) => i)
-    const assigns = npAssignments(party, input, () => front, (actor, wave) => ubCheck(party, actor, wave))
+    const assigns = npAssignments(party, input, null, (actor, wave, st) => ubFor(party, st, actor, wave))
     if (assigns.length) {
       viable.push({ party, assigns })
       candidates++
@@ -605,33 +605,46 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
   }
 
-  // オーダーチェンジ編成：前衛 3 騎＋控え 1 騎。s ターン目に前衛 1 騎（サポート以外）と控えを入れ替える
-  if (ocEnabled) {
+  // 控えのある編成：前衛 3 騎＋控え 1 騎。
+  // - オーダーチェンジ：s ターン目に前衛 1 騎（サポート以外）と控えを入れ替える
+  // - 自爆：前衛が宝具で倒れたら、ターンの終わりに控えが自動で前衛に出る（入れ替えなし）
+  if (quadEnabled) {
     phase = 'orderChange'
     yield progress(false)
     const limit = settings.timeLimitMs
-    const FRONT = Array.from({ length: FRONT_SIZE }, (_, i) => i)
     search: for (const front of parties) {
       if (front.length < FRONT_SIZE) continue
+      const suicide = front.some((u) => npLeaveOf(u))
+      if (!ocEnabled && !suicide) continue
       for (const back of owned) {
         if (front.includes(back)) continue
         // 宝具も役に立つスキルも無い騎を控えに入れても意味がない
         if (!back.np.damaging && !back.skills.some((s) => s.relevant)) continue
         const units = [...front, back]
         if (unitsCost(units) > maxCost) continue
+        // 入れ替えなし（自爆で控えが出る）
+        if (suicide) {
+          if (Date.now() - started > limit || solutions.length >= settings.maxResults) break search
+          const assigns = npAssignments(units, input, null, (actor, wave, st) => ubFor(units, st, actor, wave))
+          checked++
+          if (assigns.length) {
+            candidates++
+            for (const npOrder of assigns.slice(0, 6)) {
+              if (Date.now() - started > limit) break search
+              const base: Plan = { units, ces: units.map(() => null), mc: null, npOrder, skillUses: [] }
+              const results = [...planner.search(base, true), ...planner.search(base, false)]
+              for (const r of results) yield* record(r.plan, r.res)
+              if (due()) yield progress(false)
+            }
+          }
+        }
+        if (!ocEnabled) continue
         for (let out = 0; out < FRONT_SIZE; out++) {
           if (front[out].isSupport) continue
           for (let swapTurn = 2; swapTurn <= waveCount; swapTurn++) {
             if (Date.now() - started > limit || solutions.length >= settings.maxResults) break search
-            const swapWave = swapTurn - 1 // この wave から入れ替え後の前衛
-            const after = FRONT.map((i) => (i === out ? FRONT_SIZE : i))
-            const afterUnits = [...after.map((i) => units[i]), units[out]]
-            const ubOk = (actor: number, wave: number) =>
-              wave < swapWave
-                ? ubCheck(front, actor, wave)
-                : // 下がる騎のスキルも、入れ替え前に使えば後の wave に効く
-                  ubCheck(afterUnits, after.indexOf(actor), wave)
-            const assigns = npAssignments(units, input, (w) => (w < swapWave ? FRONT : after), ubOk)
+            const swap = { wave: swapTurn - 1, out, inn: FRONT_SIZE }
+            const assigns = npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave))
             checked++
             if (!assigns.length) continue
             candidates++

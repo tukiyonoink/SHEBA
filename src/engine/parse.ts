@@ -62,6 +62,8 @@ function mapTarget(t: string): TargetKind {
     case 'ptOther':
     case 'ptOtherFull':
       return 'ptOther'
+    case 'ptSelfAnotherFirst':
+      return 'ptFirstOther'
     case 'enemy':
       return 'enemy'
     case 'enemyAll':
@@ -122,6 +124,23 @@ function relationOverrides(buff: NiceFunction['buffs'][number]): RelationOverrid
   return out
 }
 
+/**
+ * 「～後に自分（対象）が前衛から外れる」状態を付ける function の中身（Value = 中のスキル ID）。
+ * 中身は別のスキルとして定義されていて、同梱データには入らないので、Atlas で確認した ID を持つ。
+ * 新しい自爆持ちが出たらここに足す。
+ */
+const LEAVE_BUFFS: Record<number, { mode: 'death' | 'retreat'; timing: 'turnEnd' | 'afterAttack'; turns?: number }> = {
+  930003: { mode: 'death', timing: 'turnEnd' }, // アンリマユ
+  966262: { mode: 'death', timing: 'turnEnd' }, // ハベトロット：ターン終了時に即死
+  966446: { mode: 'death', timing: 'turnEnd' }, // クー・フーリン：世界樹への生贄
+  970911: { mode: 'death', timing: 'turnEnd' }, // アスカラポス：3T 後に対象が即死（ガッツ無視）
+  964096: { mode: 'death', timing: 'afterAttack' }, // マンドリカルド：攻撃後にターン終了時即死
+  970404: { mode: 'death', timing: 'afterAttack' },
+  // 終わりのエリザベート：HP を 1 にして自焼。敵を全滅させたターンは HP1 で耐えないので、使ったターンの終わりに倒れる扱い
+  970809: { mode: 'death', timing: 'turnEnd', turns: 1 },
+  970409: { mode: 'retreat', timing: 'turnEnd', turns: 1 }, // 水着クロエ：ターン終了時に控えへ退避
+}
+
 /** 1 つの function を、指定したパラメータ（スキルレベル等）で Effect に変換する */
 export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effect[] {
   if (!sval) return []
@@ -130,9 +149,29 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   const targetTraits = (f.functvals ?? []).map((t) => t.id)
   const ft = f.funcType
 
+  if (ft === 'forceInstantDeath' || ft === 'instantDeath') {
+    // 味方側（自爆）だけ扱う。敵への即死は耐性で外れるので当てにしない
+    if (target !== 'self' && target !== 'ptFirstOther' && target !== 'ptOne') return []
+    return [{ kind: 'leave', target, mode: 'death', timing: 'immediate', turns: 1, targetTraits }]
+  }
+  if (ft === 'moveToLastSubmember') {
+    return [{ kind: 'leave', target: 'self', mode: 'retreat', timing: 'immediate', turns: 1, targetTraits }]
+  }
   if (ft === 'addState' || ft === 'addStateShort') {
     const buff = f.buffs[0]
     if (!buff) return []
+    const leave = typeof sval.Value === 'number' ? LEAVE_BUFFS[sval.Value] : undefined
+    if (leave && /Function$/.test(buff.type)) {
+      const eff: Effect = {
+        kind: 'leave',
+        target,
+        mode: leave.mode,
+        timing: leave.timing,
+        turns: leave.turns ?? (typeof sval.Turn === 'number' && sval.Turn > 0 ? sval.Turn : 1),
+        targetTraits: [],
+      }
+      return [eff]
+    }
     return [
       {
         kind: 'buff',
@@ -179,6 +218,8 @@ export function isRelevantEffect(e: Effect): boolean {
       return e.target !== 'enemy' && e.target !== 'enemyAll' && e.target !== 'unsupported'
     case 'shortenSkill':
       return true
+    case 'leave':
+      return false
     case 'damage':
       return true
     case 'buff':

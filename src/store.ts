@@ -96,11 +96,14 @@ export const DEFAULT_SETTINGS: Settings = {
 /** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */
 const DEFAULT_SUPPORT_IDS = [504500, 503900, 604200, 2800100, 501900, 500800, 901400]
 
-export function newServantEntry(svtId: number, support: boolean, npLevel = 1): ServantEntry {
+/** 聖杯を使わない最大レベル（★5=90, ★4=80, ★3=70, ★2=60, ★1=50） */
+export const defaultServantLevel = (rarity?: number) => (rarity && rarity >= 1 && rarity <= 5 ? 50 + (rarity - 1) * 10 : 90)
+
+export function newServantEntry(svtId: number, support: boolean, npLevel = 1, rarity?: number): ServantEntry {
   return {
     uid: `${support ? 'sup' : 'own'}-${svtId}-${Math.random().toString(36).slice(2, 8)}`,
     svtId,
-    level: 90,
+    level: support ? 90 : defaultServantLevel(rarity),
     npLevel,
     skills: [10, 10, 10],
     appends: [0, 0, 0, 0, 0],

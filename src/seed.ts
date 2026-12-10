@@ -25,7 +25,7 @@ export function seedServants(s: AppState, basics: BasicServant[]): AppState {
     // 登録済みのものは、宝具が初期値（1）のままなら 5 にする
     owned: [
       ...s.owned.map((e) => (ids.has(e.svtId) && e.npLevel === 1 ? { ...e, npLevel: 5 } : e)),
-      ...add.filter((b) => !have.has(b.id)).map((b) => newServantEntry(b.id, false, 5)),
+      ...add.filter((b) => !have.has(b.id)).map((b) => newServantEntry(b.id, false, 5, b.rarity)),
     ],
     seededSvts: [...done, ...ids],
   }

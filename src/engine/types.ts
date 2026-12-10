@@ -10,7 +10,7 @@ export const CARD_TRAIT: Record<CardType | 'extra' | 'np', number> = {
   np: 4007,
 }
 
-export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'enemy' | 'enemyAll' | 'unsupported'
+export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'ptFirstOther' | 'enemy' | 'enemyAll' | 'unsupported'
 
 export interface Condition {
   /** バフ保持者（＋攻撃カード）側に必要な特性 */
@@ -75,7 +75,24 @@ export interface ShortenSkillEffect {
   value: number
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect
+/**
+ * 前衛から外れる効果（自爆・退避）。
+ * - death：即死（戦闘不能。控えがいれば、ターン終了時に空いた枠へ自動で出る）
+ * - retreat：控えに退避（控えがいなければ何も起きない）
+ * timing：immediate = 宝具・スキルの直後、turnEnd = `turns` ターン目の終わり（使ったターンが 1）、
+ * afterAttack = 使ったターンに攻撃（宝具）したらそのターンの終わり
+ * targetTraits が空でないときは、対象がその特性を持つときだけ（蛇女房の「2 回目の使用時」）
+ */
+export interface LeaveEffect {
+  kind: 'leave'
+  target: TargetKind
+  mode: 'death' | 'retreat'
+  timing: 'immediate' | 'turnEnd' | 'afterAttack'
+  turns: number
+  targetTraits: number[]
+}
+
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */

@@ -98,7 +98,7 @@ export function ServantTab({
     const wasFolded = folded
     setFolded(false)
     if (!registered) {
-      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b))])
+      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity)])
       setFocusId(b.id)
     } else if (focusId !== b.id) setFocusId(b.id)
     // たたんでいたら、表示中のアイコンのタップは開くだけ

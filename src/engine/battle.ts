@@ -61,6 +61,8 @@ interface UnitState {
   gauge: number
   buffs: ActiveBuff[]
   cdReady: number[]
+  /** 戦闘不能（自爆など）。控えにも出てこない */
+  dead: boolean
 }
 
 interface EnemyState {
@@ -90,6 +92,10 @@ export interface PunchRecord {
 
 export interface TurnRecord {
   turn: number
+  /** ターン開始時の前衛（units の index。前のターンの自爆・退避の後） */
+  frontStart: number[]
+  /** スキルを使い終わった後の前衛（オーダーチェンジの後） */
+  frontAfter: number[]
   skills: SkillUse[]
   gaugesBefore: number[]
   nps: NpRecord[]
@@ -110,6 +116,8 @@ export interface SimResult {
   gaugeShort?: number
   npCount: number
   punchCount: number
+  /** 自爆・退避で前衛から外れた回数 */
+  leaves: number
 }
 
 interface Ctx {
@@ -309,6 +317,13 @@ export class Battle {
 
   plan: Plan
   quest: QuestSpec
+  /** ターンの終わりに前衛から外れる予定（自爆・退避） */
+  pendingLeaves: { unit: number; mode: 'death' | 'retreat'; due: number }[] = []
+  /** 攻撃したら（宝具を撃ったら）そのターンの終わりに外れる状態 */
+  armedLeaves: { unit: number; mode: 'death' | 'retreat'; turn: number }[] = []
+  /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
+  holes: number[] = []
+  leaves = 0
 
   constructor(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions) {
     this.plan = plan
@@ -324,6 +339,7 @@ export class Battle {
         gauge: 0,
         buffs: [],
         cdReady: spec.skills.map(() => 1),
+        dead: false,
       }
     })
     this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
@@ -373,6 +389,10 @@ export class Battle {
           return [...this.front]
         case 'ptOther':
           return this.front.filter((i) => i !== source)
+        case 'ptFirstOther': {
+          const first = this.front.find((i) => i !== source)
+          return first === undefined ? [] : [first]
+        }
         default:
           return []
       }
@@ -388,11 +408,25 @@ export class Battle {
       }
       return
     }
+    if (e.kind === 'leave') {
+      for (const i of allyTargets()) {
+        if (!traitOk(this.units[i].traits, e.targetTraits)) continue
+        if (e.timing === 'immediate') this.leave(i, e.mode)
+        else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
+        else this.pendingLeaves.push({ unit: i, mode: e.mode, due: t + e.turns - 1 })
+      }
+      return
+    }
     if (e.kind === 'shortenSkill') {
       for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c) => c - e.value)
       return
     }
     const b = e as BuffEffect
+    if (b.buffType === 'addIndividuality') {
+      // 特性の付与（蛇女房の「1 回使った」目印など）
+      for (const i of allyTargets()) this.units[i].traits.add(b.value)
+      return
+    }
     // 確率付与（Rate < 100%）は安定しないので使わない
     if (b.rate < 1000) return
     const active: ActiveBuff = {
@@ -417,6 +451,36 @@ export class Battle {
       if (!traitOk(u.traits, b.targetTraits)) continue
       u.buffs.push({ ...active })
     }
+  }
+
+  /** 控えの先頭（前衛・戦闘不能・サポート以外）。自爆の穴埋めと退避の入れ替え先 */
+  private nextSub(): number | undefined {
+    for (let i = FRONT_SIZE; i < this.units.length; i++) {
+      const u = this.units[i]
+      if (!u.dead && !u.spec.isSupport && !this.front.includes(i)) return i
+    }
+    for (let i = 0; i < FRONT_SIZE && i < this.units.length; i++) {
+      const u = this.units[i]
+      if (!u.dead && !u.spec.isSupport && !this.front.includes(i)) return i
+    }
+    return undefined
+  }
+
+  /** 前衛から外れる。death は即座に前衛から消え（穴埋めはターン終了時）、retreat は控えと入れ替わる */
+  private leave(i: number, mode: 'death' | 'retreat'): boolean {
+    const pos = this.front.indexOf(i)
+    if (pos < 0) return false
+    if (mode === 'retreat') {
+      const sub = this.nextSub()
+      if (sub === undefined) return false // フィールドが 1 騎だけなど、退避できない
+      this.front[pos] = sub
+    } else {
+      this.units[i].dead = true
+      this.front.splice(pos, 1)
+      this.holes.push(pos)
+    }
+    this.leaves++
+    return true
   }
 
   /** オーダーチェンジ：前衛 1 騎と控え 1 騎を入れ替える。サポートは入れ替えない（保守的な前提） */
@@ -470,6 +534,9 @@ export class Battle {
     const gaugeBefore = u.gauge
     u.gauge = 0
     const effects = u.spec.np.effectsByOc[oc - 1] ?? []
+    for (const a of this.armedLeaves)
+      if (a.unit === actor && a.turn === t) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
+    this.armedLeaves = this.armedLeaves.filter((a) => !(a.unit === actor && a.turn === t))
     const rec: NpRecord = { actor, oc, gaugeBefore, targets: [], refund: 0, gaugeAfter: 0 }
     let stTarget: EnemyState | undefined
     for (const e of effects) {
@@ -559,7 +626,19 @@ export class Battle {
   }
 
   endTurn() {
-    const next = this.ctx.turn + 1
+    const turn = this.ctx.turn
+    const next = turn + 1
+    // ターンの終わりに外れる予定のもの → 空いた枠に控えが入る
+    const due = this.pendingLeaves.filter((p) => p.due <= turn)
+    this.pendingLeaves = this.pendingLeaves.filter((p) => p.due > turn)
+    for (const p of due) this.leave(p.unit, p.mode)
+    this.holes.sort((a, b) => a - b)
+    for (const pos of this.holes) {
+      const sub = this.nextSub()
+      if (sub === undefined) break
+      this.front.splice(Math.min(pos, this.front.length), 0, sub)
+    }
+    this.holes = []
     // ターン経過で減るのは前衛のバフだけ（控えのバフは減らない）
     for (const i of this.front) {
       const u = this.units[i]
@@ -594,19 +673,20 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     battle.ctx.turn = turn
     battle.loadWave(w)
     const waveHp = [...battle.enemies, ...battle.reserve].reduce((s, e) => s + e.hp, 0)
-    const rec: TurnRecord = { turn, skills: [], gaugesBefore: [], nps: [], punches: [] }
+    const rec: TurnRecord = { turn, frontStart: [...battle.front], frontAfter: [], skills: [], gaugesBefore: [], nps: [], punches: [] }
     turns.push(rec)
     for (const use of orderedUses(plan.skillUses, turn)) {
       if (!battle.useSkill(use))
-        return { ok: false, turns, failTurn: turn, failKind: 'cooldown', progress: w / waves, npCount, punchCount }
+        return { ok: false, turns, failTurn: turn, failKind: 'cooldown', progress: w / waves, npCount, punchCount, leaves: battle.leaves }
       rec.skills.push(use)
     }
+    rec.frontAfter = [...battle.front]
     rec.gaugesBefore = battle.units.map((u) => u.gauge)
     const order = plan.npOrder[w] ?? []
     // ゲージ確認は宝具を撃つ前にまとめて行う（宝具選択時点のゲージで判定される）
     for (const a of order) {
       if (!battle.front.includes(a))
-        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount }
+        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount, leaves: battle.leaves }
       const g = battle.units[a].gauge
       if (g < GAUGE_FULL)
         return {
@@ -619,11 +699,15 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
           progress: (w + 0.5 * (g / GAUGE_FULL)) / waves,
           npCount,
           punchCount,
+          leaves: battle.leaves,
         }
     }
     let fired = 0
     for (const a of order) {
       if (battle.aliveEnemies().length === 0 && battle.reserve.length === 0) break
+      // 同じターンの前の宝具で自爆・退避させられた騎は撃てない
+      if (!battle.front.includes(a))
+        return { ok: false, turns, failTurn: turn, failKind: 'invalid', failActor: a, progress: w / waves, npCount, punchCount, leaves: battle.leaves }
       const r = battle.fireNp(a, fired)
       if (r) {
         rec.nps.push(r)
@@ -645,6 +729,7 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
           progress: (w + 0.5 + 0.5 * Math.max(0, Math.min(dealt, 0.999))) / waves,
           npCount,
           punchCount,
+          leaves: battle.leaves,
         }
       }
       rec.punches = p.records
@@ -652,5 +737,5 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     }
     battle.endTurn()
   }
-  return { ok: true, turns, progress: 1, npCount, punchCount }
+  return { ok: true, turns, progress: 1, npCount, punchCount, leaves: battle.leaves }
 }
