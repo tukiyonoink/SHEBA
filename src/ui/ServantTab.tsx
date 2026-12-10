@@ -56,7 +56,7 @@ export function ServantTab({
   const isSupport = mode === 'supports'
   /** 詳細パネルに出しているサーヴァント */
   const [focusId, setFocusId] = useState<number | null>(null)
-  /** 詳細パネルをたたんでいるか（スマホで一覧を広く見たいとき） */
+  /** 詳細パネルをたたんでいるか（スマホで一覧のアイコン以外をタップするとたたむ） */
   const [folded, setFolded] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastKey = useRef(0)
@@ -94,11 +94,14 @@ export function ServantTab({
    */
   const tap = (b: BasicServant, registered: boolean) => {
     setToast(null)
+    const wasFolded = folded
+    setFolded(false)
     if (!registered) {
       setList((l) => [...l, newServantEntry(b.id, isSupport)])
       setFocusId(b.id)
     } else if (focusId !== b.id) setFocusId(b.id)
-    else unregister(b)
+    // たたんでいたら、表示中のアイコンのタップは開くだけ
+    else if (!wasFolded) unregister(b)
   }
   const fields = (e: ServantEntry, label?: string) => (
     <ServantFields
@@ -130,7 +133,13 @@ export function ServantTab({
       )}
       {/* PC は左に一覧・右に詳細、スマホは上に一覧・下に詳細（画面の下に貼り付く） */}
       <div className="svt-split">
-        <div className="svt-split-main">
+        <div
+          className="svt-split-main"
+          onPointerDown={(ev) => {
+            // スマホ（詳細が画面下に貼り付く幅）だけ。PC は右に常に出しておく
+            if (!(ev.target as Element).closest('.svt-tile') && window.matchMedia('(max-width: 899px)').matches) setFolded(true)
+          }}
+        >
           <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
             <ServantGrid
               selected={selectedMap}
@@ -142,29 +151,15 @@ export function ServantTab({
               pinnedTitle="よく使うサポート"
             />
             <p className="muted notes">
-              アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。
+              アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
             </p>
           </Section>
         </div>
-        <aside className={`svt-detail ${folded ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
-          <div className="svt-detail-head">
-            <strong>詳細</strong>
-            {focus && (
-              <button className="mini" onClick={() => setList((l) => [...l, newServantEntry(focus.id, isSupport)])} title="同じサーヴァントをもう 1 騎追加">
-                ＋1 騎
-              </button>
-            )}
-            <button className="mini fold-btn" onClick={() => setFolded((f) => !f)}>
-              {folded ? '▲ 開く' : '▼ たたむ'}
-            </button>
-          </div>
-          {!folded && (
-            <>
-              {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
-              {focus && focusEntries.length === 0 && <p className="muted">{focus.name} は登録されていません。</p>}
-              {focusEntries.map((e, i) => fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
-            </>
-          )}
+        {/* スマホでは、たたんでいるときと何も選んでいないときは出さない */}
+        <aside className={`svt-detail ${folded || !focus || focusEntries.length === 0 ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
+          {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
+          {focus && focusEntries.length === 0 && <p className="muted">{focus.name} は登録されていません。</p>}
+          {focusEntries.map((e, i) => fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
         </aside>
       </div>
       <Section title={`登録済み（${list.length}）`}>
@@ -188,7 +183,7 @@ export function ServantTab({
               ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
               : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
           </p>
-          <p className="muted">スキル・アペンド・宝具の数字は、上下にドラッグすると回せます（PC はクリックしてからマウスホイールや ↑↓ キーでも変えられます）。</p>
+          <p className="muted">スキル・アペンド・宝具の数字は、上下にドラッグすると回せます（下に引くと大きく、最大の次は最小に戻ります。PC はクリックしてからマウスホイールや ↑↓ キーでも変えられます）。</p>
         </div>
       </Section>
       {toast && (

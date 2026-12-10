@@ -70,6 +70,7 @@ export function ServantFields({
               min={0}
               max={10}
               format={skillText}
+              loopFrom={1}
               title={`スキル${i + 1}`}
               onChange={(v) => {
                 const skills = [...e.skills] as ServantEntry['skills']
@@ -94,6 +95,7 @@ export function ServantFields({
               min={0}
               max={10}
               format={skillText}
+              loopFrom={1}
               title={`アペンド${i + 1}`}
               onChange={(v) => {
                 const appends = [...e.appends] as ServantEntry['appends']
