@@ -5,6 +5,7 @@ import type { EquipSummary } from '../data/atlas'
 import { buildCe, ceAtk, ceLevelCaps, ceLevelNeedsMlb, defaultCeLevel, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
+import { newCeEntry, normalizeCes } from '../ceEntries'
 import { CeImportPanel } from './CeImportPanel'
 import { Face, NumberInput, Section, useAsync } from './common'
 import { ClearButton, FilterChips } from './ServantGrid'
@@ -121,7 +122,16 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
   const setCes = (fn: (l: CeEntry[]) => CeEntry[]) => update((s) => ({ ...s, ces: fn(s.ces) }))
   const clear = (ids: number[]) => setCes((l) => l.filter((c) => !ids.includes(c.equipId)))
   const toggle = (id: number) =>
-    setCes((l) => (l.some((c) => c.equipId === id) ? l.filter((c) => c.equipId !== id) : [...l, { equipId: id, mlb: true, count: 1 }]))
+    setCes((l) => (l.some((c) => c.equipId === id) ? l.filter((c) => c.equipId !== id) : [...l, newCeEntry(id, true)]))
+  /** 凸・レベルが同じになった礼装をまとめる */
+  const tidy = () => setCes((l) => normalizeCes(l, equipMap))
+  const patchCe = (uid: string, p: Partial<CeEntry>, merge = false) =>
+    setCes((l) => {
+      const n = l.map((x) => (x.uid === uid ? { ...x, ...p } : x))
+      return merge ? normalizeCes(n, equipMap) : n
+    })
+  const kinds = new Set(state.ces.map((c) => c.equipId)).size
+  const total = state.ces.reduce((s, c) => s + c.count, 0)
 
   return (
     <div>
@@ -213,15 +223,30 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
           </div>
         )}
       </Section>
-      <Section title={`登録済み（${state.ces.length}）`}>
+      <Section title={`登録済み（${kinds} 種類・${total} 枚）`}>
         {state.ces.length === 0 && <p className="muted">まだ登録がありません。</p>}
+        {state.ces.length > 0 && (
+          <p className="muted">
+            礼装は凸・レベルごとに 1 行で、凸もレベルも同じものだけ枚数でまとめます。レベルの違う 1 枚を持っているときは「＋1 枚」で行を増やしてください。
+          </p>
+        )}
         <div className="svt-list">
           {[...state.ces]
-            .sort((a, b) => (infos.get(b.equipId)?.equip.rarity ?? 0) - (infos.get(a.equipId)?.equip.rarity ?? 0))
+            .sort((a, b) => {
+              const ea = infos.get(a.equipId)?.equip
+              const eb = infos.get(b.equipId)?.equip
+              return (
+                (eb?.rarity ?? 0) - (ea?.rarity ?? 0) ||
+                (eb?.collectionNo ?? 0) - (ea?.collectionNo ?? 0) ||
+                Number(b.mlb) - Number(a.mlb) ||
+                (b.level ?? (eb ? defaultCeLevel(eb, b.mlb) : 1)) - (a.level ?? (ea ? defaultCeLevel(ea, a.mlb) : 1))
+              )
+            })
             .map((c) => {
               const e = infos.get(c.equipId)?.equip
               return (
-                <div key={c.equipId} className="svt-row">
+                // レベルの入力中にまとめると行が消えてしまうので、入力欄から離れたときにまとめる
+                <div key={c.uid} className="svt-row" onBlur={tidy}>
                   <div className="svt-name">
                     <Face src={e?.face} />
                     <div>
@@ -239,13 +264,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                           const mlb = ev.target.checked
                           // 限凸を外したら、3 凸の上限を超えるレベルは上限まで下げる
                           const cap = e && !mlb ? ceLevelCaps(e)?.[3] : undefined
-                          setCes((l) =>
-                            l.map((x) =>
-                              x.equipId === c.equipId
-                                ? { ...x, mlb, ...(cap !== undefined && x.level !== undefined && x.level > cap ? { level: cap } : {}) }
-                                : x,
-                            ),
-                          )
+                          patchCe(c.uid, { mlb, ...(cap !== undefined && c.level !== undefined && c.level > cap ? { level: cap } : {}) }, true)
                         }}
                       />
                     </label>
@@ -257,16 +276,11 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                           min={1}
                           max={e.lvMax ?? 100}
                           width={56}
-                          onChange={(v) =>
-                            // 3 凸の上限を超えるレベルなら限凸にする
-                            setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: v, ...(ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) } : x)))
-                          }
+                          // 3 凸の上限を超えるレベルなら限凸にする
+                          onChange={(v) => patchCe(c.uid, { level: v, ...(ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) })}
                         />
                         {e.lvMax && (c.level ?? defaultCeLevel(e, c.mlb)) !== e.lvMax && (
-                          <button
-                            className="mini"
-                            onClick={() => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: e.lvMax } : x)))}
-                          >
+                          <button className="mini" onClick={() => patchCe(c.uid, { level: e.lvMax, mlb: true }, true)}>
                             最大
                           </button>
                         )}
@@ -275,15 +289,15 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                     )}
                     <label>
                       枚数
-                      <NumberInput
-                        value={c.count}
-                        min={1}
-                        max={6}
-                        width={44}
-                        onChange={(v) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, count: v } : x)))}
-                      />
+                      <NumberInput value={c.count} min={1} max={99} width={48} onChange={(v) => patchCe(c.uid, { count: v })} />
                     </label>
-                    <button className="danger" onClick={() => setCes((l) => l.filter((x) => x.equipId !== c.equipId))}>
+                    <button
+                      title="凸・レベルの違う 1 枚を追加します（未凸 Lv1 で追加するので、直してください）"
+                      onClick={() => setCes((l) => normalizeCes([...l, newCeEntry(c.equipId, false)], equipMap))}
+                    >
+                      ＋1 枚
+                    </button>
+                    <button className="danger" onClick={() => setCes((l) => l.filter((x) => x.uid !== c.uid))}>
                       削除
                     </button>
                   </div>

@@ -18,7 +18,9 @@ export interface ServantEntry {
   enabled: boolean
 }
 
+/** 所持礼装。1 枚ずつ（凸・レベルごと）に管理し、凸・レベルが同じものだけ枚数でまとめる */
 export interface CeEntry {
+  uid: string
   equipId: number
   mlb: boolean
   count: number
@@ -100,6 +102,15 @@ export function newServantEntry(svtId: number, support: boolean): ServantEntry {
   }
 }
 
+export function newCeUid(equipId: number): string {
+  return `ce-${equipId}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** 古い保存データ（礼装ごとに 1 件、uid なし）を読めるようにする */
+function migrate(s: AppState): AppState {
+  return { ...s, ces: s.ces.map((c) => (c.uid ? c : { ...c, uid: newCeUid(c.equipId) })) }
+}
+
 export function defaultState(): AppState {
   return {
     version: 1,
@@ -142,7 +153,7 @@ export function loadState(): AppState {
     const raw = localStorage.getItem(KEY)
     if (!raw) return defaultState()
     const parsed = JSON.parse(raw) as AppState
-    return { ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } }
+    return migrate({ ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } })
   } catch {
     return defaultState()
   }
@@ -164,5 +175,5 @@ export function exportState(state: AppState): string {
 export function importState(json: string): AppState {
   const parsed = JSON.parse(json) as AppState
   if (parsed.version !== 1) throw new Error('対応していない形式です')
-  return { ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } }
+  return migrate({ ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } })
 }

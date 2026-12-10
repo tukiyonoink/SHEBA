@@ -365,17 +365,18 @@ export class Planner {
 
     if (allowCe) {
       const room = costLimit(this.input.settings) - planCost(plan)
-      const usedCount = new Map<number, number>()
+      // 同じ礼装でも凸・レベルが違えば別の礼装（spec.key が違う）として枚数を数える
+      const usedCount = new Map<string, number>()
       plan.units.forEach((u, i) => {
         const ce = plan.ces[i]
-        if (ce && !u.isSupport) usedCount.set(ce.equipId, (usedCount.get(ce.equipId) ?? 0) + 1)
+        if (ce && !u.isSupport) usedCount.set(ce.key, (usedCount.get(ce.key) ?? 0) + 1)
       })
       plan.units.forEach((u, i) => {
         if (plan.ces[i]) return
         const isNper = allNpers.includes(i)
         // 控えの礼装は、その騎自身が宝具を撃つときの初期 NP などにしか意味がない
         if (i >= FRONT_SIZE && !isNper) return
-        const pool = u.isSupport ? this.supportCes : this.cePool.filter((c) => (usedCount.get(c.spec.equipId) ?? 0) < c.count).map((c) => c.spec)
+        const pool = u.isSupport ? this.supportCes : this.cePool.filter((c) => (usedCount.get(c.spec.key) ?? 0) < c.count).map((c) => c.spec)
         for (const ce of pool) {
           const sharesBuff = ce.effects.some((e) => e.target === 'ptAll' || e.target === 'ptOther')
           if (!isNper && !sharesBuff) continue

@@ -1,7 +1,8 @@
 // スクショ（霊基一覧の概念礼装）からの取り込み。
-// 礼装ごとにまとめ、限凸（Lv の上限が最大レベル）・レベル・枚数を出して、確認・修正してから登録する。
+// 礼装・凸・レベルが同じカードごとにまとめて枚数を出し、確認・修正してから登録する。
 import { useMemo, useRef, useState } from 'react'
 import type { EquipSummary } from '../data/atlas'
+import { ceGroupKey, newCeEntry, normalizeCes } from '../ceEntries'
 import { ceLevelNeedsMlb, ceLimitFromCap, defaultCeLevel } from '../engine/parse'
 import type { CeEntry } from '../store'
 import { Face, NumberInput } from './common'
@@ -9,6 +10,8 @@ import { useShotReader } from './shotReader'
 import type { ReadCard } from './shotReader'
 
 interface Item {
+  /** まとめ方（礼装・凸・レベル）から決まる識別子。修正内容はこれに結びつける */
+  key: string
   /** 取り込む礼装 */
   equipId: number
   /** まとめたカードの読み取り結果の礼装（候補を選び直したときに付け替える） */
@@ -18,7 +21,7 @@ interface Item {
   mlb: boolean
   /** 凸数（Lv の上限から分かったときだけ） */
   limit?: number
-  /** Lv が読めなかった（限凸かどうかも分からない） */
+  /** Lv が読めなかった */
   unread: boolean
   level?: number
   count: number
@@ -27,37 +30,34 @@ interface Item {
 }
 
 type Status = 'new' | 'update' | 'same'
-const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '更新', same: '変更なし' }
+const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '枚数を更新', same: '変更なし' }
 
-/** 登録するときの内容。登録済みが限凸で、読み取りが未凸なら登録済みのまま（凸は戻らないので） */
-function entryOf(item: Item, owned: CeEntry | undefined, e: EquipSummary | undefined): CeEntry | undefined {
-  if (owned?.mlb && !item.mlb) return owned
-  const level = item.level !== undefined && e && item.level !== defaultCeLevel(e, item.mlb) ? item.level : undefined
-  const keepLevel = item.unread && owned && owned.mlb === item.mlb
-  return {
-    equipId: item.equipId,
-    mlb: item.mlb,
-    count: Math.max(item.count, owned?.mlb === item.mlb ? owned.count : 0),
-    ...(keepLevel ? (owned.level !== undefined ? { level: owned.level } : {}) : level !== undefined ? { level } : {}),
-  }
+/** 登録済みのうち、凸もレベルも同じもの */
+function findOwned(item: Item, owned: CeEntry[], equips: Map<number, EquipSummary>): CeEntry | undefined {
+  const e = equips.get(item.equipId)
+  const k = ceGroupKey(item, e)
+  return owned.find((c) => c.equipId === item.equipId && ceGroupKey(c, e) === k)
 }
 
-function statusOf(item: Item, owned: CeEntry | undefined, e: EquipSummary | undefined): Status {
-  if (!owned) return 'new'
-  const n = entryOf(item, owned, e)
-  return n && (n.mlb !== owned.mlb || n.level !== owned.level || n.count !== owned.count) ? 'update' : 'same'
+/** スクショは手持ちの一部を写したものなので、登録済みより枚数が多いときだけ増やす（減らしはしない） */
+function statusOf(item: Item, owned: CeEntry[], equips: Map<number, EquipSummary>): Status {
+  const o = findOwned(item, owned, equips)
+  return !o ? 'new' : item.count > o.count ? 'update' : 'same'
 }
 
-/** 読み取ったカードを礼装ごとにまとめる。限凸のカードがあれば限凸とし、レベルはその中で一番高いもの */
+/**
+ * 読み取ったカードを、礼装・凸・レベルが同じものごとにまとめる。
+ * 枚数は、スクショどうしが重なると同じカードが何度も写るので、1 枚のスクショの中の枚数の最大にする
+ */
 function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<number, number>): Item[] {
-  const by = new Map<number, ReadCard[]>()
+  const byEquip = new Map<number, ReadCard[]>()
   for (const c of cards) {
     const src = c.card.candidates[0].id
     const id = remap.get(src) ?? src
-    by.set(id, [...(by.get(id) ?? []), c])
+    byEquip.set(id, [...(byEquip.get(id) ?? []), c])
   }
   const out: Item[] = []
-  for (const [id, list] of by) {
+  for (const [id, list] of byEquip) {
     const e = equips.get(id)
     // 凸数は Lv の上限（凸数ごとに決まっている）から出す。上限が読めなければ、
     // 3 凸の上限を超えるレベルか、凸数の星がすべて点いているかで限凸かどうかだけ決める
@@ -67,55 +67,63 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
       const n = limitOf(c)
       return n !== undefined ? n === 4 : !!c.card.mlbStars
     }
-    const mlb = list.some(isMlb)
-    const same = list.filter((c) => (mlb ? isMlb(c) : true))
-    const read = same.filter((c) => c.card.level !== undefined)
-    const best = read.length ? read.reduce((a, b) => (b.card.level! > a.card.level! ? b : a)) : same[0]
-    out.push({
-      equipId: id,
-      sources: [...new Set(list.map((c) => c.card.candidates[0].id))],
-      candidates: [...new Set([id, ...list.flatMap((c) => c.card.candidates.map((x) => x.id))])],
-      confident: list.some((c) => c.card.confident),
-      mlb,
-      limit: mlb ? 4 : maxLimit(same.map(limitOf)),
-      unread: !read.length,
-      level: best.card.level,
-      count: Math.min(6, countCopies(same)),
-      thumb: best.thumb,
-      include: true,
-    })
+    const groups = new Map<string, { mlb: boolean; level?: number; cards: ReadCard[] }>()
+    for (const c of list) {
+      const mlb = isMlb(c)
+      const k = `${mlb ? 1 : 0}:${c.card.level ?? '?'}`
+      const g = groups.get(k) ?? { mlb, level: c.card.level, cards: [] }
+      g.cards.push(c)
+      groups.set(k, g)
+    }
+    const items: Item[] = []
+    for (const [k, g] of groups) {
+      const read = g.level !== undefined
+      // レベルが読めなかったカード（一覧の上端で切れたもの）は、同じ凸のレベルが読めたカードがあれば後で枚数にだけ足す
+      if (!read && [...groups.values()].some((x) => x.mlb === g.mlb && x.level !== undefined)) continue
+      items.push({
+        key: `${id}:${k}`,
+        equipId: id,
+        sources: [...new Set(list.map((c) => c.card.candidates[0].id))],
+        candidates: [...new Set([id, ...list.flatMap((c) => c.card.candidates.map((x) => x.id))])],
+        confident: g.cards.some((c) => c.card.confident),
+        mlb: g.mlb,
+        limit: g.mlb ? 4 : maxLimit(g.cards.map(limitOf)),
+        unread: !read,
+        level: g.level,
+        count: maxPerShot(g.cards),
+        thumb: g.cards[0].thumb,
+        include: true,
+      })
+    }
+    // 凸ごとに、1 枚のスクショに写っている枚数（レベルが読めなかったカードも含む）の最大より合計が少なければ、
+    // 足りない分をそのスクショで一番レベルの高い組に足す（一覧はレベル順で、上端で切れるのはそのすぐ上のカードなので）
+    for (const mlb of [true, false]) {
+      const cs = list.filter((c) => isMlb(c) === mlb)
+      const mine = items.filter((x) => x.mlb === mlb)
+      if (!cs.length || !mine.length) continue
+      const perShot = new Map<number, ReadCard[]>()
+      for (const c of cs) perShot.set(c.shot, [...(perShot.get(c.shot) ?? []), c])
+      const [, shotCards] = [...perShot].reduce((a, b) => (b[1].length > a[1].length ? b : a))
+      const extra = shotCards.length - mine.reduce((n, x) => n + x.count, 0)
+      if (extra <= 0) continue
+      const levels = shotCards.map((c) => c.card.level).filter((v): v is number => v !== undefined)
+      const top = levels.length ? mine.find((x) => x.level === Math.max(...levels)) : undefined
+      ;(top ?? mine[0]).count += extra
+    }
+    out.push(...items)
   }
   return out
+}
+
+function maxPerShot(cards: ReadCard[]): number {
+  const n = new Map<number, number>()
+  for (const c of cards) n.set(c.shot, (n.get(c.shot) ?? 0) + 1)
+  return Math.max(...n.values())
 }
 
 function maxLimit(list: (number | undefined)[]): number | undefined {
   const known = list.filter((n): n is number => n !== undefined)
   return known.length ? Math.max(...known) : undefined
-}
-
-/**
- * 枚数。スクショどうしが重なると同じカードが何度も写るので、1 枚のスクショの中の枚数の最大を基本にする。
- * レベルが違うカードは別の礼装なので、レベルごとに数えた合計の方が多ければそちらにする
- */
-function countCopies(cards: ReadCard[]): number {
-  const max = (key: (c: ReadCard) => string) => {
-    const n = new Map<string, number>()
-    for (const c of cards) {
-      const k = key(c)
-      n.set(k, (n.get(k) ?? 0) + 1)
-    }
-    const best = new Map<string, number>()
-    for (const [k, v] of n) {
-      const lv = k.split(':')[1]
-      // レベルが読めなかったカード（上端で切れたもの）は、ほかのスクショのカードと同じものとみなす
-      if (lv === '?') continue
-      best.set(lv, Math.max(best.get(lv) ?? 0, v))
-    }
-    return [...best.values()].reduce((a, b) => a + b, 0)
-  }
-  const perShot = max((c) => `${c.shot}:all`)
-  const perLevel = max((c) => `${c.shot}:${c.card.level ?? '?'}`)
-  return Math.max(perShot, perLevel)
 }
 
 export function CeImportPanel({
@@ -128,18 +136,17 @@ export function CeImportPanel({
   onApply: (fn: (l: CeEntry[]) => CeEntry[]) => void
 }) {
   const [cards, setCards] = useState<ReadCard[]>([])
-  const [edits, setEdits] = useState<Map<number, Partial<Item>>>(new Map())
+  const [edits, setEdits] = useState<Map<string, Partial<Item>>>(new Map())
   const [remap, setRemap] = useState<Map<number, number>>(new Map())
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const shotRef = useRef(0)
   const read = useShotReader('ce')
-  const ownedMap = useMemo(() => new Map(owned.map((c) => [c.equipId, c])), [owned])
 
-  // 編集は礼装 ID ごとに持ち、まとめ直しても消えないようにする
+  // 修正はまとめ方の識別子ごとに持ち、スクショを追加してまとめ直しても消えないようにする
   const items = useMemo(
-    () => group(cards, equips, remap).map((x) => ({ ...x, ...edits.get(x.equipId) })),
+    () => group(cards, equips, remap).map((x) => ({ ...x, ...edits.get(x.key) })),
     [cards, equips, remap, edits],
   )
 
@@ -160,11 +167,11 @@ export function CeImportPanel({
     }
   }
 
-  const patch = (id: number, p: Partial<Item>) => setEdits((m) => new Map(m).set(id, { ...m.get(id), ...p }))
+  const patch = (key: string, p: Partial<Item>) => setEdits((m) => new Map(m).set(key, { ...m.get(key), ...p }))
   const live = items.filter((x) => x.include)
-  const targets = live.filter((x) => statusOf(x, ownedMap.get(x.equipId), equips.get(x.equipId)) !== 'same')
+  const targets = live.filter((x) => statusOf(x, owned, equips) !== 'same')
   const counts = { new: 0, update: 0, same: 0 }
-  for (const x of live) counts[statusOf(x, ownedMap.get(x.equipId), equips.get(x.equipId))]++
+  for (const x of live) counts[statusOf(x, owned, equips)]++
 
   const reset = () => {
     setCards([])
@@ -177,15 +184,14 @@ export function CeImportPanel({
     onApply((l) => {
       const out = [...l]
       for (const x of list) {
-        const i = out.findIndex((c) => c.equipId === x.equipId)
-        const n = entryOf(x, i >= 0 ? out[i] : undefined, equips.get(x.equipId))
-        if (!n) continue
-        if (i >= 0) out[i] = n
-        else out.push(n)
+        const o = findOwned(x, out, equips)
+        if (o) out[out.indexOf(o)] = { ...o, count: Math.max(o.count, x.count) }
+        else out.push(newCeEntry(x.equipId, x.mlb, x.level, x.count))
       }
-      return out
+      // 既定のレベルを外し、同じ内容をまとめる
+      return normalizeCes(out, equips)
     })
-    setMessage(`${list.length} 種類を登録・更新しました。`)
+    setMessage(`${list.length} 件を登録・更新しました。`)
     reset()
   }
 
@@ -221,15 +227,15 @@ export function CeImportPanel({
       {items.length > 0 && (
         <>
           <p className="muted">
-            読み取り結果です（同じ礼装は 1 つにまとめています）。凸数は Lv の上限から（読めなければ凸数の星で限凸かどうかだけ）判定します。枚数はスクショの重なりを除いた推定です。間違っていれば直してから登録してください。
+            読み取り結果です。礼装・凸・レベルが同じものを 1 行にまとめています。凸数は Lv の上限から（読めなければ凸数の星で限凸かどうかだけ）判定します。枚数はスクショの重なりを除いた推定で、登録済みより多いときだけ増やします。間違っていれば直してから登録してください。
           </p>
           <div className="import-list">
             {items.map((x) => {
               const e = equips.get(x.equipId)
-              const st = statusOf(x, ownedMap.get(x.equipId), e)
+              const st = statusOf(x, owned, equips)
               return (
-                <div key={x.equipId} className={`import-item ${x.include ? '' : 'off'} ${x.confident ? '' : 'unsure'}`}>
-                  <input type="checkbox" checked={x.include} onChange={(ev) => patch(x.equipId, { include: ev.target.checked })} />
+                <div key={x.key} className={`import-item ${x.include ? '' : 'off'} ${x.confident ? '' : 'unsure'}`}>
+                  <input type="checkbox" checked={x.include} onChange={(ev) => patch(x.key, { include: ev.target.checked })} />
                   <img className="import-thumb" src={x.thumb} alt="" />
                   <Face src={e?.face} size={40} />
                   <div className="import-fields">
@@ -253,7 +259,7 @@ export function CeImportPanel({
                     <div className="row wrap">
                       <label>
                         限凸
-                        <input type="checkbox" checked={x.mlb} onChange={(ev) => patch(x.equipId, { mlb: ev.target.checked, limit: undefined })} />
+                        <input type="checkbox" checked={x.mlb} onChange={(ev) => patch(x.key, { mlb: ev.target.checked, limit: undefined })} />
                       </label>
                       {x.limit !== undefined && !x.mlb && <small className="muted">{x.limit}凸</small>}
                       <label>
@@ -263,12 +269,12 @@ export function CeImportPanel({
                           min={1}
                           max={e?.lvMax ?? 100}
                           width={52}
-                          onChange={(v) => patch(x.equipId, { level: v, unread: false, ...(e && ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) })}
+                          onChange={(v) => patch(x.key, { level: v, unread: false, ...(e && ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) })}
                         />
                       </label>
                       <label>
                         枚数
-                        <NumberInput value={x.count} min={1} max={6} width={40} onChange={(v) => patch(x.equipId, { count: v })} />
+                        <NumberInput value={x.count} min={1} max={99} width={44} onChange={(v) => patch(x.key, { count: v })} />
                       </label>
                       <span className={`import-status ${st}`}>{STATUS_LABEL[st]}</span>
                       {!x.confident && <span className="import-status warn">要確認</span>}

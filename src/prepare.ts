@@ -12,7 +12,7 @@ import { buildCe, buildMc, buildUnit } from './engine/parse'
 import type { ClassBoardInput } from './engine/parse'
 import { questFromPhase } from './engine/quest'
 import type { SearchInput } from './engine/search'
-import type { QuestSpec, UnitSpec } from './engine/types'
+import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
 import type { AppState, ServantEntry } from './store'
 
 export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
@@ -53,9 +53,17 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   onProgress('概念礼装のデータを取得中…（初回は少し時間がかかります）')
   const equips = state.ces.length ? await getEquips() : []
   const equipMap = new Map(equips.map((e) => [e.id, e]))
-  const ces = state.ces
-    .filter((c) => equipMap.has(c.equipId))
-    .map((c) => ({ spec: buildCe(equipMap.get(c.equipId)!, c.mlb, c.level), count: Math.max(1, c.count) }))
+  // 礼装は 1 枚ずつ（凸・レベルごと）に管理しているので、同じ内容（spec.key が同じ）のものは枚数をまとめる
+  const ceByKey = new Map<string, { spec: CeSpec; count: number }>()
+  for (const c of state.ces) {
+    const e = equipMap.get(c.equipId)
+    if (!e) continue
+    const spec = buildCe(e, c.mlb, c.level)
+    const cur = ceByKey.get(spec.key)
+    if (cur) cur.count += Math.max(1, c.count)
+    else ceByKey.set(spec.key, { spec, count: Math.max(1, c.count) })
+  }
+  const ces = [...ceByKey.values()]
   const supportCes = state.settings.supportCeFromOwned
     ? [...new Set(state.ces.map((c) => c.equipId))].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
     : []
