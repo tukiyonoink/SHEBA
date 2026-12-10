@@ -330,8 +330,21 @@ export function buildUnit(
   }
 }
 
+/** 礼装の既定のレベル（限凸は最大レベル、未凸は Lv1） */
+export function defaultCeLevel(e: EquipSummary, mlb: boolean): number {
+  return mlb ? (e.lvMax ?? e.atkGrowth?.length ?? 1) : 1
+}
+
+/** 礼装のレベルでの ATK。表が無ければ（古いキャッシュ）凸済みは最大、未凸は Lv1 の値 */
+export function ceAtk(e: EquipSummary, mlb: boolean, level?: number): number {
+  const g = e.atkGrowth
+  if (!g?.length) return mlb ? e.atkMax : e.atkBase
+  const lv = Math.min(Math.max(Math.round(level ?? defaultCeLevel(e, mlb)), 1), g.length)
+  return g[lv - 1]
+}
+
 /** 礼装のスキルは凸状態（condLimitCount）ごとに別スキルなので、該当するものを選ぶ */
-export function buildCe(e: EquipSummary, mlb: boolean): CeSpec {
+export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
   const limit = mlb ? 4 : 0
   const byNum = new Map<number, NiceSkill>()
   for (const s of e.skills) {
@@ -341,13 +354,13 @@ export function buildCe(e: EquipSummary, mlb: boolean): CeSpec {
   }
   const effects: Effect[] = []
   for (const s of byNum.values()) effects.push(...skillEffects(s, 1))
+  const atk = ceAtk(e, mlb, level)
   return {
-    key: `ce:${e.id}:${mlb ? 'mlb' : 'nlb'}`,
+    key: `ce:${e.id}:${mlb ? 'mlb' : 'nlb'}:${atk}`,
     equipId: e.id,
     name: e.name,
     face: e.face,
-    // 礼装レベルは入力しないので、凸済みは最大 ATK、未凸は Lv1 の ATK（保守的）
-    atk: mlb ? e.atkMax : e.atkBase,
+    atk,
     cost: e.cost ?? CE_COST[e.rarity] ?? 12,
     mlb,
     effects,

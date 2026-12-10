@@ -17,6 +17,14 @@ export interface EquipSummary {
   rarity: number
   atkBase: number
   atkMax: number
+  /** 最大レベル */
+  lvMax?: number
+  /**
+   * レベルごとの ATK（Lv1 から）。同梱データでは表の番号（atkTable）だけを持ち、
+   * 読み込み時に共通の表（ce_atk_tables.json）から付け直す（同じ配列を共有する）
+   */
+  atkGrowth?: number[]
+  atkTable?: number
   /** 編成コスト（古いキャッシュには無い） */
   cost?: number
   skills: NiceSkill[]
@@ -156,6 +164,8 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     rarity: e.rarity,
     atkBase: e.atkBase,
     atkMax: e.atkMax,
+    lvMax: e.lvMax,
+    ...(e.atkGrowth ? { atkGrowth: e.atkGrowth } : {}),
     cost: e.cost,
     skills: e.skills.map((s) => slimSkill(s, true)),
     face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,

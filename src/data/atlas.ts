@@ -31,7 +31,7 @@ export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCod
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 5
+const CACHE_VERSION = 6
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -169,12 +169,18 @@ export const getServant = (id: number) =>
 
 /** 概念礼装は全件まとめて取得する（同梱データなら約 200KB、API 直接なら約 20MB） */
 export const getEquips = (): Promise<EquipSummary[]> =>
-  cached('equips', () =>
-    staticOrApi('equips.json', async () => {
+  cached('equips', async () => {
+    const list = await staticOrApi('equips.json', async () => {
       const all = await fetchJson<NiceEquip[]>(`/export/${REGION}/nice_equip.json`)
       return all.filter((e) => e.collectionNo > 0).map(slimEquip)
-    }),
-  )
+    })
+    // 同梱データは ATK の表を番号で持っているので、共通の表から付け直す
+    if (list.some((e) => e.atkTable !== undefined && !e.atkGrowth)) {
+      const tables = await staticOrApi<number[][]>('ce_atk_tables.json', async () => [])
+      for (const e of list) if (e.atkTable !== undefined) e.atkGrowth = tables[e.atkTable]
+    }
+    return list
+  })
 
 export const getMysticCodes = (): Promise<MysticCodeSummary[]> =>
   cached('mystic_codes', () =>

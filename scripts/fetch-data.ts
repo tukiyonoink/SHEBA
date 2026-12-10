@@ -68,7 +68,26 @@ async function main() {
 
   console.log('equips…')
   const equips = await fetchJson<NiceEquip[]>(`/export/${REGION}/nice_equip.json`)
-  total += await save('equips.json', equips.filter((e) => e.collectionNo > 0).map(slimEquip))
+  // 礼装の ATK の表は 20 種類ほどしかないので、共通の表にして番号だけを持たせる
+  const tables: number[][] = []
+  const tableIndex = new Map<string, number>()
+  const slimEquips = equips
+    .filter((e) => e.collectionNo > 0)
+    .map(slimEquip)
+    .map(({ atkGrowth, ...e }) => {
+      if (!atkGrowth) return e
+      const key = atkGrowth.join(',')
+      let i = tableIndex.get(key)
+      if (i === undefined) {
+        i = tables.length
+        tables.push(atkGrowth)
+        tableIndex.set(key, i)
+      }
+      return { ...e, atkTable: i }
+    })
+  total += await save('equips.json', slimEquips)
+  total += await save('ce_atk_tables.json', tables)
+  console.log(`CE ATK tables: ${tables.length}`)
 
   console.log('mystic codes, class boards, relations…')
   const mcs = await fetchJson<NiceMysticCode[]>(`/export/${REGION}/nice_mystic_code.json`)

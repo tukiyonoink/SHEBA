@@ -22,6 +22,8 @@ export interface CeEntry {
   equipId: number
   mlb: boolean
   count: number
+  /** レベル（未設定なら限凸は最大レベル、未凸は Lv1） */
+  level?: number
 }
 
 export interface McEntry {

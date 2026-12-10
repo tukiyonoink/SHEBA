@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getEquips } from '../data/atlas'
 import type { EquipSummary } from '../data/atlas'
-import { buildCe, isRelevantEffect } from '../engine/parse'
+import { buildCe, ceAtk, defaultCeLevel, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
 import { Face, NumberInput, Section, useAsync } from './common'
@@ -203,6 +203,27 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                         onChange={(ev) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, mlb: ev.target.checked } : x)))}
                       />
                     </label>
+                    {e && (
+                      <span className="field" title="礼装のレベル（ATK に影響します。効果量は限凸かどうかだけで決まります）">
+                        Lv
+                        <NumberInput
+                          value={c.level ?? defaultCeLevel(e, c.mlb)}
+                          min={1}
+                          max={e.lvMax ?? 100}
+                          width={56}
+                          onChange={(v) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: v } : x)))}
+                        />
+                        {e.lvMax && (c.level ?? defaultCeLevel(e, c.mlb)) !== e.lvMax && (
+                          <button
+                            className="mini"
+                            onClick={() => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: e.lvMax } : x)))}
+                          >
+                            最大
+                          </button>
+                        )}
+                        <small className="muted">ATK {ceAtk(e, c.mlb, c.level)}</small>
+                      </span>
+                    )}
                     <label>
                       枚数
                       <NumberInput

@@ -55,7 +55,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   const equipMap = new Map(equips.map((e) => [e.id, e]))
   const ces = state.ces
     .filter((c) => equipMap.has(c.equipId))
-    .map((c) => ({ spec: buildCe(equipMap.get(c.equipId)!, c.mlb), count: Math.max(1, c.count) }))
+    .map((c) => ({ spec: buildCe(equipMap.get(c.equipId)!, c.mlb, c.level), count: Math.max(1, c.count) }))
   const supportCes = state.settings.supportCeFromOwned
     ? [...new Set(state.ces.map((c) => c.equipId))].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
     : []

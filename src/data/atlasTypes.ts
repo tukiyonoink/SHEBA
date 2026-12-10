@@ -109,6 +109,8 @@ export interface NiceEquip {
   atkBase: number
   atkMax: number
   lvMax: number
+  /** レベルごとの ATK（Lv1 から） */
+  atkGrowth?: number[]
   /** 編成コスト */
   cost: number
   /** svtEquipFriendShip = 絆礼装 */
