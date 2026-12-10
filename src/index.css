@@ -252,3 +252,10 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .wheel.dragging .wheel-drum { transition: none; }
 .wheel-cell { height: 22px; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 .wheel-cell.side { color: var(--muted); font-weight: normal; font-size: 0.75em; opacity: 0.8; }
+
+/* 凸数の星（左右にスワイプして変える） */
+.limit-stars { display: inline-flex; align-items: center; gap: 1px; padding: 2px 4px 2px 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; border-radius: 6px; }
+.limit-stars:focus-visible { outline: 2px solid var(--accent); }
+.limit-star { font-size: 1.25rem; line-height: 1; color: var(--line); transition: color 0.1s; padding: 0 1px; }
+.limit-star.lit { color: #e3b21c; text-shadow: 0 0 4px rgba(227, 178, 28, 0.5); }
+.limit-text { margin-left: 4px; color: var(--muted); min-width: 2.2em; }

@@ -4,7 +4,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
-import { buildFaceRefs, equipFaces, servantFaces } from './face-refs.ts'
+import { buildFaceRefs, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
 import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
 import {
   slimEventWars,
@@ -68,9 +68,16 @@ async function main() {
   // 礼装の ATK の表は 20 種類ほどしかないので、共通の表にして番号だけを持たせる
   const tables: number[][] = []
   const tableIndex = new Map<string, number>()
+  // 礼装のアイコンは数が多く外部から読むと表示が遅いので、縮小してサイトに同梱する（ce/<id>.jpg）
+  const ceSources = equipFaces(equips.filter((e) => e.collectionNo > 0))
+  total += await buildFaceRefs(ceSources, OUT, 'ce_faces')
+  const icons = await writeIcons(ceSources, join(OUT, 'ce'))
+  total += icons.bytes
+  console.log(`CE icons: ${icons.ids.size}（${(icons.bytes / 1e6).toFixed(1)} MB）`)
   const slimEquips = equips
     .filter((e) => e.collectionNo > 0)
     .map(slimEquip)
+    .map((e) => (icons.ids.has(e.id) ? { ...e, localIcon: true } : e))
     .map(({ atkGrowth, ...e }) => {
       if (!atkGrowth) return e
       const key = atkGrowth.join(',')
@@ -85,7 +92,6 @@ async function main() {
   total += await save('equips.json', slimEquips)
   total += await save('ce_atk_tables.json', tables)
   console.log(`CE ATK tables: ${tables.length}`)
-  total += await buildFaceRefs(equipFaces(equips.filter((e) => e.collectionNo > 0)), OUT, 'ce_faces')
 
   console.log('mystic codes, class boards, relations…')
   const mcs = await fetchJson<NiceMysticCode[]>(`/export/${REGION}/nice_mystic_code.json`)

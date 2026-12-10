@@ -31,6 +31,8 @@ export interface EquipSummary {
   face?: string
   /** 絆礼装 */
   bond?: boolean
+  /** アイコンを同梱している（data/JP/ce/<id>.jpg。読み込み時に face を付け替える） */
+  localIcon?: boolean
   /** イベント礼装（イベントのガチャ・報酬の礼装） */
   event?: boolean
   /** 絆礼装の持ち主のサーヴァント ID */

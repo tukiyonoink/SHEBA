@@ -3,9 +3,10 @@
 import { useMemo, useRef, useState } from 'react'
 import type { EquipSummary } from '../data/atlas'
 import { ceGroupKey, newCeEntry, normalizeCes } from '../ceEntries'
-import { ceLevelNeedsMlb, ceLimitFromCap, defaultCeLevel } from '../engine/parse'
+import { ceLevelCaps, ceLevelNeedsMlb, ceLimitForLevel, ceLimitFromCap, defaultCeLevel } from '../engine/parse'
 import type { CeEntry } from '../store'
 import { Face, NumberInput } from './common'
+import { LimitStars } from './LimitStars'
 import { useShotReader } from './shotReader'
 import type { ReadCard } from './shotReader'
 
@@ -18,9 +19,10 @@ interface Item {
   sources: number[]
   candidates: number[]
   confident: boolean
+  /** 限凸か（limit === 4） */
   mlb: boolean
-  /** 凸数（Lv の上限から分かったときだけ） */
-  limit?: number
+  /** 凸数 0〜4（Lv の上限から。読めなければ凸数の星やレベルから推定） */
+  limit: number
   /** Lv が読めなかった */
   unread: boolean
   level?: number
@@ -62,16 +64,20 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
     // 凸数は Lv の上限（凸数ごとに決まっている）から出す。上限が読めなければ、
     // 3 凸の上限を超えるレベルか、凸数の星がすべて点いているかで限凸かどうかだけ決める
     const limitOf = (c: ReadCard) => (e && c.card.maxLevel !== undefined ? ceLimitFromCap(e, c.card.maxLevel) : undefined)
-    const isMlb = (c: ReadCard) => {
-      if (e && c.card.level !== undefined && ceLevelNeedsMlb(e, c.card.level)) return true
+    const limOf = (c: ReadCard): number => {
+      if (e && c.card.level !== undefined && ceLevelNeedsMlb(e, c.card.level)) return 4
       const n = limitOf(c)
-      return n !== undefined ? n === 4 : !!c.card.mlbStars
+      if (n !== undefined) return n
+      if (c.card.mlbStars) return 4
+      // 上限が読めず限凸でもなければ、そのレベルにするのに必要な凸数とみなす
+      return e && c.card.level !== undefined ? ceLimitForLevel(e, c.card.level) : 0
     }
-    const groups = new Map<string, { mlb: boolean; level?: number; cards: ReadCard[] }>()
+    const isMlb = (c: ReadCard) => limOf(c) === 4
+    const groups = new Map<string, { mlb: boolean; limit: number; level?: number; cards: ReadCard[] }>()
     for (const c of list) {
-      const mlb = isMlb(c)
-      const k = `${mlb ? 1 : 0}:${c.card.level ?? '?'}`
-      const g = groups.get(k) ?? { mlb, level: c.card.level, cards: [] }
+      const limit = limOf(c)
+      const k = `${limit}:${c.card.level ?? '?'}`
+      const g = groups.get(k) ?? { mlb: limit === 4, limit, level: c.card.level, cards: [] }
       g.cards.push(c)
       groups.set(k, g)
     }
@@ -87,7 +93,7 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
         candidates: [...new Set([id, ...list.flatMap((c) => c.card.candidates.map((x) => x.id))])],
         confident: g.cards.some((c) => c.card.confident),
         mlb: g.mlb,
-        limit: g.mlb ? 4 : maxLimit(g.cards.map(limitOf)),
+        limit: g.limit,
         unread: !read,
         level: g.level,
         count: maxPerShot(g.cards),
@@ -115,15 +121,15 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
   return out
 }
 
+/** 表示・登録するレベル。読めなかったときは限凸なら最大レベル、そうでなければ Lv1 とする */
+function shownLevel(x: Item, e: EquipSummary | undefined): number {
+  return x.level ?? (e ? defaultCeLevel(e, x.mlb) : 1)
+}
+
 function maxPerShot(cards: ReadCard[]): number {
   const n = new Map<number, number>()
   for (const c of cards) n.set(c.shot, (n.get(c.shot) ?? 0) + 1)
   return Math.max(...n.values())
-}
-
-function maxLimit(list: (number | undefined)[]): number | undefined {
-  const known = list.filter((n): n is number => n !== undefined)
-  return known.length ? Math.max(...known) : undefined
 }
 
 export function CeImportPanel({
@@ -186,7 +192,7 @@ export function CeImportPanel({
       for (const x of list) {
         const o = findOwned(x, out, equips)
         if (o) out[out.indexOf(o)] = { ...o, count: Math.max(o.count, x.count) }
-        else out.push(newCeEntry(x.equipId, x.mlb, x.level, x.count))
+        else out.push(newCeEntry(x.equipId, x.limit, x.level ?? shownLevel(x, equips.get(x.equipId)), x.count))
       }
       // 既定のレベルを外し、同じ内容をまとめる
       return normalizeCes(out, equips)
@@ -227,7 +233,7 @@ export function CeImportPanel({
       {items.length > 0 && (
         <>
           <p className="muted">
-            読み取り結果です。礼装・凸・レベルが同じものを 1 行にまとめています。凸数は Lv の上限から（読めなければ凸数の星で限凸かどうかだけ）判定します。枚数はスクショの重なりを除いた推定で、登録済みより多いときだけ増やします。間違っていれば直してから登録してください。
+            読み取り結果です。礼装・凸・レベルが同じものを 1 行にまとめています。凸数は Lv の上限から（読めなければ凸数の星やレベルから）判定します。枚数はスクショの重なりを除いた推定で、登録済みより多いときだけ増やします。間違っていれば直してから登録してください。
           </p>
           <div className="import-list">
             {items.map((x) => {
@@ -257,19 +263,28 @@ export function CeImportPanel({
                       ))}
                     </select>
                     <div className="row wrap">
-                      <label>
-                        限凸
-                        <input type="checkbox" checked={x.mlb} onChange={(ev) => patch(x.key, { mlb: ev.target.checked, limit: undefined })} />
-                      </label>
-                      {x.limit !== undefined && !x.mlb && <small className="muted">{x.limit}凸</small>}
+                      {e && ceLevelCaps(e) && (
+                        <LimitStars
+                          value={x.limit}
+                          onChange={(n) => {
+                            const cap = ceLevelCaps(e)?.[n]
+                            const lv = shownLevel(x, e)
+                            patch(x.key, { limit: n, mlb: n === 4, ...(cap !== undefined && lv > cap ? { level: cap } : {}) })
+                          }}
+                        />
+                      )}
                       <label>
                         Lv
                         <NumberInput
-                          value={x.level ?? (e ? defaultCeLevel(e, x.mlb) : 1)}
+                          value={shownLevel(x, e)}
                           min={1}
                           max={e?.lvMax ?? 100}
                           width={52}
-                          onChange={(v) => patch(x.key, { level: v, unread: false, ...(e && ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) })}
+                          onChange={(v) => {
+                            // いまの凸数の上限を超えるレベルなら、必要な凸数まで上げる
+                            const limit = Math.max(x.limit, e ? ceLimitForLevel(e, v) : 0)
+                            patch(x.key, { level: v, unread: false, limit, mlb: limit === 4 })
+                          }}
                         />
                       </label>
                       <label>

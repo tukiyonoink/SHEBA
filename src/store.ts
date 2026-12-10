@@ -23,9 +23,12 @@ export interface ServantEntry {
 export interface CeEntry {
   uid: string
   equipId: number
+  /** 限凸か（limit === 4 と同じ。探索などはこちらを見る） */
   mlb: boolean
+  /** 凸数 0〜4 */
+  limit: number
   count: number
-  /** レベル（未設定なら限凸は最大レベル、未凸は Lv1） */
+  /** レベル（未設定なら限凸は最大レベル、未凸は Lv1。古い登録だけ） */
   level?: number
 }
 
@@ -107,9 +110,12 @@ export function newCeUid(equipId: number): string {
   return `ce-${equipId}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-/** 古い保存データ（礼装ごとに 1 件、uid なし）を読めるようにする */
+/** 古い保存データ（礼装ごとに 1 件、uid・凸数なし）を読めるようにする */
 function migrate(s: AppState): AppState {
-  return { ...s, ces: s.ces.map((c) => (c.uid ? c : { ...c, uid: newCeUid(c.equipId) })) }
+  return {
+    ...s,
+    ces: s.ces.map((c) => ({ ...c, uid: c.uid ?? newCeUid(c.equipId), limit: c.limit ?? (c.mlb ? 4 : 0) })),
+  }
 }
 
 export function defaultState(): AppState {

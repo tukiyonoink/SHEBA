@@ -358,7 +358,26 @@ export function ceLevelNeedsMlb(e: EquipSummary, level: number): boolean {
   return !!caps && level > caps[3]
 }
 
-/** 礼装の既定のレベル（限凸は最大レベル、未凸は Lv1） */
+/** このレベルにするのに最低限必要な凸数 */
+export function ceLimitForLevel(e: EquipSummary, level: number): number {
+  const caps = ceLevelCaps(e)
+  if (!caps) return 0
+  const i = caps.findIndex((c) => level <= c)
+  return i < 0 ? 4 : i
+}
+
+/**
+ * 新しく登録するときの凸数とレベル。★4・★5（と★1〜3 のイベント礼装）は未凸の最大レベル（Lv20）、
+ * それ以外の★1〜3 は限凸の Lv1（配布・恒常の低レア礼装はたいてい凸済みなので）
+ */
+export function defaultCeState(e: EquipSummary): { limit: number; level: number } {
+  const caps = ceLevelCaps(e)
+  if (!caps) return { limit: 0, level: 1 }
+  if (e.rarity <= 3 && !e.event) return { limit: 4, level: 1 }
+  return { limit: 0, level: caps[0] }
+}
+
+/** レベルが未設定の（古い）登録の既定のレベル（限凸は最大レベル、未凸は Lv1） */
 export function defaultCeLevel(e: EquipSummary, mlb: boolean): number {
   return mlb ? (e.lvMax ?? e.atkGrowth?.length ?? 1) : 1
 }

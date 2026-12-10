@@ -31,7 +31,7 @@ export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCod
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 9
+const CACHE_VERSION = 10
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -181,6 +181,9 @@ export const getEquips = (): Promise<EquipSummary[]> =>
       const tables = await staticOrApi<number[][]>('ce_atk_tables.json', async () => [])
       for (const e of list) if (e.atkTable !== undefined) e.atkGrowth = tables[e.atkTable]
     }
+    // 同梱しているアイコンはサイト内のものを使う
+    const base = staticBase()
+    if (base) for (const e of list) if (e.localIcon) e.face = `${base}ce/${e.id}.jpg`
     return list
   })
 

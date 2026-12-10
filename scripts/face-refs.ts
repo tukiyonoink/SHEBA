@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
 import type { NiceEquip, NiceServant } from '../src/data/atlasTypes.ts'
 import { FEAT_LEN, regionFeature } from '../src/import/match.ts'
@@ -76,4 +77,62 @@ export async function buildFaceRefs(sources: FaceSource[], outDir: string, prefi
   await writeFile(join(outDir, `${prefix}.bin`), feats)
   console.log(`${prefix}: ${list.length}（新規取得 ${fetched}）`)
   return json.length + feats.length
+}
+
+/** 面積平均で縮小する（RGBA → RGB、透明部分は白に混ぜる） */
+function resize(src: { width: number; height: number; data: Uint8Array | Buffer }, size: number): Buffer {
+  const out = Buffer.alloc(size * size * 4)
+  const sx = src.width / size
+  const sy = src.height / size
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      let r = 0
+      let g = 0
+      let b = 0
+      let w = 0
+      const x0 = x * sx
+      const x1 = (x + 1) * sx
+      const y0 = y * sy
+      const y1 = (y + 1) * sy
+      for (let yy = Math.floor(y0); yy < Math.ceil(y1); yy++) {
+        const wy = Math.min(y1, yy + 1) - Math.max(y0, yy)
+        for (let xx = Math.floor(x0); xx < Math.ceil(x1); xx++) {
+          const wx = Math.min(x1, xx + 1) - Math.max(x0, xx)
+          const p = (yy * src.width + xx) * 4
+          const a = src.data[p + 3] / 255
+          const k = wx * wy
+          r += k * (src.data[p] * a + 255 * (1 - a))
+          g += k * (src.data[p + 1] * a + 255 * (1 - a))
+          b += k * (src.data[p + 2] * a + 255 * (1 - a))
+          w += k
+        }
+      }
+      const o = (y * size + x) * 4
+      out[o] = Math.round(r / w)
+      out[o + 1] = Math.round(g / w)
+      out[o + 2] = Math.round(b / w)
+      out[o + 3] = 255
+    }
+  return out
+}
+
+/**
+ * アイコンをサイトに同梱する（外部の画像サーバーを待たずに表示できるように）。
+ * buildFaceRefs で .cache/faces に落とした画像を縮小して `${dir}/${id}.jpg` に書く。書いた ID の一覧とバイト数を返す
+ */
+export async function writeIcons(sources: FaceSource[], dir: string, size = 96): Promise<{ ids: Set<number>; bytes: number }> {
+  await mkdir(dir, { recursive: true })
+  const ids = new Set<number>()
+  let bytes = 0
+  for (const f of sources) {
+    if (ids.has(f.id)) continue
+    const file = join(CACHE, `${f.url.split('/').pop()!.replace(/\.png$/, '')}.png`)
+    if (!existsSync(file)) continue
+    const png = PNG.sync.read(await readFile(file))
+    const jpg = jpeg.encode({ width: size, height: size, data: resize(png, size) }, 82).data
+    await writeFile(join(dir, `${f.id}.jpg`), jpg)
+    ids.add(f.id)
+    bytes += jpg.length
+  }
+  return { ids, bytes }
 }
