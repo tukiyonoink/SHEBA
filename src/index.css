@@ -135,10 +135,9 @@ footer a { color: inherit; }
 .more-filters { margin: 0 0 8px; }
 .more-filters summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; margin-bottom: 4px; }
 .class-rows { display: flex; flex-direction: column; gap: 4px; }
-.class-row { display: flex; gap: 6px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 4px; }
+.class-row { border-top: 1px solid var(--line); padding-top: 4px; }
 .class-row:first-child { border-top: none; padding-top: 0; }
-.class-cell { width: 40px; flex-shrink: 0; display: flex; justify-content: center; padding-top: 12px; }
-.class-row .svt-grid { flex: 1; }
+.class-cell { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; }
 .class-text { font-size: 0.75rem; color: var(--muted); }
 .mc-label { gap: 6px; }
 .mc-icon { border-radius: 6px; object-fit: contain; }
@@ -148,6 +147,14 @@ footer a { color: inherit; }
 .quest-folded-info { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; flex: 1; min-width: 160px; }
 @media (max-width: 600px) {
   .war-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* スマホは枠を画面の端まで広げ、余白を詰める */
+  .app { padding: 8px 0; }
+  .app > header, .tabs { padding-left: 8px; padding-right: 8px; }
+  .section { border-radius: 0; border-left: none; border-right: none; padding: 10px 4px; }
+  .section h2 { padding-left: 4px; }
+  .svt-grid { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 2px; }
+  .svt-tile { padding: 1px; border-radius: 6px; }
+  .class-cell .class-icon { width: 24px; height: 24px; }
 }
 .rarity-group h3 .clear-btn, .rarity-head .clear-btn { margin-left: 8px; padding: 1px 8px; font-size: 0.75rem; font-weight: normal; vertical-align: middle; }
 .notes { margin-top: 12px; }

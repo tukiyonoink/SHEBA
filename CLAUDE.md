@@ -37,7 +37,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `slim.ts`：データの軽量化
   - `atlasTypes.ts`
 - `src/ui/`：画面ごとのタブ
-  - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示）、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
+  - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示。クラスアイコンは格子の最初の 1 マスで、サーヴァントはその右と下に並ぶ）。スマホ（幅 600px 以下）は `.section` を画面の端まで広げ、余白とアイコンを小さくしている、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
   - `ServantTab`：アイコンをタップすると登録して詳細パネルに出す（表示中のものをもう一度タップで解除、トーストで元に戻せる）。詳細パネルは PC（幅 900px 以上）では右に sticky、スマホでは一覧の下に sticky（画面下に貼り付く。一覧のアイコン以外の場所をタップするとたたみ、アイコンのタップで開く。たたんでいる間は表示中のアイコンをタップしても解除せず開くだけ）。詳細パネルに見出し・ボタンの行は無い（「＋1 騎」・「たたむ」は廃止。同じサーヴァントを 2 騎目として追加する手段は今は無い）。1 騎分の入力欄は `ServantFields`（名前の行に Lv、スキルの行の右端に宝具）。以前の「使う」チェックは廃止（`enabled` は見ない）
   - `WheelNumber`：スキル・アペンド・宝具のレベル入力。数字を上下にドラッグして回す（下に引くと大きく、上に次の数・下に前の数が少し見える）。端はループする（`loopFrom`：スキル・アペンドは 10 の次が 1、「-」(0) へは 1 から上に戻す。宝具は 5 の次が 1）。フォーカス中はマウスホイール・↑↓ キー（↓ で大きく）も可
 - `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行。読み取りの共通部分は `src/ui/shotReader.ts`、画面はサーヴァントが `src/ui/ImportPanel.tsx`（スキル強化画面）、礼装が `src/ui/CeImportPanel.tsx`（霊基一覧の概念礼装））。`recognize(img, refs, kind)` の `kind` で切り替える

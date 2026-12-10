@@ -330,11 +330,14 @@ export function ServantGrid({
                 .map((c) => [c, list.filter((s) => classKey(s) === c)] as const)
                 .filter(([, l]) => l.length)
                 .map(([c, l]) => (
+                  // クラスアイコンは格子の最初の 1 マス（サーヴァントはその右と下に並ぶ）
                   <div key={c} className="class-row">
-                    <div className="class-cell">
-                      <ClassIcon className={c} size={32} />
+                    <div className="svt-grid">
+                      <div className="class-cell">
+                        <ClassIcon className={c} size={28} />
+                      </div>
+                      {l.map(tile)}
                     </div>
-                    <div className="svt-grid">{l.map(tile)}</div>
                   </div>
                 ))}
             </div>
