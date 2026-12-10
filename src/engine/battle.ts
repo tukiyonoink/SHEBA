@@ -460,15 +460,15 @@ export class Battle {
     }
   }
 
-  /** 控えの先頭（前衛・戦闘不能・サポート以外）。自爆の穴埋めと退避の入れ替え先 */
+  /** 控えの先頭（前衛・戦闘不能以外。サポートも控えにいれば入る）。自爆の穴埋めと退避の入れ替え先 */
   private nextSub(): number | undefined {
     for (let i = FRONT_SIZE; i < this.units.length; i++) {
       const u = this.units[i]
-      if (!u.dead && !u.spec.isSupport && !this.front.includes(i)) return i
+      if (!u.dead && !this.front.includes(i)) return i
     }
     for (let i = 0; i < FRONT_SIZE && i < this.units.length; i++) {
       const u = this.units[i]
-      if (!u.dead && !u.spec.isSupport && !this.front.includes(i)) return i
+      if (!u.dead && !this.front.includes(i)) return i
     }
     return undefined
   }

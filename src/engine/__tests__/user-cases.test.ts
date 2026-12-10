@@ -161,7 +161,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       owned = owned.map((e) => {
         if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
-        if (e.svtId === ARASH) return { ...e, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === ARASH) return { ...e, npLevel: 5, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
       })
       state = { ...state, owned: c.tweak(owned) }
@@ -290,7 +290,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
       owned: [...byId.values()].map((e) => {
         if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
-        if (e.svtId === ARASH) return { ...e, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === ARASH) return { ...e, npLevel: 5, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
       }),
     }
@@ -299,7 +299,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
     const S = (id: number) => input.supports.find((u) => u.svtId === id)!
     const ce = (name: string) => input.ces.find((c) => c.spec.name.includes(name))?.spec ?? null
     console.log('CEs', input.ces.map((c) => c.spec.name).filter((n) => /エアリアル|黒の聖杯|泥雨/.test(n)).join(', '))
-    const units = [U(OBERON), U(ARASH), U(MORGAN), U(501900), S(OBERON)]
+    const units = [U(OBERON), U(ARASH), U(MORGAN), S(OBERON), U(501900)]
     const ces = [ce('エアリアル'), ce('泥雨'), ce('黒の聖杯'), null, null]
     const plan = {
       units,
@@ -325,7 +325,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
     }
     const { simulate } = await import('../battle')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
-    console.log('asia replay', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
+    console.log('asia replay', r.ok, r.failKind, r.failTurn, r.failActor, r.progress, 'leaves', JSON.stringify(r.leaves))
     for (const t of r.turns)
       console.log(t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `A${n.actor} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
   }, 300000)
