@@ -330,6 +330,34 @@ export function buildUnit(
   }
 }
 
+/**
+ * 礼装の 1 回の限界突破で上がるレベル上限（★1〜3 は 10、★4 は 15、★5 は 20）。
+ * 4 回で最大レベル（lvMax）になるので、凸数 n の上限は lvMax - (4 - n) × これ
+ */
+export function ceLimitStep(e: EquipSummary): number {
+  return e.rarity >= 5 ? 20 : e.rarity === 4 ? 15 : 10
+}
+
+/** 凸数ごとのレベル上限。レベルが 1 固定（lvMax 1）の礼装は凸の概念が無いので undefined */
+export function ceLevelCaps(e: EquipSummary): number[] | undefined {
+  const max = e.lvMax ?? e.atkGrowth?.length
+  if (!max || max <= 1) return undefined
+  const step = ceLimitStep(e)
+  return [0, 1, 2, 3, 4].map((n) => max - (4 - n) * step)
+}
+
+/** レベル上限から凸数を出す（表に無い上限なら undefined） */
+export function ceLimitFromCap(e: EquipSummary, cap: number): number | undefined {
+  const i = ceLevelCaps(e)?.indexOf(cap)
+  return i === undefined || i < 0 ? undefined : i
+}
+
+/** このレベルなら限凸しかありえないか（3 凸の上限を超えている） */
+export function ceLevelNeedsMlb(e: EquipSummary, level: number): boolean {
+  const caps = ceLevelCaps(e)
+  return !!caps && level > caps[3]
+}
+
 /** 礼装の既定のレベル（限凸は最大レベル、未凸は Lv1） */
 export function defaultCeLevel(e: EquipSummary, mlb: boolean): number {
   return mlb ? (e.lvMax ?? e.atkGrowth?.length ?? 1) : 1

@@ -2,7 +2,7 @@
 // 礼装ごとにまとめ、限凸（Lv の上限が最大レベル）・レベル・枚数を出して、確認・修正してから登録する。
 import { useMemo, useRef, useState } from 'react'
 import type { EquipSummary } from '../data/atlas'
-import { defaultCeLevel } from '../engine/parse'
+import { ceLevelNeedsMlb, ceLimitFromCap, defaultCeLevel } from '../engine/parse'
 import type { CeEntry } from '../store'
 import { Face, NumberInput } from './common'
 import { useShotReader } from './shotReader'
@@ -16,6 +16,8 @@ interface Item {
   candidates: number[]
   confident: boolean
   mlb: boolean
+  /** 凸数（Lv の上限から分かったときだけ） */
+  limit?: number
   /** Lv が読めなかった（限凸かどうかも分からない） */
   unread: boolean
   level?: number
@@ -57,8 +59,14 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
   const out: Item[] = []
   for (const [id, list] of by) {
     const e = equips.get(id)
-    // Lv の上限が読めればそれで、読めなければ凸数の星で決める
-    const isMlb = (c: ReadCard) => (c.card.maxLevel !== undefined ? c.card.maxLevel === e?.lvMax : !!c.card.mlbStars)
+    // 凸数は Lv の上限（凸数ごとに決まっている）から出す。上限が読めなければ、
+    // 3 凸の上限を超えるレベルか、凸数の星がすべて点いているかで限凸かどうかだけ決める
+    const limitOf = (c: ReadCard) => (e && c.card.maxLevel !== undefined ? ceLimitFromCap(e, c.card.maxLevel) : undefined)
+    const isMlb = (c: ReadCard) => {
+      if (e && c.card.level !== undefined && ceLevelNeedsMlb(e, c.card.level)) return true
+      const n = limitOf(c)
+      return n !== undefined ? n === 4 : !!c.card.mlbStars
+    }
     const mlb = list.some(isMlb)
     const same = list.filter((c) => (mlb ? isMlb(c) : true))
     const read = same.filter((c) => c.card.level !== undefined)
@@ -69,6 +77,7 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
       candidates: [...new Set([id, ...list.flatMap((c) => c.card.candidates.map((x) => x.id))])],
       confident: list.some((c) => c.card.confident),
       mlb,
+      limit: mlb ? 4 : maxLimit(same.map(limitOf)),
       unread: !read.length,
       level: best.card.level,
       count: Math.min(6, countCopies(same)),
@@ -77,6 +86,11 @@ function group(cards: ReadCard[], equips: Map<number, EquipSummary>, remap: Map<
     })
   }
   return out
+}
+
+function maxLimit(list: (number | undefined)[]): number | undefined {
+  const known = list.filter((n): n is number => n !== undefined)
+  return known.length ? Math.max(...known) : undefined
 }
 
 /**
@@ -207,7 +221,7 @@ export function CeImportPanel({
       {items.length > 0 && (
         <>
           <p className="muted">
-            読み取り結果です（同じ礼装は 1 つにまとめています）。限凸は Lv の上限（読めなければ凸数の星）で判定します。枚数はスクショの重なりを除いた推定です。間違っていれば直してから登録してください。
+            読み取り結果です（同じ礼装は 1 つにまとめています）。凸数は Lv の上限から（読めなければ凸数の星で限凸かどうかだけ）判定します。枚数はスクショの重なりを除いた推定です。間違っていれば直してから登録してください。
           </p>
           <div className="import-list">
             {items.map((x) => {
@@ -239,8 +253,9 @@ export function CeImportPanel({
                     <div className="row wrap">
                       <label>
                         限凸
-                        <input type="checkbox" checked={x.mlb} onChange={(ev) => patch(x.equipId, { mlb: ev.target.checked })} />
+                        <input type="checkbox" checked={x.mlb} onChange={(ev) => patch(x.equipId, { mlb: ev.target.checked, limit: undefined })} />
                       </label>
+                      {x.limit !== undefined && !x.mlb && <small className="muted">{x.limit}凸</small>}
                       <label>
                         Lv
                         <NumberInput
@@ -248,7 +263,7 @@ export function CeImportPanel({
                           min={1}
                           max={e?.lvMax ?? 100}
                           width={52}
-                          onChange={(v) => patch(x.equipId, { level: v, unread: false })}
+                          onChange={(v) => patch(x.equipId, { level: v, unread: false, ...(e && ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) })}
                         />
                       </label>
                       <label>

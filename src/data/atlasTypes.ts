@@ -115,6 +115,8 @@ export interface NiceEquip {
   cost: number
   /** svtEquipFriendShip = 絆礼装 */
   flag?: string
+  /** 絆礼装の持ち主のサーヴァント ID */
+  bondEquipOwner?: number | null
   skills: NiceSkill[]
   extraAssets?: { faces?: { equip?: Record<string, string> } }
 }

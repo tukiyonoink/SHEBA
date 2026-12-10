@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getEquips } from '../data/atlas'
 import type { EquipSummary } from '../data/atlas'
-import { buildCe, ceAtk, defaultCeLevel, isRelevantEffect } from '../engine/parse'
+import { buildCe, ceAtk, ceLevelCaps, ceLevelNeedsMlb, defaultCeLevel, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
 import { CeImportPanel } from './CeImportPanel'
@@ -58,6 +58,8 @@ function tagsOf(effects: Effect[]): Set<Tag> {
   return tags
 }
 
+const BOND = '絆礼装'
+
 interface CeInfo {
   equip: EquipSummary
   tags: Set<Tag>
@@ -71,6 +73,8 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
   const [onlySelected, setOnlySelected] = useState(false)
   const [rarities, setRarities] = useState<number[]>([])
   const [tags, setTags] = useState<Tag[]>([])
+  // 絆礼装は数が多いので最初は閉じておく
+  const [closed, setClosed] = useState<Set<string>>(() => new Set([BOND]))
 
   const infos = useMemo(() => {
     const m = new Map<number, CeInfo>()
@@ -82,6 +86,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
   }, [data])
 
   const equipMap = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data])
+  const ownedSvts = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const registered = useMemo(() => new Set(state.ces.map((c) => c.equipId)), [state.ces])
 
   const groups = useMemo(() => {
@@ -99,11 +104,19 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       if (c.equip.bond) bond.push(c)
       else byRarity.set(c.equip.rarity, [...(byRarity.get(c.equip.rarity) ?? []), c])
     }
-    // 絆礼装は別枠でまとめる
+    // 絆礼装は別枠でまとめ、所持サーヴァントのものを先に並べる（sort は安定なので、それ以外の順は保たれる）
     const out: [string, CeInfo[]][] = [...byRarity.entries()].sort((a, b) => b[0] - a[0]).map(([r, l]) => ['★'.repeat(r), l])
-    if (bond.length) out.push(['絆礼装', bond])
+    const owns = (c: CeInfo) => (c.equip.bondOwner !== undefined && ownedSvts.has(c.equip.bondOwner) ? 1 : 0)
+    if (bond.length) out.push([BOND, [...bond].sort((a, b) => owns(b) - owns(a))])
     return out
-  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered])
+  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts])
+
+  const toggleOpen = (label: string) =>
+    setClosed((s) => {
+      const n = new Set(s)
+      if (!n.delete(label)) n.add(label)
+      return n
+    })
 
   const setCes = (fn: (l: CeEntry[]) => CeEntry[]) => update((s) => ({ ...s, ces: fn(s.ces) }))
   const clear = (ids: number[]) => setCes((l) => l.filter((c) => !ids.includes(c.equipId)))
@@ -123,7 +136,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       <Section title="所持概念礼装">
         <p className="muted">
           アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。未登録の枠は「自由枠」（ATK 0）として扱い、未凸の礼装は Lv1 の ATK
-          で計算します。
+          で計算します。3 凸の上限を超えるレベルを入れると限凸になります。絆礼装は所持サーヴァントのものを先に並べます。
         </p>
         {loading && <p className="muted">礼装データを読み込み中…</p>}
         {error && <p className="error">読み込み失敗: {error}</p>}
@@ -156,10 +169,19 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                 登録済みのみ
               </label>
             </div>
-            {groups.map(([label, list]) => (
-              <div key={label} className={`rarity-group ${label === '絆礼装' ? 'bond-group' : ''}`}>
-                <h3>
-                  {label}
+            {groups.map(([label, list]) => {
+              // 名前で探しているときは閉じた枠も開く
+              const isClosed = closed.has(label) && !q.trim()
+              return (
+                <div key={label} className={`rarity-group ${label === BOND ? 'bond-group' : ''}`}>
+                  <h3>
+                    {label === BOND ? (
+                      <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(label)}>
+                        {isClosed ? '▶' : '▼'} {label}
+                      </button>
+                    ) : (
+                      label
+                    )}
                   <small className="muted">
                     {' '}
                     {list.filter((c) => registered.has(c.equip.id)).length} / {list.length}
@@ -170,6 +192,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                     onClear={clear}
                   />
                 </h3>
+                  {!isClosed && (
                 <div className="svt-grid">
                   {list.map((c) => (
                     <button
@@ -182,8 +205,10 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                     </button>
                   ))}
                 </div>
-              </div>
-            ))}
+                  )}
+                </div>
+              )
+            })}
             {groups.length === 0 && <p className="muted">該当する礼装がありません。</p>}
           </div>
         )}
@@ -210,7 +235,18 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                       <input
                         type="checkbox"
                         checked={c.mlb}
-                        onChange={(ev) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, mlb: ev.target.checked } : x)))}
+                        onChange={(ev) => {
+                          const mlb = ev.target.checked
+                          // 限凸を外したら、3 凸の上限を超えるレベルは上限まで下げる
+                          const cap = e && !mlb ? ceLevelCaps(e)?.[3] : undefined
+                          setCes((l) =>
+                            l.map((x) =>
+                              x.equipId === c.equipId
+                                ? { ...x, mlb, ...(cap !== undefined && x.level !== undefined && x.level > cap ? { level: cap } : {}) }
+                                : x,
+                            ),
+                          )
+                        }}
                       />
                     </label>
                     {e && (
@@ -221,7 +257,10 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                           min={1}
                           max={e.lvMax ?? 100}
                           width={56}
-                          onChange={(v) => setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: v } : x)))}
+                          onChange={(v) =>
+                            // 3 凸の上限を超えるレベルなら限凸にする
+                            setCes((l) => l.map((x) => (x.equipId === c.equipId ? { ...x, level: v, ...(ceLevelNeedsMlb(e, v) ? { mlb: true } : {}) } : x)))
+                          }
                         />
                         {e.lvMax && (c.level ?? defaultCeLevel(e, c.mlb)) !== e.lvMax && (
                           <button

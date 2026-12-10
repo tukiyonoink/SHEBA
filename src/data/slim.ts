@@ -31,6 +31,8 @@ export interface EquipSummary {
   face?: string
   /** 絆礼装 */
   bond?: boolean
+  /** 絆礼装の持ち主のサーヴァント ID */
+  bondOwner?: number
 }
 
 export interface MysticCodeSummary {
@@ -170,6 +172,7 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     skills: e.skills.map((s) => slimSkill(s, true)),
     face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,
     ...(e.flag === 'svtEquipFriendShip' ? { bond: true } : {}),
+    ...(e.bondEquipOwner ? { bondOwner: e.bondEquipOwner } : {}),
   }
 }
 
