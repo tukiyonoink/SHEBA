@@ -109,7 +109,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       .filter((c) => !rarities.length || rarities.includes(c.equip.rarity))
       .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
       .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
-      .sort((a, b) => b.equip.collectionNo - a.equip.collectionNo)
+      .sort((a, b) => a.equip.collectionNo - b.equip.collectionNo)
     const byRarity = new Map<number, { main: CeInfo[]; event: CeInfo[] }>()
     const bond: CeInfo[] = []
     for (const c of list) {

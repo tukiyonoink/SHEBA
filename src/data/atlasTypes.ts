@@ -99,6 +99,8 @@ export interface BasicServant {
   npTarget?: 'all' | 'one' | 'support'
   /** カード構成（例: "BAAAQ"） */
   deck?: string
+  /** 普通の召喚（恒常・フレンドポイント）で出る（ストーリー限定・期間限定・配布は含まない） */
+  pool?: boolean
 }
 
 export interface NiceEquip {

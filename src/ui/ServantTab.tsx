@@ -6,6 +6,7 @@ import { Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
 import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
+import { defaultNpLevel } from '../seed'
 
 /** 画面下に数秒だけ出す通知（解除直後の「元に戻す」） */
 type Toast = { key: number; text: string; action: string; run: () => void }
@@ -97,7 +98,7 @@ export function ServantTab({
     const wasFolded = folded
     setFolded(false)
     if (!registered) {
-      setList((l) => [...l, newServantEntry(b.id, isSupport)])
+      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b))])
       setFocusId(b.id)
     } else if (focusId !== b.id) setFocusId(b.id)
     // たたんでいたら、表示中のアイコンのタップは開くだけ
@@ -183,7 +184,7 @@ export function ServantTab({
               ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
               : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
           </p>
-          <p className="muted">スキル・アペンド・宝具の数字は、上下にドラッグすると回せます（下に引くと大きく、最大の次は最小に戻ります。PC はクリックしてからマウスホイールや ↑↓ キーでも変えられます）。</p>
+          <p className="muted">スキル・アペンド・宝具の数字は、スマホでは上下にドラッグすると回せます（下に引くと大きく、最大の次は最小に戻ります）。PC では入力欄の △▽ や ↑↓ キーで変えられます。</p>
         </div>
       </Section>
       {toast && (

@@ -10,7 +10,7 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
   return (
     <div>
       <Section title="マスター礼装">
-        <p className="muted">所持しているマスター礼装にチェックを入れ、レベルを入力してください。オーダーチェンジは今後対応予定です。</p>
+        <p className="muted">所持しているマスター礼装にチェックを入れ、レベルを入力してください（最初はすべてレベル 1 で登録してあります）。</p>
         {mcs.loading && <p className="muted">読み込み中…</p>}
         {mcs.error && <p className="error">{mcs.error}</p>}
         <div className="grid-list">
@@ -25,7 +25,7 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
                     onChange={(e) =>
                       update((s) => ({
                         ...s,
-                        mcs: e.target.checked ? [...s.mcs, { mcId: m.id, level: 10 }] : s.mcs.filter((x) => x.mcId !== m.id),
+                        mcs: e.target.checked ? [...s.mcs, { mcId: m.id, level: 1 }] : s.mcs.filter((x) => x.mcId !== m.id),
                       }))
                     }
                   />

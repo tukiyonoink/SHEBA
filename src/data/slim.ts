@@ -131,7 +131,7 @@ export function isPlayableServant(s: { collectionNo: number; type: string }) {
   return s.collectionNo > 0 && (s.type === 'normal' || s.type === 'heroine')
 }
 
-export function slimBasicServant(s: BasicServant, nice?: NiceServant): BasicServant {
+export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = false): BasicServant {
   const out: BasicServant = {
     id: s.id,
     collectionNo: s.collectionNo,
@@ -143,6 +143,7 @@ export function slimBasicServant(s: BasicServant, nice?: NiceServant): BasicServ
     face: s.face,
     type: s.type,
   }
+  if (pool) out.pool = true
   if (nice) {
     const cardMap: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
     const np = [...nice.noblePhantasms]
@@ -185,7 +186,8 @@ export function slimMysticCode(m: NiceMysticCode): MysticCodeSummary {
   return {
     id: m.id,
     name: m.name,
-    icon: m.extraAssets?.masterFace?.male ?? m.extraAssets?.item?.male,
+    // 服だけのアイコン（無ければマスターの顔）
+    icon: m.extraAssets?.item?.male ?? m.extraAssets?.masterFace?.male,
     maxLv: m.maxLv,
     skills: m.skills.map((s) => slimSkill(s)),
   }

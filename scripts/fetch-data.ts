@@ -24,7 +24,7 @@ const OUT = join(import.meta.dirname, '..', 'public', 'data', REGION)
 async function fetchJson<T>(path: string): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(`${API}${path}`)
+      const res = await fetch(path.startsWith('https://') ? path : `${API}${path}`)
       if (!res.ok) throw new Error(`${res.status} ${path}`)
       return (await res.json()) as T
     } catch (e) {
@@ -32,6 +32,30 @@ async function fetchJson<T>(path: string): Promise<T> {
       console.warn(`retry ${attempt}: ${path}`)
       await new Promise((r) => setTimeout(r, 2000 * attempt))
     }
+  }
+}
+
+/**
+ * 普通の召喚（恒常・フレンドポイント）で出るサーヴァントの図鑑番号。Atlas に入手方法が無いので Chaldea のデータを使う。
+ * 取れなくてもデータ生成は止めない（★1〜3 の既定登録が働かないだけ）
+ */
+async function summonPool(): Promise<Set<number>> {
+  const BASE = 'https://data.chaldea.center/'
+  try {
+    const ver = await fetchJson<{ files: Record<string, { key: string; filename: string }> }>(`${BASE}version.json`)
+    const files = Object.values(ver.files).filter((f) => f.key === 'wiki.servants')
+    const pool = new Set<number>()
+    for (const f of files) {
+      const list = await fetchJson<{ collectionNo: number; obtains?: string[] }[]>(BASE + f.filename)
+      for (const x of list) {
+        const o = x.obtains ?? []
+        if (!o.includes('story') && (o.includes('permanent') || o.includes('friendPoint'))) pool.add(x.collectionNo)
+      }
+    }
+    return pool
+  } catch (e) {
+    console.warn('summon pool: skipped', e)
+    return new Set()
   }
 }
 
@@ -54,7 +78,9 @@ async function main() {
   const playable = basics.filter(isPlayableServant)
   const ids = new Set(playable.map((b) => b.id))
   const niceById = new Map(servants.map((s) => [s.id, s]))
-  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id))))
+  const pool = await summonPool()
+  console.log(`summon pool: ${pool.size}`)
+  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo))))
   for (const s of servants) {
     if (!ids.has(s.id)) continue
     total += await save(`servants/${s.id}.json`, slimServant(s))

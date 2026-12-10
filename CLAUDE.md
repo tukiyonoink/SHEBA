@@ -20,6 +20,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - データ：Atlas Academy API（JP）。`npm run data`（= `node scripts/fetch-data.ts`、Node ≥22.18）で、軽量化した JSON を `public/data/JP` に生成する。このディレクトリは gitignore 済みで、CI がビルド時に生成する。サンドボックスで実行するときは `NODE_USE_ENV_PROXY=1` を付ける。
   - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）、スクショ取り込み用の顔アイコン特徴量（サーヴァント `faces.json` / `faces.bin`、礼装 `ce_faces.json` / `ce_faces.bin`）。
   - 顔アイコン（サーヴァントの全再臨・霊衣 約 2000 枚と礼装 約 2700 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。礼装の顔アイコンは 96px の JPEG に縮小して `public/data/JP/ce/<id>.jpg` に同梱する（約 14 MB、`face-refs.ts` の `writeIcons`）。同梱したものは `EquipSummary.localIcon` が立ち、`getEquips` が `face` をサイト内の URL に差し替える。
+  - サーヴァントの `pool`（普通の召喚＝恒常・フレポで出る。ストーリー限定は除く）は Atlas に無いので、Chaldea のデータ（`data.chaldea.center` の `wiki.servants.*.json` の `obtains`）から付ける。取れなくても生成は続ける。
   - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
 - 探索は Web Worker（`src/search.worker.ts`）で実行する。
 
@@ -39,7 +40,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - `src/ui/`：画面ごとのタブ
   - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示。クラスアイコンは格子の最初の 1 マスで、サーヴァントはその右と下に並ぶ）。スマホ（幅 600px 以下）は `.section` を画面の端まで広げ、余白とアイコンを小さくしている、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
   - `ServantTab`：アイコンをタップすると登録して詳細パネルに出す（表示中のものをもう一度タップで解除、トーストで元に戻せる）。詳細パネルは PC（幅 900px 以上）では右に sticky、スマホでは一覧の下に sticky（画面下に貼り付く。一覧のアイコン以外の場所をタップするとたたみ、アイコンのタップで開く。たたんでいる間は表示中のアイコンをタップしても解除せず開くだけ）。詳細パネルに見出し・ボタンの行は無い（「＋1 騎」・「たたむ」は廃止。同じサーヴァントを 2 騎目として追加する手段は今は無い）。1 騎分の入力欄は `ServantFields`（名前の行に Lv、スキルの行の右端に宝具）。以前の「使う」チェックは廃止（`enabled` は見ない）
-  - `WheelNumber`：スキル・アペンド・宝具のレベル入力。数字を上下にドラッグして回す（下に引くと大きく、上に次の数・下に前の数が少し見える）。端はループする（`loopFrom`：スキル・アペンドは 10 の次が 1、「-」(0) へは 1 から上に戻す。宝具は 5 の次が 1）。フォーカス中はマウスホイール・↑↓ キー（↓ で大きく）も可
+  - `WheelNumber`：スキル・アペンド・宝具のレベル入力。数字を上下にドラッグして回す（下に引くと大きく、上に次の数・下に前の数が少し見える）。端はループする（`loopFrom`：スキル・アペンドは 10 の次が 1、「-」(0) へは 1 から上に戻す。宝具は 5 の次が 1）。前後の数字はドラッグ中だけ見せる。PC（`(hover: hover) and (pointer: fine)`）では普通の数値入力欄（△▽、端はループ）になる
 - `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行。読み取りの共通部分は `src/ui/shotReader.ts`、画面はサーヴァントが `src/ui/ImportPanel.tsx`（スキル強化画面）、礼装が `src/ui/CeImportPanel.tsx`（霊基一覧の概念礼装））。`recognize(img, refs, kind)` の `kind` で切り替える
   - `grid.ts`：カード位置の検出。縦エッジの自己相関で横の間隔（＝表示サイズ、5〜7 列）を求め、縮小エッジ画像にカードの平均形状（`cardTemplate.ts`）を当てて格子の位置を決める
   - `match.ts`：顔の照合。顔アイコンを 16×16 マスの平均色にし、明るさの倍率（中央値）を合わせ、差の小さい 55% のマスだけで距離を取る（文字の重なり・スキル上限の暗転に強い）。8×8 で 150 件に絞ってから精密に比べる
@@ -48,6 +49,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `ocr.ts`：Lv とスキルレベル。白（スキルは黄色も）の連結成分を文字として切り出し、`digitTemplates.ts` と比べる。書式に合わなければ記号から順に最大 2 文字捨てる。「-」（未開放スキル）は 0
   - テンプレートの作り直し：`SHOTS_DIR=… node scripts/import-templates.ts`（正解は `src/import/__tests__/screenshots.expected.json`、礼装は `ce-screenshots.expected.json`）。回帰テストは `SHOTS_DIR=… npx vitest run src/import`。スクショはリポジトリに入れない（個人のもの）
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v1` に保存する
+- `src/seed.ts`：既定の登録。データ読み込み後、`pool` の ★1〜3 を所持サーヴァントに宝具 5 で、マスター礼装を全部 Lv1 で足す（足した ID は `seededSvts` / `seededMcs` に残し、解除したものは戻さない）。手で登録するときも `pool` の ★1〜3 は宝具 5。マスター礼装のアイコンは服だけの画像（`extraAssets.item`）
 - `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う
 
 ## 計算と探索の前提
@@ -60,7 +62,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - 敵のパッシブ：クエスト取得時に敵の `classPassive` / `addPassive` から、防御系の常時効果（防御アップ・カード/宝具/特殊耐性・ダメージカット・クラス相性の上書き）だけを `EnemySpec.passives` に取り込む（`quest.ts` の `enemyPassives`）。自分自身に付く効果だけ扱う。能動スキル（AI が使う）は、1 ターン 1 Wave の前提では敵が動く前に倒すので扱わない。戦闘不能時の発動（ガッツ等）・条件つき発動は未対応。成功率 1000 以上（5000 など）は常に成功として扱う。
 - オーダーチェンジ（礼装スキル `replaceMember`、CT 13〜15）：`Plan.units` の先頭 3 騎が前衛、残りが控え。`SkillUse.swapIn` を持つマスタースキルが入れ替え（`target` = 下がる前衛）。`Battle.front` が現在の前衛で、スキル・宝具・全体バフ・殴りは前衛だけ、ターン経過で減るバフも前衛だけ（Chaldea と同じ）。そのターンのスキルは「下がる騎の分 → 入れ替え → その他」の順（`orderedUses`）。探索は通常探索（時間の 6 割）のあと、残りで「前衛 3 騎＋控え 1 騎・サポートは入れ替えない・2 ターン目以降に 1 回」を探す。CT が長いので複数回の入れ替えは扱わない。評価の「オダチェンの少なさ」は入れ替え回数。
 - 編成コスト：自分の騎（オーダーチェンジの控えも含む）とその礼装の合計が設定の上限（`maxCost`、0 = 制限なし、既定 118）以下の編成だけ探す。サポートとその礼装は数えない。編成の列挙時と礼装を足すとき（`Planner.candidates`）に判定する。コストは Atlas の値（Mash は 0、絆礼装は 9 など）。マスター Lv → 上限の表は `store.ts` の `COST_STEPS`（NiceUserLevel の maxCost）。
-- 礼装レベル：ATK はレベルごとの表（`atkGrowth`）から取る。全礼装で表は 24 種類しかないので、同梱データは `ce_atk_tables.json` に共通の表を置き、`equips.json` は番号（`atkTable`）だけを持つ（読み込み時に付け直す）。レベル未入力なら限凸は最大、未凸は Lv1。効果量は凸状態だけで決まる。凸数ごとのレベル上限はデータに無いが、1 回の凸で ★1〜3 は 10、★4 は 15、★5 は 20 上がり 4 凸で `lvMax` になる（`parse.ts` の `ceLevelCaps`）。レベルが今の凸数の上限を超えたら、そのレベルに必要な凸数まで上げる（`ceLimitForLevel`）。登録時の既定（`defaultCeState`）は、イベント礼装以外の ★1〜3 が限凸 Lv1、★4・★5 とイベント礼装が無凸の最大 Lv（20）。凸数は 4 つの星（`src/ui/LimitStars.tsx`）で入力する：星の上を左右にスワイプすると指のある星までが点く（左端より左で 0）、タップはその星まで（点いている一番右ならその星を消す）。絆礼装は `bondOwner`（持ち主の ID）を持ち、礼装タブでは所持サーヴァントのものを先に並べ、枠は最初は閉じておく。イベント礼装（Atlas の flag が `svtEquipEvent` / `svtEquipEventReward`、`EquipSummary.event`）はレアリティごとに小さな枠にまとめ、これも最初は閉じておく（名前で検索中は開く）。
+- 礼装レベル：ATK はレベルごとの表（`atkGrowth`）から取る。全礼装で表は 24 種類しかないので、同梱データは `ce_atk_tables.json` に共通の表を置き、`equips.json` は番号（`atkTable`）だけを持つ（読み込み時に付け直す）。レベル未入力なら限凸は最大、未凸は Lv1。効果量は凸状態だけで決まる。凸数ごとのレベル上限はデータに無いが、1 回の凸で ★1〜3 は 10、★4 は 15、★5 は 20 上がり 4 凸で `lvMax` になる（`parse.ts` の `ceLevelCaps`）。レベルが今の凸数の上限を超えたら、そのレベルに必要な凸数まで上げる（`ceLimitForLevel`）。登録時の既定（`defaultCeState`）は、イベント礼装以外の ★1〜3 が限凸 Lv1、★4・★5 とイベント礼装が無凸の最大 Lv（20）。凸数は 4 つの星（`src/ui/LimitStars.tsx`）で入力する：星の上を左右にスワイプすると指のある星までが点く（左端より左で 0）、タップはその星まで（点いている一番右ならその星を消す）。絆礼装は `bondOwner`（持ち主の ID）を持ち、礼装タブでは所持サーヴァントのものを先に並べ、枠は最初は閉じておく。イベント礼装（Atlas の flag が `svtEquipEvent` / `svtEquipEventReward`、`EquipSummary.event`）はレアリティごとに小さな枠にまとめ、これも最初は閉じておく（名前で検索中は開く）。レアリティ内は図鑑番号の小さい順。
 - 所持礼装（`CeEntry`）は 1 枚ずつ管理する：`uid` と凸数 `limit`（0〜4。`mlb` は `limit === 4`）を持ち、同じ礼装でも凸・レベルが違えば別の行。凸もレベルも同じものだけ `count` でまとめる（`src/ceEntries.ts` の `normalizeCes`。礼装タブではレベル入力から離れたときにまとめる）。古い保存データには読み込み時に `uid` と `limit`（`mlb` から 4 か 0）を付ける。探索では `CeSpec.key`（凸と ATK を含む）ごとに枚数を数える。
 - スキルレベル 0 は未開放（`buildUnit` で使えないスキルとして扱う）。
 - 未対応：自滅による入れ替え、クラススコアの部分取得、敵の能動スキル・ガッツ、NP の代わりにクリティカルで倒す編成の探索。

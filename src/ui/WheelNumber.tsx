@@ -2,8 +2,18 @@
 // タップでピッカーを開くのではなく、数字そのものを指（マウス）で上下に動かすと 1 つずつ回る。
 // 下に引くと大きい数、上に押し上げると小さい数になる（上に次の数、下に前の数が少し見えている）。
 // 端はループする（最大の次は loopFrom。スキルは 10 の次が 1、「-」(0) へは 1 から上に戻す）。
-// PC ではクリックで選んでからマウスホイールや ↑↓ キー（↓ で大きく）でも変えられる。
-import { useEffect, useRef, useState } from 'react'
+// 前後の数字はドラッグ中だけ見せる。
+// PC（マウス操作）では普通の数値入力欄（△▽ で増減）にする。△▽ でも端はループする。
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+
+const FINE = '(hover: hover) and (pointer: fine)'
+const subscribeFine = (cb: () => void) => {
+  const m = window.matchMedia(FINE)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
+}
+/** マウスで操作する画面か */
+const useFinePointer = () => useSyncExternalStore(subscribeFine, () => window.matchMedia(FINE).matches)
 
 /** これだけ指を動かすと 1 つ回る（px） */
 const ROW = 18
@@ -28,6 +38,7 @@ export function WheelNumber({
   /** 最大の次に来る値（既定は min） */
   loopFrom?: number
 }) {
+  const fine = useFinePointer()
   const ref = useRef<HTMLSpanElement>(null)
   const drag = useRef<{ id: number; y: number; start: number } | null>(null)
   const [offset, setOffset] = useState(0)
@@ -59,6 +70,25 @@ export function WheelNumber({
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
+
+  if (fine)
+    return (
+      <input
+        type="number"
+        className="wheel-input"
+        value={value}
+        step={1}
+        title={title}
+        aria-label={title}
+        onChange={(ev) => {
+          const v = Math.round(Number(ev.target.value))
+          if (ev.target.value === '' || !Number.isFinite(v)) return
+          // △▽ で端を越えたらループ。手入力の範囲外は端に寄せる
+          const n = v === max + 1 ? loopFrom : v === min - 1 ? max : Math.min(max, Math.max(min, v))
+          if (n !== value) onChange(n)
+        }}
+      />
+    )
 
   return (
     <span

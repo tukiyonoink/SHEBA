@@ -72,6 +72,9 @@ export interface AppState {
   /** 手入力の敵編成（quest より優先） */
   customWaves: EnemySpec[][] | null
   settings: Settings
+  /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
+  seededSvts?: number[]
+  seededMcs?: number[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -93,12 +96,12 @@ export const DEFAULT_SETTINGS: Settings = {
 /** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */
 const DEFAULT_SUPPORT_IDS = [504500, 503900, 604200, 2800100, 501900, 500800, 901400]
 
-export function newServantEntry(svtId: number, support: boolean): ServantEntry {
+export function newServantEntry(svtId: number, support: boolean, npLevel = 1): ServantEntry {
   return {
     uid: `${support ? 'sup' : 'own'}-${svtId}-${Math.random().toString(36).slice(2, 8)}`,
     svtId,
     level: 90,
-    npLevel: 1,
+    npLevel,
     skills: [10, 10, 10],
     appends: [0, 0, 0, 0, 0],
     fou: support ? 1000 : 1000,
@@ -124,10 +127,8 @@ export function defaultState(): AppState {
     owned: [],
     supports: DEFAULT_SUPPORT_IDS.map((id) => newServantEntry(id, true)),
     ces: [],
-    mcs: [
-      { mcId: 20, level: 10 },
-      { mcId: 210, level: 10 },
-    ],
+    // マスター礼装は全部をレベル 1 で登録する（データの読み込み後に src/seed.ts が足す）
+    mcs: [],
     classBoards: [],
     quest: null,
     customWaves: null,

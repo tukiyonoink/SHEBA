@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
 import { newServantEntry } from '../store'
+import { defaultNpLevel } from '../seed'
 import { Face, NumberInput } from './common'
 import { useShotReader } from './shotReader'
 
@@ -89,7 +90,7 @@ export function ImportPanel({
         if (x.level !== undefined) p.level = x.level
         if (x.skills) p.skills = x.skills
         if (i >= 0) out[i] = { ...out[i], ...p }
-        else out.push({ ...newServantEntry(x.svtId, false), ...p })
+        else out.push({ ...newServantEntry(x.svtId, false, defaultNpLevel(byId.get(x.svtId))), ...p })
       }
       return out
     })

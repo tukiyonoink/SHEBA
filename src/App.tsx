@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSeedDefaults } from './seed'
 import { useAppState } from './store'
 import { CeTab } from './ui/CeTab'
 import { MasterTab } from './ui/MasterTab'
@@ -22,6 +23,7 @@ type TabId = (typeof TABS)[number][0]
 export default function App() {
   const [state, update, replace] = useAppState()
   const [tab, setTab] = useState<TabId>('quest')
+  useSeedDefaults(update)
 
   return (
     <div className="app">
