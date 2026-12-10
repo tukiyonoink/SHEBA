@@ -4,7 +4,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
-import { buildFaceRefs } from './face-refs.ts'
+import { buildFaceRefs, equipFaces, servantFaces } from './face-refs.ts'
 import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
 import {
   slimEventWars,
@@ -61,10 +61,7 @@ async function main() {
   }
 
   console.log('faces…')
-  total += await buildFaceRefs(
-    servants.filter((s) => ids.has(s.id)),
-    OUT,
-  )
+  total += await buildFaceRefs(servantFaces(servants.filter((s) => ids.has(s.id))), OUT, 'faces')
 
   console.log('equips…')
   const equips = await fetchJson<NiceEquip[]>(`/export/${REGION}/nice_equip.json`)
@@ -88,6 +85,7 @@ async function main() {
   total += await save('equips.json', slimEquips)
   total += await save('ce_atk_tables.json', tables)
   console.log(`CE ATK tables: ${tables.length}`)
+  total += await buildFaceRefs(equipFaces(equips.filter((e) => e.collectionNo > 0)), OUT, 'ce_faces')
 
   console.log('mystic codes, class boards, relations…')
   const mcs = await fetchJson<NiceMysticCode[]>(`/export/${REGION}/nice_mystic_code.json`)

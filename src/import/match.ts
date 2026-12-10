@@ -1,4 +1,4 @@
-// カード絵と Atlas の顔アイコン（全再臨・霊衣）の照合。
+// カード絵と Atlas の顔アイコン（サーヴァントは全再臨・霊衣、礼装はアイコン）の照合。
 // 顔アイコン（128px）を FEAT×FEAT のマスに分けた平均色を特徴量にする。
 // カードの上には Lv・スキルの数字・星・「強化可能」などが重なり、スキル上限のカードは暗くなるので、
 // 明るさの倍率を合わせたうえで、差の小さいマスだけ（一部を捨てて）平均した値を距離にする。
@@ -61,8 +61,8 @@ export function cardFeature(img: Img, c: CardBox): Float32Array {
 
 /** 照合に使う参照データ（顔アイコンごとの特徴量） */
 export interface FaceRefs {
-  /** 各顔アイコンのサーヴァント ID */
-  svtIds: number[]
+  /** 各顔アイコンのサーヴァント ID（礼装の場合は礼装 ID） */
+  ids: number[]
   /** 各顔アイコンの画像 URL のファイル名部分（f_xxxx） */
   names: string[]
   /** FEAT_LEN バイトずつ並べた特徴量 */
@@ -70,7 +70,7 @@ export interface FaceRefs {
 }
 
 export interface Candidate {
-  svtId: number
+  id: number
   face: string
   dist: number
 }
@@ -155,30 +155,30 @@ const smallCache = new WeakMap<FaceRefs, Float32Array>()
 export function smallRefs(refs: FaceRefs): Float32Array {
   let c = smallCache.get(refs)
   if (!c) {
-    c = new Float32Array(refs.svtIds.length * SMALL_LEN)
-    for (let i = 0; i < refs.svtIds.length; i++) shrink(refs.feats, i * FEAT_LEN, c, i * SMALL_LEN)
+    c = new Float32Array(refs.ids.length * SMALL_LEN)
+    for (let i = 0; i < refs.ids.length; i++) shrink(refs.feats, i * FEAT_LEN, c, i * SMALL_LEN)
     smallCache.set(refs, c)
   }
   return c
 }
 
-/** 距離の近い順の候補（同じサーヴァントは一番近い顔だけ残す） */
-export function matchFace(card: Float32Array, refs: FaceRefs, top = 5, allowed?: (svtId: number) => boolean): Candidate[] {
+/** 距離の近い順の候補（同じ ID は一番近い顔だけ残す） */
+export function matchFace(card: Float32Array, refs: FaceRefs, top = 5, allowed?: (id: number) => boolean): Candidate[] {
   const sr = smallRefs(refs)
   const sc = new Float32Array(SMALL_LEN)
   shrink(card, 0, sc, 0)
   const pre: { i: number; d: number }[] = []
-  for (let i = 0; i < refs.svtIds.length; i++) {
-    if (allowed && !allowed(refs.svtIds[i])) continue
+  for (let i = 0; i < refs.ids.length; i++) {
+    if (allowed && !allowed(refs.ids[i])) continue
     pre.push({ i, d: distanceN(sc, sr, i * SMALL_LEN, SMALL * SMALL) })
   }
   pre.sort((a, b) => a.d - b.d)
   const best = new Map<number, Candidate>()
   for (const { i } of pre.slice(0, PREFILTER)) {
-    const svtId = refs.svtIds[i]
+    const id = refs.ids[i]
     const d = distance(card, refs.feats, i * FEAT_LEN)
-    const cur = best.get(svtId)
-    if (!cur || d < cur.dist) best.set(svtId, { svtId, face: refs.names[i], dist: d })
+    const cur = best.get(id)
+    if (!cur || d < cur.dist) best.set(id, { id, face: refs.names[i], dist: d })
   }
   return [...best.values()].sort((a, b) => a.dist - b.dist).slice(0, top)
 }

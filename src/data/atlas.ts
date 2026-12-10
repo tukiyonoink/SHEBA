@@ -31,7 +31,7 @@ export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCod
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 6
+const CACHE_VERSION = 7
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -129,20 +129,22 @@ async function staticOrApi<T>(file: string, fromApi: () => Promise<T>): Promise<
 
 /** スクショ取り込み用の顔アイコンの特徴量（同梱データのみ。生成は scripts/face-refs.ts） */
 export interface FaceRefsData {
-  svtIds: number[]
+  /** サーヴァント ID（礼装の場合は礼装 ID） */
+  ids: number[]
   names: string[]
   feats: Uint8Array
 }
 
-export function getFaceRefs(): Promise<FaceRefsData> {
-  return cached('faces', async () => {
+export function getFaceRefs(kind: 'servant' | 'ce' = 'servant'): Promise<FaceRefsData> {
+  const prefix = kind === 'ce' ? 'ce_faces' : 'faces'
+  return cached(prefix, async () => {
     const meta = await getDataMeta()
     const base = staticBase()
     if (!meta || !base) throw new Error('取り込み用のデータがありません（npm run data で生成してください）')
-    const [idx, bin] = await Promise.all([fetch(`${base}faces.json`), fetch(`${base}faces.bin`)])
+    const [idx, bin] = await Promise.all([fetch(`${base}${prefix}.json`), fetch(`${base}${prefix}.bin`)])
     if (!idx.ok || !bin.ok) throw new Error('取り込み用のデータを読み込めませんでした')
-    const { svtIds, names } = (await idx.json()) as { svtIds: number[]; names: string[] }
-    return { svtIds, names, feats: new Uint8Array(await bin.arrayBuffer()) }
+    const { ids, names } = (await idx.json()) as { ids: number[]; names: string[] }
+    return { ids, names, feats: new Uint8Array(await bin.arrayBuffer()) }
   })
 }
 

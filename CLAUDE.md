@@ -18,8 +18,8 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - Vite 8 + React 19 + TypeScript（`erasableSyntaxOnly`：コンストラクタ引数プロパティは不可）、vitest、oxlint、idb-keyval。`vite.config.ts` は `base: './'`。
 - 確認コマンド：`npx tsc -b` / `npm test` / `npm run build`
 - データ：Atlas Academy API（JP）。`npm run data`（= `node scripts/fetch-data.ts`、Node ≥22.18）で、軽量化した JSON を `public/data/JP` に生成する。このディレクトリは gitignore 済みで、CI がビルド時に生成する。サンドボックスで実行するときは `NODE_USE_ENV_PROXY=1` を付ける。
-  - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）、スクショ取り込み用の顔アイコン特徴量（`faces.json` / `faces.bin`）。
-  - 顔アイコン（全再臨・霊衣、約 2000 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。
+  - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）、スクショ取り込み用の顔アイコン特徴量（サーヴァント `faces.json` / `faces.bin`、礼装 `ce_faces.json` / `ce_faces.bin`）。
+  - 顔アイコン（サーヴァントの全再臨・霊衣 約 2000 枚と礼装 約 2700 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。
   - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
 - 探索は Web Worker（`src/search.worker.ts`）で実行する。
 
@@ -38,12 +38,13 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `atlasTypes.ts`
 - `src/ui/`：画面ごとのタブ
   - `QuestTab`、`ServantTab`、`ServantGrid`（絞り込みとクラス別の行表示）、`CeTab`、`MasterTab`、`SettingsTab`、`SearchTab`
-- `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行、画面は `src/ui/ImportPanel.tsx`）
+- `src/import/`：スクショ取り込み（`src/import.worker.ts` で実行。読み取りの共通部分は `src/ui/shotReader.ts`、画面はサーヴァントが `src/ui/ImportPanel.tsx`（スキル強化画面）、礼装が `src/ui/CeImportPanel.tsx`（霊基一覧の概念礼装））。`recognize(img, refs, kind)` の `kind` で切り替える
   - `grid.ts`：カード位置の検出。縦エッジの自己相関で横の間隔（＝表示サイズ、5〜7 列）を求め、縮小エッジ画像にカードの平均形状（`cardTemplate.ts`）を当てて格子の位置を決める
   - `match.ts`：顔の照合。顔アイコンを 16×16 マスの平均色にし、明るさの倍率（中央値）を合わせ、差の小さい 55% のマスだけで距離を取る（文字の重なり・スキル上限の暗転に強い）。8×8 で 150 件に絞ってから精密に比べる
   - `recognize.ts`：1 回目の照合で自信のあるカードを使って位置のずれを補正し、2 回目で全カードを照合する
+  - 礼装：顔の照合と Lv の読み取りはサーヴァントと同じ処理。限凸は Lv の上限が `lvMax` と同じか、上限が読めなければ凸数の星（`ocr.ts` の `readCeMlb`）で判定する。一覧の上端（画面の高さの 24.5%）より上で切れたカードの Lv は読まない（数字が欠けて誤読するため）。礼装ごとにまとめ、枚数はスクショ 1 枚の中の枚数の最大（レベル別に数えた合計の方が多ければそちら）
   - `ocr.ts`：Lv とスキルレベル。白（スキルは黄色も）の連結成分を文字として切り出し、`digitTemplates.ts` と比べる。書式に合わなければ記号から順に最大 2 文字捨てる。「-」（未開放スキル）は 0
-  - テンプレートの作り直し：`SHOTS_DIR=… node scripts/import-templates.ts`（正解は `src/import/__tests__/screenshots.expected.json`）。回帰テストは `SHOTS_DIR=… npx vitest run src/import`。スクショはリポジトリに入れない（個人のもの）
+  - テンプレートの作り直し：`SHOTS_DIR=… node scripts/import-templates.ts`（正解は `src/import/__tests__/screenshots.expected.json`、礼装は `ce-screenshots.expected.json`）。回帰テストは `SHOTS_DIR=… npx vitest run src/import`。スクショはリポジトリに入れない（個人のもの）
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v1` に保存する
 - `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う
 

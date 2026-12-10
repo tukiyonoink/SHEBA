@@ -1,4 +1,4 @@
-// カードの数字（Lv と スキルレベル）を読む。
+// カードの数字（Lv と スキルレベル。礼装は Lv だけ）を読む。
 // 数字は白（スキルは黄色のこともある）で黒い縁取りがあるので、その色の画素の連結成分を 1 文字として切り出し、
 // 縦横を正規化した形をテンプレート（実際のスクショから作ったもの）と比べて文字を決める。
 import { DIGIT_TEMPLATES } from './digitTemplates.ts'
@@ -211,10 +211,41 @@ function parseSkills(s: string): [number, number, number] | undefined {
   return v[1] === 0 && v[2] > 0 ? undefined : v
 }
 
-export function readCardText(img: Img, box: CardBox): { level?: number; maxLevel?: number; skills?: [number, number, number] } {
+export function readCardText(
+  img: Img,
+  box: CardBox,
+  withSkills = true,
+): { level?: number; maxLevel?: number; skills?: [number, number, number] } {
   const lv = parseWith(readBand(img, box, LV_BAND), parseLevel)
-  const skills = parseWith(readBand(img, box, SKILL_BAND), parseSkills)
+  const skills = withSkills ? parseWith(readBand(img, box, SKILL_BAND), parseSkills) : undefined
   return { ...lv, ...(skills ? { skills } : {}) }
 }
 
 export const BANDS = { LV_BAND, SKILL_BAND }
+
+/**
+ * 礼装の凸数の星（レアリティの星の上に並ぶ 4 つ）がすべて点いているか。
+ * 点いた星は黄色、点いていない星は灰色なので、星ごとに黄色い画素の割合を見る。画面外なら undefined
+ */
+export function readCeMlb(img: Img, box: CardBox): boolean | undefined {
+  const y0 = Math.round(box.y + 0.63 * box.h)
+  const y1 = Math.round(box.y + 0.73 * box.h)
+  if (y0 < 0 || y1 > img.height) return undefined
+  for (let k = 0; k < 4; k++) {
+    const x0 = Math.max(0, Math.round(box.x + (0.46 + k * 0.125) * box.w))
+    const x1 = Math.min(img.width, Math.round(box.x + (0.46 + (k + 1) * 0.125) * box.w))
+    let n = 0
+    let lit = 0
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const p = (y * img.width + x) * 4
+        const r = img.data[p]
+        const g = img.data[p + 1]
+        n++
+        if (r > 160 && g > 160 && img.data[p + 2] < 0.6 * Math.min(r, g)) lit++
+      }
+    // 実測では点いた星は 0.09 以上、消えた星は 0.00〜0.01
+    if (!n || lit / n < 0.05) return false
+  }
+  return true
+}

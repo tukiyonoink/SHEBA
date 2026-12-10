@@ -5,6 +5,7 @@ import type { EquipSummary } from '../data/atlas'
 import { buildCe, ceAtk, defaultCeLevel, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
 import type { AppState, CeEntry } from '../store'
+import { CeImportPanel } from './CeImportPanel'
 import { Face, NumberInput, Section, useAsync } from './common'
 import { ClearButton, FilterChips } from './ServantGrid'
 
@@ -80,6 +81,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
     return m
   }, [data])
 
+  const equipMap = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data])
   const registered = useMemo(() => new Set(state.ces.map((c) => c.equipId)), [state.ces])
 
   const groups = useMemo(() => {
@@ -110,6 +112,14 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
 
   return (
     <div>
+      {data && (
+        <Section title="スクショから取り込む">
+          <p className="muted">
+            ゲームの「霊基一覧」の概念礼装のスクショ（並び順・アイコンの大きさは何でも可）を選ぶと、礼装・レベル・限凸を読み取ります。複数枚まとめて選べます。
+          </p>
+          <CeImportPanel owned={state.ces} equips={equipMap} onApply={setCes} />
+        </Section>
+      )}
       <Section title="所持概念礼装">
         <p className="muted">
           アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。未登録の枠は「自由枠」（ATK 0）として扱い、未凸の礼装は Lv1 の ATK

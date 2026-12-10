@@ -1,13 +1,11 @@
 // スクショ（スキル強化画面）からの取り込み。
 // 読み取った結果を一覧で確認・修正してから、所持サーヴァントに登録（既存なら Lv・スキルを更新）する。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
-import { getFaceRefs } from '../data/atlas'
-import type { ImportRequest, ImportResponse } from '../import.worker'
-import type { RecognizedCard } from '../import/recognize'
 import type { ServantEntry } from '../store'
 import { newServantEntry } from '../store'
 import { Face, NumberInput } from './common'
+import { useShotReader } from './shotReader'
 
 interface Item {
   key: number
@@ -34,29 +32,6 @@ function statusOf(item: Item, owned: ServantEntry[]): Status {
 
 const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '更新', same: '変更なし' }
 
-/** 画像ファイルを RGBA にする */
-async function decode(file: File): Promise<{ canvas: HTMLCanvasElement; data: ImageData }> {
-  const bmp = await createImageBitmap(file)
-  const canvas = document.createElement('canvas')
-  canvas.width = bmp.width
-  canvas.height = bmp.height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('画像を読み込めません')
-  ctx.drawImage(bmp, 0, 0)
-  bmp.close()
-  return { canvas, data: ctx.getImageData(0, 0, canvas.width, canvas.height) }
-}
-
-function cropThumb(src: HTMLCanvasElement, c: RecognizedCard): string {
-  const w = 72
-  const h = Math.round((w * c.box.h) / c.box.w)
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  canvas.getContext('2d')?.drawImage(src, c.box.x, c.box.y, c.box.w, c.box.h, 0, 0, w, h)
-  return canvas.toDataURL('image/jpeg', 0.8)
-}
-
 export function ImportPanel({
   owned,
   byId,
@@ -70,49 +45,23 @@ export function ImportPanel({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const workerRef = useRef<Worker | null>(null)
   const keyRef = useRef(0)
-  useEffect(() => () => workerRef.current?.terminate(), [])
+  const read = useShotReader('servant')
 
   const run = async (files: File[]) => {
     setError('')
     setMessage('')
     try {
-      setBusy('準備中…')
-      if (!workerRef.current) {
-        const refs = await getFaceRefs()
-        const w = new Worker(new URL('../import.worker.ts', import.meta.url), { type: 'module' })
-        w.postMessage({ type: 'refs', refs } satisfies ImportRequest)
-        workerRef.current = w
-      }
-      const worker = workerRef.current
-      const found: Item[] = []
-      for (let i = 0; i < files.length; i++) {
-        setBusy(`読み取り中… ${i + 1} / ${files.length} 枚目`)
-        const { canvas, data } = await decode(files[i])
-        const cards = await new Promise<RecognizedCard[]>((resolve, reject) => {
-          worker.onmessage = (ev: MessageEvent<ImportResponse>) => {
-            const m = ev.data
-            if (m.type === 'result') resolve(m.cards)
-            else reject(new Error(m.message))
-          }
-          worker.postMessage(
-            { type: 'image', id: i, width: data.width, height: data.height, data: data.data } satisfies ImportRequest,
-            [data.data.buffer],
-          )
-        })
-        for (const c of cards)
-          found.push({
-            key: ++keyRef.current,
-            svtId: c.candidates[0].svtId,
-            candidates: c.candidates.map((x) => x.svtId),
-            confident: c.confident,
-            level: c.level,
-            skills: c.skills,
-            thumb: cropThumb(canvas, c),
-            include: true,
-          })
-      }
+      const found: Item[] = (await read(files, setBusy)).map(({ card: c, thumb }) => ({
+        key: ++keyRef.current,
+        svtId: c.candidates[0].id,
+        candidates: c.candidates.map((x) => x.id),
+        confident: c.confident,
+        level: c.level,
+        skills: c.skills,
+        thumb,
+        include: true,
+      }))
       setItems((prev) => merge([...prev, ...found]))
       if (!found.length) setMessage('サーヴァントのカードが見つかりませんでした。スキル強化画面のスクショか確認してください。')
     } catch (e) {

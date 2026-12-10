@@ -1,9 +1,9 @@
-// スクショ 1 枚からサーヴァント・レベル・スキルレベルを読み取る
+// スクショ 1 枚からサーヴァント（スキル強化画面）または礼装（霊基一覧）と、レベル・スキルレベルを読み取る
 import { detectGrid } from './grid.ts'
 import type { CardBox, Img } from './grid.ts'
 import { cardFeature, distance, faceBox, FEAT_LEN, matchFace, regionFeature } from './match.ts'
 import type { Candidate, FaceRefs } from './match.ts'
-import { readCardText } from './ocr.ts'
+import { BANDS, readCardText, readCeMlb } from './ocr.ts'
 
 export interface RecognizedCard {
   box: CardBox
@@ -14,6 +14,8 @@ export interface RecognizedCard {
   maxLevel?: number
   /** スキルレベル（未開放は 0） */
   skills?: [number, number, number]
+  /** 礼装の凸数の星がすべて点いているか（礼装のみ） */
+  mlbStars?: boolean
 }
 
 /** この距離より遠ければカードとみなさない */
@@ -56,7 +58,12 @@ function refineOffset(img: Img, refs: FaceRefs, sure: { box: CardBox; c: Candida
   return { dx: med(dxs), dy: med(dys) }
 }
 
-export function recognize(img: Img, refs: FaceRefs): RecognizedCard[] {
+/** 霊基一覧で、カードの一覧が始まる位置（画面の高さに対する比）。これより上はタブなどに隠れる */
+const CE_LIST_TOP = 0.245
+
+export type CardKind = 'servant' | 'ce'
+
+export function recognize(img: Img, refs: FaceRefs, kind: CardKind = 'servant'): RecognizedCard[] {
   const grid = detectGrid(img)
   if (!grid) return []
   // 1 回目：大まかな位置で照合し、自信のあるカードで位置を補正する
@@ -66,12 +73,16 @@ export function recognize(img: Img, refs: FaceRefs): RecognizedCard[] {
   const out: RecognizedCard[] = []
   for (const b of grid.cards) {
     const box = { ...b, x: b.x + dx, y: b.y + dy }
-    // 縦の補正で画面から大きくはみ出したカードは除く
-    if (Math.min(img.height, box.y + box.h) - Math.max(0, box.y) < box.h * 0.75) continue
+    // 縦の補正で画面から大きくはみ出したカードは除く（礼装は Lv が上にあるので半分見えていればよい）
+    const minVisible = kind === 'ce' ? 0.55 : 0.75
+    if (Math.min(img.height, box.y + box.h) - Math.max(0, box.y) < box.h * minVisible) continue
     const candidates = matchFace(cardFeature(img, box), refs, 5)
     if (!candidates.length || candidates[0].dist > MAX_DIST) continue
-    const text = readCardText(img, box)
-    out.push({ box, candidates, confident: isSure(candidates), ...text })
+    let text = readCardText(img, box, kind === 'servant')
+    // 一覧の上端で切れたカードは Lv の数字が欠けて別の数字に読めることがあるので読まない
+    if (kind === 'ce' && box.y + BANDS.LV_BAND.y0 * box.h < CE_LIST_TOP * img.height) text = {}
+    const mlbStars = kind === 'ce' ? readCeMlb(img, box) : undefined
+    out.push({ box, candidates, confident: isSure(candidates), ...text, ...(mlbStars !== undefined ? { mlbStars } : {}) })
   }
   return out
 }
