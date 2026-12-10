@@ -161,7 +161,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       owned = owned.map((e) => {
         if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
-        if (e.svtId === ARASH) return { ...e, npLevel: 5, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === ARASH) return { ...e, npLevel: 5, fou: 1000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
       })
       state = { ...state, owned: c.tweak(owned) }
@@ -290,7 +290,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
       owned: [...byId.values()].map((e) => {
         if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
-        if (e.svtId === ARASH) return { ...e, npLevel: 5, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === ARASH) return { ...e, npLevel: 5, fou: 1000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
       }),
     }
