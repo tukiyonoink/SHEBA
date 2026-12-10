@@ -75,6 +75,8 @@ export interface NiceServant {
   hitsDistribution: Record<string, number[]>
   atkGrowth: number[]
   lvMax: number
+  /** 編成コスト */
+  cost: number
   skills: NiceSkill[]
   classPassive: NiceSkill[]
   appendPassive: { num: number; skill: NiceSkill }[]
@@ -107,6 +109,8 @@ export interface NiceEquip {
   atkBase: number
   atkMax: number
   lvMax: number
+  /** 編成コスト */
+  cost: number
   /** svtEquipFriendShip = 絆礼装 */
   flag?: string
   skills: NiceSkill[]

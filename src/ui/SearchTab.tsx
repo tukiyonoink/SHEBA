@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { SkillUse } from '../engine/battle'
-import { compareSolutions } from '../engine/search'
+import { compareSolutions, planCost } from '../engine/search'
 import type { SearchProgress, Solution } from '../engine/search'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
@@ -176,6 +176,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
         </div>
         <div className="metrics">
           <span>約 {m.seconds} 秒</span>
+          <span title="サポートとその礼装を除く。自由枠の礼装は含まない">コスト {planCost(p)}</span>
           {m.orderChange > 0 && <span>オーダーチェンジ {m.orderChange} 回</span>}
           <span>スキル {m.skills} 回</span>
           <span>宝具 {m.npCount} 回</span>

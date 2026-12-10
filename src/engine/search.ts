@@ -28,6 +28,8 @@ export interface SearchSettings extends SimOptions {
   criteria: Criterion[]
   /** 礼装スキルのオーダーチェンジを使う編成も探す */
   allowOrderChange: boolean
+  /** 編成コストの上限（0 = 制限なし）。サポートとその礼装は数えない */
+  maxCost?: number
 }
 
 export interface CePoolEntry {
@@ -153,7 +155,7 @@ function makeVirtualCe(pool: CeSpec[]): CeSpec {
     if (e.kind === 'buff') effects.push({ ...e, target: 'self', cond: { ...e.cond, holder: [] } })
     else if (e.kind === 'gainNp') effects.push({ ...e, target: 'self' })
   }
-  return { key: 'virtual', equipId: 0, name: 'virtual', atk, mlb: true, effects, relevant: true }
+  return { key: 'virtual', equipId: 0, name: 'virtual', atk, cost: 0, mlb: true, effects, relevant: true }
 }
 
 function* combinations<T>(arr: T[], k: number, start = 0, acc: T[] = []): Generator<T[]> {
@@ -187,6 +189,26 @@ function planSignature(p: Plan): string {
   const units = p.units.map((u, i) => `${u.key}|${p.ces[i]?.key ?? '-'}`)
   const uses = [...p.skillUses].map(skillKey).sort()
   return `${units.join(',')}#${p.mc?.key ?? '-'}#${p.npOrder.map((o) => o.join('.')).join('/')}#${uses.join(',')}`
+}
+
+/** 編成コスト（サポートとその礼装は数えない。オーダーチェンジの控えは数える） */
+export function planCost(p: Pick<Plan, 'units' | 'ces'>): number {
+  let c = 0
+  p.units.forEach((u, i) => {
+    if (u.isSupport) return
+    c += (u.cost ?? 0) + (p.ces[i]?.cost ?? 0)
+  })
+  return c
+}
+
+function unitsCost(units: UnitSpec[]): number {
+  let c = 0
+  for (const u of units) if (!u.isSupport) c += u.cost ?? 0
+  return c
+}
+
+function costLimit(settings: SearchSettings): number {
+  return settings.maxCost && settings.maxCost > 0 ? settings.maxCost : Infinity
 }
 
 function cloneplan(p: Plan): Plan {
@@ -342,6 +364,7 @@ export class Planner {
     }
 
     if (allowCe) {
+      const room = costLimit(this.input.settings) - planCost(plan)
       const usedCount = new Map<number, number>()
       plan.units.forEach((u, i) => {
         const ce = plan.ces[i]
@@ -357,6 +380,7 @@ export class Planner {
           const sharesBuff = ce.effects.some((e) => e.target === 'ptAll' || e.target === 'ptOther')
           if (!isNper && !sharesBuff) continue
           if (gaugeFail && !ce.effects.some(isGaugeEffect)) continue
+          if (!u.isSupport && (ce.cost ?? 0) > room) continue
           const p = cloneplan(plan)
           p.ces[i] = ce
           out.push(p)
@@ -489,11 +513,15 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
   const planner = new Planner(input, cePool, input.supportCes)
 
-  // 前衛候補の組み合わせ：サポートは 0〜1 騎
+  // 前衛候補の組み合わせ：サポートは 0〜1 騎。コスト上限を超える組み合わせは除く（礼装は後で余りの範囲で付ける）
+  const maxCost = costLimit(settings)
   const parties: UnitSpec[][] = []
-  for (const trio of combinations(owned, 3)) parties.push(trio)
-  for (const sup of supports) for (const pair of combinations(owned, 2)) parties.push([sup, ...pair])
-  for (const sup of supports) if (owned.length < 2) parties.push([sup, ...owned])
+  const addParty = (p: UnitSpec[]) => {
+    if (unitsCost(p) <= maxCost) parties.push(p)
+  }
+  for (const trio of combinations(owned, 3)) addParty(trio)
+  for (const sup of supports) for (const pair of combinations(owned, 2)) addParty([sup, ...pair])
+  for (const sup of supports) if (owned.length < 2) addParty([sup, ...owned])
 
   const waveCount = input.quest.waves.length
   const ocMcs = settings.allowOrderChange ? input.mcs.filter((m) => m.skills.some((s) => s.orderChange)) : []
@@ -589,6 +617,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         // 宝具も役に立つスキルも無い騎を控えに入れても意味がない
         if (!back.np.damaging && !back.skills.some((s) => s.relevant)) continue
         const units = [...front, back]
+        if (unitsCost(units) > maxCost) continue
         for (let out = 0; out < FRONT_SIZE; out++) {
           if (front[out].isSupport) continue
           for (let swapTurn = 2; swapTurn <= waveCount; swapTurn++) {

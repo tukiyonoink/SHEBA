@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { clearCache } from '../data/atlas'
 import { CRITERION_LABEL } from '../engine/search'
 import type { AppState, Settings } from '../store'
-import { exportState, importState } from '../store'
+import { costForMasterLevel, exportState, importState } from '../store'
 import { NumberInput, Section } from './common'
 
 export function SettingsTab({
@@ -18,6 +18,7 @@ export function SettingsTab({
   const set = (p: Partial<Settings>) => update((st) => ({ ...st, settings: { ...st.settings, ...p } }))
   const fileRef = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState('')
+  const [masterLv, setMasterLv] = useState(200)
 
   const move = (i: number, d: number) => {
     const c = [...s.criteria]
@@ -52,6 +53,26 @@ export function SettingsTab({
             />
             オーダーチェンジ（礼装スキル）で控えと入れ替える編成も探す（前衛 3 騎＋控え 1 騎・1 回のみ。サポートは入れ替えない前提）
           </label>
+          <span className="row wrap">
+            <label title="サポートとその礼装は数えません。0 にすると制限なし">
+              コスト上限
+              <NumberInput value={s.maxCost} min={0} max={200} width={64} onChange={(v) => set({ maxCost: v })} />
+            </label>
+            <label title="マスターレベルを入れると、そのレベルのコスト上限を設定します">
+              マスター Lv から計算
+              <NumberInput
+                value={masterLv}
+                min={1}
+                max={200}
+                width={64}
+                onChange={(v) => {
+                  setMasterLv(v)
+                  set({ maxCost: costForMasterLevel(v) })
+                }}
+              />
+            </label>
+            <small className="muted">（Lv150 で 113、Lv200 で最大の 118。0 にすると制限なし）</small>
+          </span>
           <label>
             1 Wave あたりの宝具の最大数
             <NumberInput value={s.maxNpPerWave} min={1} max={3} width={44} onChange={(v) => set({ maxNpPerWave: v })} />

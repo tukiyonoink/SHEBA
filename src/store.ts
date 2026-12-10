@@ -44,6 +44,8 @@ export interface Settings {
   supportCeFromOwned: boolean
   /** 礼装スキルのオーダーチェンジを使う編成も探す */
   allowOrderChange: boolean
+  /** 編成コストの上限（0 = 制限なし）。サポートとその礼装は数えない */
+  maxCost: number
 }
 
 export interface QuestRef {
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   criteria: ['orderChange', 'time', 'skills', 'freeCe', 'npCount'],
   supportCeFromOwned: true,
   allowOrderChange: true,
+  maxCost: 118,
 }
 
 /** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */
@@ -110,6 +113,24 @@ export function defaultState(): AppState {
     customWaves: null,
     settings: DEFAULT_SETTINGS,
   }
+}
+
+// マスターレベルとコスト上限の対応（ゲームデータ NiceUserLevel の maxCost が変わるレベル）
+const COST_STEPS: [number, number][] = [
+  [1, 56], [3, 57], [5, 58], [7, 59], [9, 60], [11, 61], [13, 62], [15, 63], [17, 64], [19, 65],
+  [21, 66], [23, 67], [25, 68], [27, 69], [29, 70], [31, 71], [33, 72], [35, 73], [37, 74], [39, 75],
+  [41, 76], [43, 77], [45, 78], [47, 79], [49, 80], [51, 81], [53, 82], [55, 83], [57, 84], [59, 85],
+  [61, 86], [63, 87], [65, 88], [67, 89], [69, 90], [71, 91], [73, 92], [75, 93], [77, 94], [79, 95],
+  [81, 96], [83, 97], [85, 98], [87, 99], [89, 100], [92, 101], [95, 102], [98, 103], [101, 104], [104, 105],
+  [107, 106], [111, 107], [115, 108], [119, 109], [123, 110], [127, 111], [140, 112], [150, 113], [160, 114], [170, 115],
+  [180, 116], [190, 117], [200, 118],
+]
+
+/** マスターレベルでのコスト上限 */
+export function costForMasterLevel(level: number): number {
+  let cost = COST_STEPS[0][1]
+  for (const [lv, c] of COST_STEPS) if (level >= lv) cost = c
+  return cost
 }
 
 const KEY = 'sheba:state:v1'

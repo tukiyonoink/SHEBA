@@ -17,6 +17,8 @@ export interface EquipSummary {
   rarity: number
   atkBase: number
   atkMax: number
+  /** 編成コスト（古いキャッシュには無い） */
+  cost?: number
   skills: NiceSkill[]
   face?: string
   /** 絆礼装 */
@@ -93,6 +95,7 @@ export function slimServant(s: NiceServant): NiceServant {
     hitsDistribution: s.hitsDistribution,
     atkGrowth: s.atkGrowth,
     lvMax: s.lvMax,
+    cost: s.cost,
     skills: s.skills.map((x) => slimSkill(x)),
     classPassive: s.classPassive.map((x) => slimSkill(x)),
     appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: slimSkill(a.skill) })),
@@ -153,6 +156,7 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     rarity: e.rarity,
     atkBase: e.atkBase,
     atkMax: e.atkMax,
+    cost: e.cost,
     skills: e.skills.map((s) => slimSkill(s, true)),
     face: e.extraAssets?.faces?.equip ? Object.values(e.extraAssets.faces.equip)[0] : undefined,
     ...(e.flag === 'svtEquipFriendShip' ? { bond: true } : {}),

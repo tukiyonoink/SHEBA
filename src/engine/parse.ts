@@ -236,6 +236,10 @@ export interface ClassBoardInput {
 
 export const DEFAULT_NP_SECONDS = 15
 
+// データにコストが無いとき（古いキャッシュ）のレアリティ別の値
+const SERVANT_COST: Record<number, number> = { 5: 16, 4: 12, 3: 7, 2: 4, 1: 3, 0: 4 }
+const CE_COST: Record<number, number> = { 5: 12, 4: 9, 3: 5, 2: 3, 1: 1 }
+
 export function buildUnit(
   key: string,
   svt: NiceServant,
@@ -304,6 +308,7 @@ export function buildUnit(
     attribute: svt.attribute,
     traits: svt.traits.map((t) => t.id),
     atk: baseAtk + build.fouAtk,
+    cost: svt.cost ?? SERVANT_COST[svt.rarity] ?? 16,
     isSupport,
     cards: svt.cards.map((c) => CARD_ID_TO_TYPE[c]).filter((c): c is CardType => !!c),
     cardHits,
@@ -343,6 +348,7 @@ export function buildCe(e: EquipSummary, mlb: boolean): CeSpec {
     face: e.face,
     // 礼装レベルは入力しないので、凸済みは最大 ATK、未凸は Lv1 の ATK（保守的）
     atk: mlb ? e.atkMax : e.atkBase,
+    cost: e.cost ?? CE_COST[e.rarity] ?? 12,
     mlb,
     effects,
     relevant: effects.some(isRelevantEffect),

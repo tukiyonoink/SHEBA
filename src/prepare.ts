@@ -81,6 +81,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       maxResults: state.settings.maxResults,
       criteria: state.settings.criteria,
       allowOrderChange: state.settings.allowOrderChange,
+      maxCost: state.settings.maxCost,
     },
   }
 }

@@ -112,6 +112,8 @@ export interface UnitSpec {
   attribute: string
   traits: number[]
   atk: number
+  /** 編成コスト（サポートは数えない） */
+  cost: number
   isSupport: boolean
   cards: CardType[]
   cardHits: Record<CardType, number[]>
@@ -133,6 +135,8 @@ export interface CeSpec {
   name: string
   face?: string
   atk: number
+  /** 編成コスト（サポートの礼装は数えない） */
+  cost: number
   mlb: boolean
   effects: Effect[]
   /** 計算に影響する効果を含むか */
