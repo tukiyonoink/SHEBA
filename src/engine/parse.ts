@@ -29,6 +29,8 @@ export const ALLY_BUFF_TYPES = new Set([
   'upCommandnp',
   'upNpdamage',
   'downNpdamage',
+  // 宝具威力アップブースト（オベロン S3 など）：宝具威力アップの値を増やす
+  'boostNpdamage',
   'upDamage',
   'downDamage',
   'upDamageIndividuality',
@@ -181,7 +183,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
       {
         kind: 'buff',
         target,
-        buffType: buff.type,
+        buffType: buff.type === 'buffRate' && boostsNpDamage(buff) ? 'boostNpdamage' : buff.type,
         value: num(sval.Value, 0),
         turn: num(sval.Turn, -1),
         count: num(sval.Count, -1),
@@ -285,6 +287,12 @@ export const DEFAULT_NP_SECONDS = 15
 // データにコストが無いとき（古いキャッシュ）のレアリティ別の値
 const SERVANT_COST: Record<number, number> = { 5: 16, 4: 12, 3: 7, 2: 4, 1: 3, 0: 4 }
 const CE_COST: Record<number, number> = { 5: 12, 4: 9, 3: 5, 2: 3, 1: 1 }
+
+/** buffRate（バフ強化）の対象が「宝具威力アップ」（バフ特性 3030）か */
+function boostsNpDamage(buff: { script?: Record<string, unknown> }): boolean {
+  const list = buff.script?.UpBuffRateBuffIndiv
+  return Array.isArray(list) && list.some((x) => (x as { id?: number })?.id === 3030)
+}
 
 export function buildUnit(
   key: string,

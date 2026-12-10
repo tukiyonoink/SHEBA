@@ -252,7 +252,10 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     -1000,
     10000,
   )
-  const npDmg = p.isNp ? clamp(mine(['upNpdamage', 'downNpdamage']), -1000, 5000) : 0
+  // 宝具威力アップブースト：宝具威力アップ（正の値）が (1000 + ブースト) / 1000 倍になる
+  const npUp = p.isNp ? mine(['upNpdamage']) : 0
+  const npBoost = p.isNp && npUp > 0 ? Math.max(mine(['boostNpdamage']), 0) : 0
+  const npDmg = p.isNp ? clamp(Math.floor((npUp * (1000 + npBoost)) / 1000) + mine(['downNpdamage']), -1000, 5000) : 0
   const critDmg = p.crit ? clamp(mine(['upCriticaldamage', 'downCriticaldamage']), -1000, 5000) : 0
   const special = mine(['upDamageSpecial'])
   const flat = mine(['addDamage', 'subDamage'])

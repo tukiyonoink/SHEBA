@@ -90,6 +90,7 @@ function isDamageBuff(e: Effect): boolean {
       'upCommandall',
       'upCommandatk',
       'upNpdamage',
+      'boostNpdamage',
       'upDamage',
       'upDamageIndividuality',
       'upDamageIndividualityActiveonly',
