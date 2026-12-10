@@ -12,6 +12,8 @@ export interface ServantEntry {
   /** アペンドスキル 1〜5 のレベル（0 = 未開放） */
   appends: [number, number, number, number, number]
   fou: number
+  /** グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）。未設定は false */
+  grand?: boolean
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */
@@ -92,6 +94,9 @@ export const DEFAULT_SETTINGS: Settings = {
   allowOrderChange: true,
   maxCost: 118,
 }
+
+/** グランドサーヴァントに指定したときの ATK の上乗せ */
+export const GRAND_ATK = 1000
 
 /** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */
 const DEFAULT_SUPPORT_IDS = [504500, 503900, 604200, 2800100, 501900, 500800, 901400]

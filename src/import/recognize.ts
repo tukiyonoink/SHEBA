@@ -3,6 +3,7 @@ import { detectGrid } from './grid.ts'
 import type { CardBox, Img } from './grid.ts'
 import { cardFeature, distance, faceBox, FEAT_LEN, matchFace, regionFeature } from './match.ts'
 import type { Candidate, FaceRefs } from './match.ts'
+import { grandScore, GRAND_THRESHOLD } from './grand.ts'
 import { BANDS, readCardText, readCeMlb } from './ocr.ts'
 
 export interface RecognizedCard {
@@ -16,6 +17,8 @@ export interface RecognizedCard {
   skills?: [number, number, number]
   /** 礼装の凸数の星がすべて点いているか（礼装のみ） */
   mlbStars?: boolean
+  /** グランドサーヴァント（枠が青い。サーヴァントのみ） */
+  grand?: boolean
 }
 
 /** この距離より遠ければカードとみなさない */
@@ -82,7 +85,8 @@ export function recognize(img: Img, refs: FaceRefs, kind: CardKind = 'servant'):
     // 一覧の上端で切れたカードは Lv の数字が欠けて別の数字に読めることがあるので読まない
     if (kind === 'ce' && box.y + BANDS.LV_BAND.y0 * box.h < CE_LIST_TOP * img.height) text = {}
     const mlbStars = kind === 'ce' ? readCeMlb(img, box) : undefined
-    out.push({ box, candidates, confident: isSure(candidates), ...text, ...(mlbStars !== undefined ? { mlbStars } : {}) })
+    const grand = kind === 'servant' ? grandScore(img, box) > GRAND_THRESHOLD : undefined
+    out.push({ box, candidates, confident: isSure(candidates), ...text, ...(mlbStars !== undefined ? { mlbStars } : {}), ...(grand !== undefined ? { grand } : {}) })
   }
   return out
 }

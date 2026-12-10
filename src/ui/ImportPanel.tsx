@@ -16,6 +16,8 @@ interface Item {
   confident: boolean
   level?: number
   skills?: [number, number, number]
+  /** グランドサーヴァント（枠が青い） */
+  grand?: boolean
   /** 読み取ったカードの絵 */
   thumb: string
   include: boolean
@@ -28,7 +30,8 @@ function statusOf(item: Item, owned: ServantEntry[]): Status {
   if (!e) return 'new'
   const sameLv = item.level === undefined || item.level === e.level
   const sameSk = !item.skills || item.skills.every((v, i) => v === e.skills[i])
-  return sameLv && sameSk ? 'same' : 'update'
+  const sameGrand = item.grand === undefined || item.grand === !!e.grand
+  return sameLv && sameSk && sameGrand ? 'same' : 'update'
 }
 
 const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '更新', same: '変更なし' }
@@ -60,6 +63,7 @@ export function ImportPanel({
         confident: c.confident,
         level: c.level,
         skills: c.skills,
+        grand: c.grand,
         thumb,
         include: true,
       }))
@@ -89,6 +93,7 @@ export function ImportPanel({
         const p: Partial<ServantEntry> = {}
         if (x.level !== undefined) p.level = x.level
         if (x.skills) p.skills = x.skills
+        if (x.grand !== undefined) p.grand = x.grand
         if (i >= 0) out[i] = { ...out[i], ...p }
         else out.push({ ...newServantEntry(x.svtId, false, defaultNpLevel(byId.get(x.svtId)), byId.get(x.svtId)?.rarity), ...p })
       }
@@ -171,6 +176,10 @@ export function ImportPanel({
                           />
                         ))}
                       </label>
+                      <label title="グランドサーヴァント（枠が青いカードを自動で判定）">
+                        <input type="checkbox" checked={!!x.grand} onChange={(e) => patch(x.key, { grand: e.target.checked })} />
+                        グランド
+                      </label>
                       {st && <span className={`import-status ${st}`}>{STATUS_LABEL[st]}</span>}
                       {!x.confident && <span className="import-status warn">要確認</span>}
                       {(x.level === undefined || !x.skills) && <span className="import-status warn">数字を読めず</span>}
@@ -199,7 +208,11 @@ function merge(items: Item[]): Item[] {
     if (i === undefined) {
       bySvt.set(x.svtId, out.length)
       out.push(x)
-    } else if (score(x) > score(out[i])) out[i] = x
+    } else {
+      const grand = x.grand || out[i].grand
+      if (score(x) > score(out[i])) out[i] = x
+      if (grand !== undefined) out[i] = { ...out[i], grand }
+    }
   }
   return out
 }

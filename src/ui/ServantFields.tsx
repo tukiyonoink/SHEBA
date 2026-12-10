@@ -21,6 +21,7 @@ export function ServantFields({
   onPatch,
   onDelete,
   label,
+  otherGrand,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -29,6 +30,8 @@ export function ServantFields({
   onDelete: () => void
   /** 名前の後ろに付ける見出し（「2 騎目」など） */
   label?: ReactNode
+  /** 別にグランドに指定されているサーヴァントの名前（あれば警告する） */
+  otherGrand?: string
 }) {
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
@@ -106,10 +109,15 @@ export function ServantFields({
           ))}
         </span>
       </div>
+      {e.grand && otherGrand && <p className="error">グランドにできるのは 1 騎だけです（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
         <label>
           ATKフォウ
-          <NumberInput value={e.fou} min={0} max={2000} width={64} onChange={(v) => onPatch({ fou: v })} />
+          <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />
+        </label>
+        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
+          <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
+          グランド
         </label>
         <label title="宝具演出の秒数。空欄なら設定の既定値を使います。">
           宝具秒数

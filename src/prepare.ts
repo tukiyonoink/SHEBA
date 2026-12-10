@@ -13,6 +13,7 @@ import type { ClassBoardInput } from './engine/parse'
 import { questFromPhase } from './engine/quest'
 import type { SearchInput } from './engine/search'
 import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
+import { GRAND_ATK } from './store'
 import type { AppState, ServantEntry } from './store'
 
 export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
@@ -100,7 +101,7 @@ function toBuild(e: ServantEntry, state: AppState) {
     npLevel: e.npLevel,
     skillLevels: e.skills,
     appendLevels: e.appends,
-    fouAtk: e.fou,
+    fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
     npSeconds: e.npSeconds ?? state.settings.defaultNpSeconds,
   }
 }

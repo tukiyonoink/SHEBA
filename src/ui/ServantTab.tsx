@@ -111,6 +111,10 @@ export function ServantTab({
       servant={byId.get(e.svtId)}
       label={label}
       defaultNpSeconds={state.settings.defaultNpSeconds}
+      otherGrand={(() => {
+        const g = list.find((x) => x.grand && x.uid !== e.uid)
+        return g ? (byId.get(g.svtId)?.name ?? String(g.svtId)) : undefined
+      })()}
       onPatch={(p) => patch(e.uid, p)}
       onDelete={() => {
         const b = byId.get(e.svtId)

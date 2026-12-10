@@ -223,8 +223,17 @@ export function detectGrid(img: Img): Grid | null {
   const top = points.map((p) => p.v).sort((p, q) => q - p)
   const ref = top[Math.min(4, top.length - 1)]
   const th = Math.max(0.15, ref * 0.3)
-  const cols = new Set(points.filter((p) => p.v >= th).map((p) => p.col))
-  const rows = new Set(points.filter((p) => p.v >= th).map((p) => p.row))
+  // 列・行は連続しているので、一致のあった最小〜最大の間を埋める（グランドの青い枠などで、列全体の一致が弱いことがある）
+  const strong = points.filter((p) => p.v >= th)
+  const range = (key: 'col' | 'row') => {
+    const set = new Set<number>()
+    if (!strong.length) return set
+    const vals = strong.map((p) => p[key])
+    for (let i = Math.min(...vals); i <= Math.max(...vals); i++) set.add(i)
+    return set
+  }
+  const cols = range('col')
+  const rows = range('row')
   const cards: CardBox[] = []
   for (const p of points) {
     if (!cols.has(p.col) || !rows.has(p.row)) continue
