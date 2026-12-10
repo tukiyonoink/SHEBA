@@ -1,8 +1,14 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BasicServant } from '../data/atlasTypes'
 import type { AppState, ServantEntry } from '../store'
 import { newServantEntry } from '../store'
-import { CLASS_LABEL, Face, NumberInput, Section, useBasicServants } from './common'
+import { CLASS_LABEL, Face, Section, useBasicServants } from './common'
+import { ServantFields } from './ServantFields'
 import { ServantGrid } from './ServantGrid'
+
+/** 画面下に数秒だけ出す通知（登録直後の「詳細を入力」、解除直後の「元に戻す」） */
+type Toast = { key: number; text: string; action: string; run: () => void }
+const TOAST_MS = 5000
 
 type Mode = 'owned' | 'supports'
 
@@ -47,18 +53,75 @@ export function ServantTab({
     [list, byId],
   )
   const isSupport = mode === 'supports'
+  /** 詳細シートで開いているサーヴァント */
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const toastKey = useRef(0)
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(null), TOAST_MS)
+    return () => window.clearTimeout(t)
+  }, [toast])
+  useEffect(() => {
+    if (detailId === null) return
+    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && setDetailId(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [detailId])
+  const showToast = (t: Omit<Toast, 'key'>) => setToast({ ...t, key: ++toastKey.current })
+
+  // 宝具レベルが 2 以上ならアイコンに表示する（同じサーヴァントが複数なら最大値）
+  const badges = useMemo(() => {
+    const m = new Map<number, string>()
+    const max = new Map<number, number>()
+    for (const e of list) max.set(e.svtId, Math.max(max.get(e.svtId) ?? 0, e.npLevel))
+    for (const [id, np] of max) if (np > 1) m.set(id, `宝${np}`)
+    return m
+  }, [list])
 
   const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, [mode]: fn(s[mode]) }))
   const patch = (uid: string, p: Partial<ServantEntry>) => setList((l) => l.map((e) => (e.uid === uid ? { ...e, ...p } : e)))
+
+  const toggle = (b: BasicServant, registered: boolean) => {
+    if (registered) {
+      const removed = list.filter((x) => x.svtId === b.id)
+      setList((l) => l.filter((x) => x.svtId !== b.id))
+      if (detailId === b.id) setDetailId(null)
+      showToast({
+        text: `${b.name} を解除しました`,
+        action: '元に戻す',
+        run: () => setList((l) => [...l.filter((x) => x.svtId !== b.id), ...removed]),
+      })
+    } else {
+      setList((l) => [...l, newServantEntry(b.id, isSupport)])
+      showToast({ text: `${b.name} を登録しました`, action: '詳細を入力', run: () => setDetailId(b.id) })
+    }
+  }
+  const openDetail = (b: BasicServant) => {
+    if (!selectedMap.has(b.id)) setList((l) => [...l, newServantEntry(b.id, isSupport)])
+    setToast(null)
+    setDetailId(b.id)
+  }
+  const fields = (e: ServantEntry) => (
+    <ServantFields
+      entry={e}
+      rarity={byId.get(e.svtId)?.rarity}
+      defaultNpSeconds={state.settings.defaultNpSeconds}
+      onPatch={(p) => patch(e.uid, p)}
+      onDelete={() => setList((l) => l.filter((x) => x.uid !== e.uid))}
+    />
+  )
+  const detail = detailId === null ? undefined : byId.get(detailId)
+  const detailEntries = list.filter((e) => e.svtId === detailId)
 
   return (
     <div>
       <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
         <ServantGrid
           selected={selectedMap}
-          onToggle={(b, registered) =>
-            setList((l) => (registered ? l.filter((x) => x.svtId !== b.id) : [...l, newServantEntry(b.id, isSupport)]))
-          }
+          onToggle={toggle}
+          onDetail={openDetail}
+          badges={badges}
           onClear={(ids) => setList((l) => l.filter((x) => !ids.includes(x.svtId)))}
           pinned={isSupport ? COMMON_SUPPORTS : undefined}
           pinnedTitle="よく使うサポート"
@@ -84,73 +147,7 @@ export function ServantTab({
                     </small>
                   </div>
                 </div>
-                <div className="svt-fields">
-                  <label>
-                    使う
-                    <input type="checkbox" checked={e.enabled} onChange={(ev) => patch(e.uid, { enabled: ev.target.checked })} />
-                  </label>
-                  <label>
-                    Lv
-                    <NumberInput value={e.level} min={1} max={120} onChange={(v) => patch(e.uid, { level: v })} />
-                  </label>
-                  <label>
-                    宝具Lv
-                    <NumberInput value={e.npLevel} min={1} max={5} width={44} onChange={(v) => patch(e.uid, { npLevel: v })} />
-                  </label>
-                  <label>
-                    スキル
-                    {e.skills.map((lv, i) => (
-                      <NumberInput
-                        key={i}
-                        value={lv}
-                        min={1}
-                        max={10}
-                        width={44}
-                        title={`スキル${i + 1}`}
-                        onChange={(v) => {
-                          const skills = [...e.skills] as ServantEntry['skills']
-                          skills[i] = v
-                          patch(e.uid, { skills })
-                        }}
-                      />
-                    ))}
-                  </label>
-                  <label title="アペンドスキル 1〜5 のレベル（0 = 未開放）。2 番目が開始時 NP チャージ。">
-                    アペンド
-                    {e.appends.map((lv, i) => (
-                      <NumberInput
-                        key={i}
-                        value={lv}
-                        min={0}
-                        max={10}
-                        width={44}
-                        title={`アペンド${i + 1}`}
-                        onChange={(v) => {
-                          const appends = [...e.appends] as ServantEntry['appends']
-                          appends[i] = v
-                          patch(e.uid, { appends })
-                        }}
-                      />
-                    ))}
-                  </label>
-                  <label>
-                    ATKフォウ
-                    <NumberInput value={e.fou} min={0} max={2000} width={64} onChange={(v) => patch(e.uid, { fou: v })} />
-                  </label>
-                  <label title="宝具演出の秒数。空欄なら設定の既定値を使います。">
-                    宝具秒数
-                    <input
-                      type="number"
-                      style={{ width: 56 }}
-                      value={e.npSeconds ?? ''}
-                      placeholder={String(state.settings.defaultNpSeconds)}
-                      onChange={(ev) => patch(e.uid, { npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
-                    />
-                  </label>
-                  <button className="danger" onClick={() => setList((l) => l.filter((x) => x.uid !== e.uid))}>
-                    削除
-                  </button>
-                </div>
+                {fields(e)}
               </div>
               </div>
             )
@@ -162,9 +159,52 @@ export function ServantTab({
               ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
               : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
           </p>
-          <p className="muted">アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。</p>
+          <p className="muted">
+            アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。長押し（PC は右クリック）でレベルや宝具レベルなどの詳細を入力できます。
+          </p>
         </div>
       </Section>
+      {detailId !== null && (
+        <div className="sheet-backdrop" onClick={() => setDetailId(null)}>
+          <div className="sheet" role="dialog" aria-label="サーヴァントの詳細" onClick={(ev) => ev.stopPropagation()}>
+            <div className="sheet-head">
+              <Face src={detail?.face} size={44} />
+              <div className="sheet-title">
+                <div>{detail?.name ?? detailId}</div>
+                <small className="muted">
+                  {detail ? `${CLASS_LABEL[detail.className] ?? detail.className} ★${detail.rarity}` : ''}
+                </small>
+              </div>
+              <button className="primary" onClick={() => setDetailId(null)}>
+                閉じる
+              </button>
+            </div>
+            {detailEntries.length === 0 && <p className="muted">登録がありません。</p>}
+            {detailEntries.map((e, i) => (
+              <div key={e.uid} className="sheet-entry">
+                {detailEntries.length > 1 && <h4>{i + 1} 騎目</h4>}
+                {fields(e)}
+              </div>
+            ))}
+            <div className="row">
+              <button onClick={() => setList((l) => [...l, newServantEntry(detailId, isSupport)])}>同じサーヴァントをもう 1 騎追加</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && (
+        <div key={toast.key} className="toast" role="status">
+          <span>{toast.text}</span>
+          <button
+            onClick={() => {
+              toast.run()
+              setToast(null)
+            }}
+          >
+            {toast.action}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

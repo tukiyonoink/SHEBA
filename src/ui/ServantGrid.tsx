@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
@@ -80,10 +80,15 @@ export function FilterChips<T extends string | number>({
 
 const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.className : 'other')
 
-/** レアリティごとに区切ったアイコン一覧。★4・★5 はクラスごとに行を分ける。クリックで登録・解除する */
+/** 長押しとみなす時間（ミリ秒） */
+const LONG_PRESS_MS = 450
+
+/** レアリティごとに区切ったアイコン一覧。★4・★5 はクラスごとに行を分ける。クリックで登録・解除、長押し（右クリック）で詳細 */
 export function ServantGrid({
   selected,
   onToggle,
+  onDetail,
+  badges,
   onClear,
   pinned,
   pinnedTitle,
@@ -91,6 +96,10 @@ export function ServantGrid({
   /** 登録済みのサーヴァント ID と登録数 */
   selected: Map<number, number>
   onToggle: (s: BasicServant, registered: boolean) => void
+  /** 長押し・右クリックで呼ぶ（詳細入力を開く） */
+  onDetail?: (s: BasicServant) => void
+  /** アイコン左下に出す短い表示（宝具レベルなど） */
+  badges?: Map<number, string>
   /** レアリティごとのクリア（表示中のサーヴァントの登録をまとめて解除） */
   onClear?: (ids: number[]) => void
   /** 一番上に別枠で並べるサーヴァント（図鑑番号）。下の一覧にも残す */
@@ -106,6 +115,12 @@ export function ServantGrid({
   const [attrs, setAttrs] = useState<string[]>([])
   const [q, setQ] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
+  // 長押しの判定。発火したら直後の click を無視する
+  const press = useRef<{ timer?: number; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false })
+  const cancelPress = () => {
+    window.clearTimeout(press.current.timer)
+    press.current.timer = undefined
+  }
 
   const groups = useMemo(() => {
     if (!data) return []
@@ -139,14 +154,58 @@ export function ServantGrid({
 
   const tile = (s: BasicServant) => {
     const count = selected.get(s.id) ?? 0
+    const badge = count ? badges?.get(s.id) : undefined
     return (
       <button
         key={s.id}
         className={`svt-tile ${count ? 'on' : ''}`}
-        title={`No.${s.collectionNo} ${s.name}（${CLASS_LABEL[s.className] ?? s.className}）`}
-        onClick={() => onToggle(s, count > 0)}
+        title={`No.${s.collectionNo} ${s.name}（${CLASS_LABEL[s.className] ?? s.className}）${onDetail ? '\n長押し・右クリックで詳細' : ''}`}
+        onPointerDown={(ev) => {
+          if (!onDetail || ev.button !== 0) return
+          cancelPress()
+          press.current = {
+            x: ev.clientX,
+            y: ev.clientY,
+            fired: false,
+            timer: window.setTimeout(() => {
+              press.current.fired = true
+              press.current.timer = undefined
+              onDetail(s)
+            }, LONG_PRESS_MS),
+          }
+        }}
+        onPointerMove={(ev) => {
+          // スクロールなどで指が動いたら長押しをやめる
+          if (press.current.timer && Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 10) cancelPress()
+        }}
+        onPointerUp={cancelPress}
+        onPointerLeave={cancelPress}
+        onPointerCancel={cancelPress}
+        onContextMenu={(ev) => {
+          if (!onDetail) return
+          ev.preventDefault()
+          // タッチの長押しでは contextmenu も来るので、すでに開いていれば何もしない
+          if (press.current.fired || press.current.timer) {
+            cancelPress()
+            if (!press.current.fired) {
+              press.current.fired = true
+              onDetail(s)
+            }
+            return
+          }
+          press.current.fired = true
+          onDetail(s)
+        }}
+        onClick={() => {
+          if (press.current.fired) {
+            press.current.fired = false
+            return
+          }
+          onToggle(s, count > 0)
+        }}
       >
         <Face src={s.face} size={52} />
+        {badge && <span className="np-badge">{badge}</span>}
         {count > 1 && <span className="count">×{count}</span>}
       </button>
     )

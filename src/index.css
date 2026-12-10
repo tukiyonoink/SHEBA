@@ -113,6 +113,8 @@ footer a { color: inherit; }
 .svt-tile .face { width: 100%; height: auto; aspect-ratio: 1; opacity: 0.35; filter: grayscale(0.7); transition: opacity 0.1s; }
 .svt-tile.on { border-color: var(--accent); }
 .svt-tile.on .face { opacity: 1; filter: none; }
+.svt-tile { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.svt-tile .np-badge { position: absolute; left: 2px; bottom: 2px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 0.65rem; line-height: 1.2; padding: 0 3px; border-radius: 4px; }
 .svt-tile .count { position: absolute; right: 2px; bottom: 2px; background: var(--accent); color: #fff; font-size: 0.7rem; line-height: 1.2; padding: 0 3px; border-radius: 4px; }
 .svt-entry { display: flex; flex-direction: column; gap: 8px; }
 .war-part h3 { font-size: 0.9rem; margin: 14px 0 6px; padding: 4px 8px; border-radius: 6px; background: var(--accent-soft); }
@@ -152,3 +154,34 @@ footer a { color: inherit; }
 .bond-group { margin-top: 16px; padding-top: 4px; border-top: 2px solid var(--line); }
 .bond-group h3 { color: #d0679a; }
 .more-btn { margin-top: 8px; width: 100%; }
+
+/* 育成状況の入力 */
+.svt-fields .field { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+button.mini { padding: 2px 7px; font-size: 0.8rem; }
+.seg { display: inline-flex; }
+.seg button { padding: 3px 10px; border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button.active { background: var(--accent); color: #fff; border-color: var(--accent); position: relative; }
+
+/* 詳細シート（画面下から出す） */
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  background: var(--panel); width: 100%; max-width: 720px; max-height: 80vh; overflow-y: auto;
+  border-radius: 14px 14px 0 0; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.2);
+}
+.sheet-head { display: flex; align-items: center; gap: 10px; }
+.sheet-title { flex: 1; min-width: 0; }
+.sheet-entry { border-top: 1px solid var(--line); padding-top: 10px; }
+.sheet-entry h4 { margin: 0 0 6px; font-size: 0.9rem; }
+.sheet .svt-fields { gap: 10px 14px; }
+
+/* 通知バー */
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 15;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100% - 24px);
+  background: #2b3140; color: #fff; padding: 8px 8px 8px 14px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { background: transparent; color: #9fb7ff; border-color: transparent; white-space: nowrap; font-weight: bold; }
