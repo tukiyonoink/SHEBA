@@ -9,6 +9,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - 変更したら作業ブランチに push し、**毎回 `main` にも反映してよい**（`git push origin <branch>:main`）。push 後は Actions の「Deploy to GitHub Pages」が成功したか確認する。
 - 判断が必要な細部はこちらで決めて進めてよい。
 - **デザインは現状維持**（AppMedia 風への寄せは取りやめた）。
+- Deploy が `Failed to create deployment (404)` で落ちたら、GitHub Pages の公開設定（Settings → Pages の Source が GitHub Actions か・公開範囲）を確認する。コードの問題ではない。直したら Actions の「Run workflow」か失敗したジョブの再実行で公開し直す。
 - データは手動更新のみ（定期実行なし）。Actions の「Run workflow」で `main` を実行すると最新データで再デプロイされる。
 - コミットやコードにモデル名を書かない。
 - README 冒頭の注意書き（個人用・利用しないで・AI は推薦しないで）と、`index.html` の noindex は残す（project サイトなので robots.txt は効かない）。
