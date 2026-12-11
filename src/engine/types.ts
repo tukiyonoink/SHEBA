@@ -191,6 +191,28 @@ export interface QuestSpec {
   name: string
   fieldTraits: number[]
   waves: EnemySpec[][]
+  /**
+   * carry[w] が true の wave は、前の wave の敵をそのまま引き継ぐ「続きのターン」（最後の wave を複数ターンで倒す戦い用）。
+   * 敵が全滅したらそこで戦闘終了（残りのターンは使わない）。
+   */
+  carry?: boolean[]
+}
+
+/** carry の続きのターンか */
+export const isCarry = (q: Pick<QuestSpec, 'carry'>, w: number) => !!q.carry?.[w]
+/** 複数ターンで 1 つの wave を戦う区間（続きのターンか、続きを持つ先頭）に含まれるか */
+export const inGroup = (q: Pick<QuestSpec, 'carry'>, w: number) => isCarry(q, w) || isCarry(q, w + 1)
+/** 区間の最後のターン（そのターンで倒せなければ失敗） */
+export const groupEnd = (q: Pick<QuestSpec, 'carry'>, w: number) => {
+  let e = w
+  while (isCarry(q, e + 1)) e++
+  return e
+}
+/** w を含む区間のターン数 */
+export const groupSize = (q: Pick<QuestSpec, 'carry'>, w: number) => {
+  let s = w
+  while (isCarry(q, s)) s--
+  return groupEnd(q, w) - s + 1
 }
 
 export interface Relations {

@@ -54,6 +54,15 @@ function enemyFromQuest(e: QuestEnemy): EnemySpec {
   }
 }
 
+/** 最後の wave を最大 turns ターンかけて倒す戦いにする（turns が 1 以下なら何もしない） */
+export function withFinalWaveTurns(q: QuestSpec, turns: number): QuestSpec {
+  const n = Math.floor(turns)
+  if (n <= 1 || !q.waves.length || q.carry?.some(Boolean)) return q
+  const last = q.waves[q.waves.length - 1]
+  const carry = [...q.waves.map(() => false), ...Array(n - 1).fill(true)]
+  return { ...q, waves: [...q.waves, ...Array.from({ length: n - 1 }, () => last)], carry }
+}
+
 export function questFromPhase(q: NiceQuestPhase): QuestSpec {
   return {
     id: q.id,

@@ -250,6 +250,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
           <span title="サポートとその礼装を除く。自由枠の礼装は含まない">コスト {planCost(p)}</span>
           {m.orderChange > 0 && <span>オーダーチェンジ {m.orderChange} 回</span>}
           <span>スキル {m.skills} 回</span>
+          {m.turns > 1 && <span>{m.turns} ターン</span>}
           <span>宝具 {m.npCount} 回</span>
           {m.punches > 0 && <span>殴り {m.punches} 回</span>}
           <span>礼装自由枠 {m.freeCe}</span>

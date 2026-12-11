@@ -9,9 +9,10 @@ import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
 import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
+import { groupEnd, groupSize, inGroup, isCarry } from './types'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
 
-export type Criterion = 'orderChange' | 'time' | 'skills' | 'freeCe' | 'npCount'
+export type Criterion = 'orderChange' | 'time' | 'skills' | 'freeCe' | 'npCount' | 'turns'
 
 export const CRITERION_LABEL: Record<Criterion, string> = {
   orderChange: 'オダチェン・自爆の少なさ',
@@ -19,6 +20,7 @@ export const CRITERION_LABEL: Record<Criterion, string> = {
   skills: 'スキル使用の少なさ',
   freeCe: '礼装の自由枠の多さ',
   npCount: '宝具回数の少なさ',
+  turns: 'ターン数の少なさ',
 }
 
 export interface SearchSettings extends SimOptions {
@@ -78,6 +80,7 @@ export interface Metrics {
   freeCe: number
   supportCe: boolean
   seconds: number
+  turns: number
 }
 
 export interface Solution {
@@ -149,9 +152,21 @@ function upperBoundRatio(
   })
   for (const mc of input.mcs)
     for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, npActor, npActor, false)
-  if (checkGauge && b.units[npActor].gauge < GAUGE_FULL) return 0
+  const multi = inGroup(input.quest, wave)
+  if (checkGauge && !multi && b.units[npActor].gauge < GAUGE_FULL) return 0
   b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
   const rec = b.fireNp(npActor, 0)
+  if (multi) {
+    // 複数ターンで戦うときは、1 回で倒せなくてよい。区間のターン数 × 1 ターンの宝具回数で届くかを見る
+    let dmg = 0
+    let hp = 0
+    for (const t of rec?.targets ?? []) {
+      dmg += t.damage
+      hp += t.hp
+    }
+    const perTurn = Math.min(FRONT_SIZE, Math.max(input.settings.maxNpPerWave, 3))
+    return hp > 0 ? (dmg / hp) * groupSize(input.quest, wave) * perTurn : 1
+  }
   if (b.aliveEnemies().length === 0 && b.reserve.length === 0) {
     const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
     return Math.max(1, Number.isFinite(worst) ? worst : 1)
@@ -297,6 +312,7 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
     freeCe: ownCount - ceUsed,
     supportCe: plan.units.some((u, i) => u.isSupport && plan.ces[i]),
     seconds,
+    turns: sim.turns.length,
   }
 }
 
@@ -318,6 +334,9 @@ export function compareSolutions(a: Metrics, b: Metrics, criteria: Criterion[]):
         break
       case 'npCount':
         d = a.npCount - b.npCount
+        break
+      case 'turns':
+        d = a.turns - b.turns
         break
     }
     if (Math.abs(d) > EPS) return d
@@ -508,7 +527,9 @@ export class Planner {
         last.set(`${x.actor}:${x.slot}`, t)
       }
       // NP を増やさないスキル（火力のバフなど）はすぐ使う
-      for (const x of slots) if (usable(x) && !gaugeOnly(x.sk)) add(x)
+      // 複数ターンで戦う間は、NP を増やすスキルも先に使う（ゲージが溜まったターンに撃つので、ゲージ不足は失敗にならない）
+      const multiTurn = inGroup(this.input.quest, t - 1)
+      for (const x of slots) if (usable(x) && (multiTurn || !gaugeOnly(x.sk))) add(x)
       // NP ゲージが足りなければ、不足を埋められる最小のスキル（無ければ最大のもの）から足す
       for (let guard = 0; guard < 12; guard++) {
         const r = this.run(p)
@@ -595,6 +616,19 @@ export class Planner {
           changed = true
         }
       }
+      // 複数ターンで戦うときは、撃たなくてもよい宝具担当も外す
+      const multiSlots = cur.npOrder.map((_, w) => w).filter((w) => inGroup(this.input.quest, w))
+      for (const a of new Set(multiSlots.flatMap((w) => cur.npOrder[w]))) {
+        const p = cloneplan(cur)
+        for (const w of multiSlots) p.npOrder[w] = p.npOrder[w].filter((x) => x !== a)
+        if (multiSlots.every((w) => p.npOrder[w].length === 0)) continue
+        const r = this.run(p)
+        if (r.ok) {
+          cur = p
+          res = r
+          changed = true
+        }
+      }
       for (let i = 0; i < cur.ces.length; i++) {
         if (!cur.ces[i]) continue
         const p = cloneplan(cur)
@@ -674,6 +708,22 @@ function npAssignments(
     }
     const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
     const dmg = cur.front.filter((i) => party[i].np.damaging && possible(party[i], w))
+    const gEnd = groupEnd(input.quest, w)
+    if (gEnd > w) {
+      // 複数ターンで戦う区間：区間を通して同じ担当（撃てるターンに撃つ）。誰が撃つかだけを決める
+      for (let k = 1; k <= Math.min(Math.max(input.settings.maxNpPerWave, FRONT_SIZE), dmg.length); k++) {
+        for (const perm of permutations(dmg, k)) {
+          let s = cur
+          for (let x = w; x <= gEnd; x++) {
+            acc.push(perm)
+            s = stepNps(party, s, perm)
+          }
+          rec(gEnd + 1, s, acc)
+          for (let x = w; x <= gEnd; x++) acc.pop()
+        }
+      }
+      return
+    }
     for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
       for (const perm of permutations(dmg, k)) {
         const aoe = perm.some((i) => party[i].np.aoe)
@@ -738,7 +788,11 @@ const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math
 function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput, ceGain: number): number {
   const waves = input.quest.waves.length
   const uses = new Map<number, number>()
-  for (const a of npOrder.flat()) uses.set(a, (uses.get(a) ?? 0) + 1)
+  // 続きのターンの分は数えない（撃てるときに撃つので、回数は決まらない。最低 1 回で見る）
+  npOrder.forEach((slot, w) => {
+    if (isCarry(input.quest, w)) return
+    for (const a of slot) uses.set(a, (uses.get(a) ?? 0) + 1)
+  })
   const gainOf = (e: Effect, owner: number, a: number): number => {
     if (e.kind === 'gainNp') {
       if (e.rate < 1000) return 0
@@ -1064,7 +1118,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   for (const { party, assigns } of viable) {
     detailed++
     if (Date.now() - started > regularLimit || solutions.length >= settings.maxResults) break
-    for (const npOrder of assigns.slice(0, 4)) {
+    for (const npOrder of assigns.slice(0, input.quest.carry?.some(Boolean) ? 8 : 4)) {
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [] }
       const results = planner.solve(base)

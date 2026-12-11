@@ -46,6 +46,8 @@ export interface Settings {
   /** 乱数（0.9〜1.1。既定は最低の 0.9） */
   randomRate: number
   maxNpPerWave: number
+  /** 最後の Wave を倒すのにかけてよい最大ターン数（1 = 1 ターンで倒す。長期戦の周回用） */
+  finalWaveTurns: number
   defaultNpSeconds: number
   skillSeconds: number
   punchSeconds: number
@@ -89,13 +91,14 @@ export const DEFAULT_SETTINGS: Settings = {
   overkillOnKillingHit: false,
   randomRate: 0.9,
   maxNpPerWave: 1,
+  finalWaveTurns: 1,
   defaultNpSeconds: 15,
   skillSeconds: 2,
   punchSeconds: 2,
   timeLimitSec: 30,
   workers: 0,
   maxResults: 100,
-  criteria: ['orderChange', 'time', 'skills', 'freeCe', 'npCount'],
+  criteria: ['turns', 'orderChange', 'time', 'skills', 'freeCe', 'npCount'],
   supportCeFromOwned: true,
   allowOrderChange: true,
   maxCost: 118,
@@ -131,6 +134,8 @@ export function newCeUid(equipId: number): string {
 function migrate(s: AppState): AppState {
   return {
     ...s,
+    // 後から増えた評価項目は先頭に足す
+    settings: { ...s.settings, criteria: [...DEFAULT_SETTINGS.criteria.filter((c) => !s.settings.criteria.includes(c)), ...s.settings.criteria] },
     ces: s.ces.map((c) => ({ ...c, uid: c.uid ?? newCeUid(c.equipId), limit: c.limit ?? (c.mlb ? 4 : 0) })),
   }
 }

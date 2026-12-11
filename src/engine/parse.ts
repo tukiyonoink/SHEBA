@@ -242,6 +242,20 @@ function skillEffects(skill: NiceSkill, level: number): Effect[] {
   return out
 }
 
+/**
+ * グランドスコア（グランドボードの効果）。効果量は解放数に応じて「基本値〜基本値＋CondParamRangeMaxValue」で増えるので、
+ * 全解放（最大）として扱う（クラススコアを全解放として扱うのと同じ）。
+ */
+function skillEffectsMaxRange(skill: NiceSkill, level: number): Effect[] {
+  const out: Effect[] = []
+  for (const f of skill.functions) {
+    const sval = pickSval(f.svals, level - 1)
+    const max = typeof sval?.CondParamRangeMaxValue === 'number' ? sval.CondParamRangeMaxValue : 0
+    out.push(...functionToEffects(f, max && sval ? { ...sval, Value: (sval.Value ?? 0) + max } : sval))
+  }
+  return out
+}
+
 /** 同じ num を持つスキルのうち、強化後（priority 最大）のものを選ぶ */
 function latestSkills(skills: NiceSkill[]): NiceSkill[] {
   const byNum = new Map<number, NiceSkill>()
@@ -275,9 +289,13 @@ export interface ServantBuild {
   appendLevels: number[]
   fouAtk: number
   npSeconds?: number
+  /** グランドサーヴァントとして出す（グランドボードの効果が付く） */
+  grand?: boolean
 }
 
 export interface ClassBoardInput {
+  /** グランドボード（グランドサーヴァントにだけ付く） */
+  grand?: boolean
   classes: string[]
   skills: NiceSkill[]
 }
@@ -339,6 +357,12 @@ export function buildUnit(
   if (append5) for (const s of skills) s.cooldown = Math.max(0, s.cooldown - 1)
 
   for (const b of classBoards) {
+    if (b.grand) {
+      const want = `grand${svt.className}`.toLowerCase()
+      if (!build.grand || !b.classes.some((c) => c.toLowerCase() === want)) continue
+      for (const sk of b.skills) passives.push(...skillEffectsMaxRange(sk, 1))
+      continue
+    }
     if (!b.classes.includes(svt.className)) continue
     for (const sk of b.skills) passives.push(...skillEffects(sk, 1))
   }

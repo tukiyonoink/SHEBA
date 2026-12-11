@@ -10,7 +10,7 @@ import {
 } from './data/atlas'
 import { buildCe, buildMc, buildUnit } from './engine/parse'
 import type { ClassBoardInput } from './engine/parse'
-import { questFromPhase } from './engine/quest'
+import { questFromPhase, withFinalWaveTurns } from './engine/quest'
 import type { SearchInput, UnitUpgrade } from './engine/search'
 import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
 import { GRAND_ATK } from './store'
@@ -24,7 +24,8 @@ export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
 }
 
 export async function prepareSearch(state: AppState, onProgress: (msg: string) => void): Promise<SearchInput> {
-  const quest = await loadQuest(state)
+  const baseQuest = await loadQuest(state)
+  const quest = baseQuest && withFinalWaveTurns(baseQuest, state.settings.finalWaveTurns ?? 1)
   if (!quest) throw new Error('クエストが選ばれていません')
   onProgress('基本データを取得中…')
   const [rel, basics, boards, mcs] = await Promise.all([
@@ -36,7 +37,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   const faces = new Map(basics.map((b) => [b.id, b.face]))
   const boardInputs: ClassBoardInput[] = boards
     .filter((b) => state.classBoards.includes(b.id))
-    .map((b) => ({ classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
+    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
 
   const entries = [
     ...state.owned.map((e) => ({ e, support: false })),
@@ -111,6 +112,7 @@ function toBuild(e: ServantEntry, state: AppState) {
     skillLevels: e.skills,
     appendLevels: e.appends,
     fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
+    grand: !!e.grand,
     npSeconds: e.npSeconds ?? state.settings.defaultNpSeconds,
   }
 }

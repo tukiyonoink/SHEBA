@@ -73,6 +73,10 @@ export function SettingsTab({
             </label>
             <small className="muted">（Lv150 で 113、Lv200 で最大の 118。0 にすると制限なし）</small>
           </span>
+          <label title="2 以上にすると、最後の Wave の敵を複数ターンかけて倒す編成も探します（冠位研鑽戦のような HP の大きいボス用）。宝具は撃てるターンに撃つ前提で、敵の攻撃・スキルは考えません。">
+            最後の Wave にかけてよい最大ターン数
+            <NumberInput value={s.finalWaveTurns ?? 1} min={1} max={8} width={44} onChange={(v) => set({ finalWaveTurns: v })} />
+          </label>
           <label>
             1 Wave あたりの宝具の最大数
             <NumberInput value={s.maxNpPerWave} min={1} max={3} width={44} onChange={(v) => set({ maxNpPerWave: v })} />
