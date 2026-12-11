@@ -1355,7 +1355,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       ].filter((u, i, a) => a.indexOf(u) === i)
       const seenParty = new Set<string>()
       // 自爆する騎を含む組を先に（自爆の穴埋めで控えを足す編成が主な対象）
-      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 60), ...quads.slice(0, 20)]
+      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 100000), ...quads.slice(0, 20)]
       extended: for (const quad of tops) {
         const primary = primaryOf(quad.units)
         const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))

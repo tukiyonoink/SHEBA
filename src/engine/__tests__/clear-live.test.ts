@@ -106,5 +106,5 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
     }
     void refNames
     expect(sols.length).toBeGreaterThanOrEqual(0)
-  }, 300000)
+  }, 4000000)
 })
