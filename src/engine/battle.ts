@@ -291,7 +291,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     specialDefenseBuff: specialDef,
     damageAdditionBuff: flat,
     damageReceiveAdditionBuff: receive,
-    random: Math.round(RAND_MIN * 1000),
+    random: Math.round((ctx.opts.randomRate ?? RAND_MIN) * 1000),
     totalHits: 100,
   })
   const gain = (charge: number, overkill: boolean) =>

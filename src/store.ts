@@ -43,6 +43,8 @@ export interface Settings {
   allowPunch: boolean
   allowCrit: boolean
   overkillOnKillingHit: boolean
+  /** 乱数（0.9〜1.1。既定は最低の 0.9） */
+  randomRate: number
   maxNpPerWave: number
   defaultNpSeconds: number
   skillSeconds: number
@@ -85,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowPunch: false,
   allowCrit: false,
   overkillOnKillingHit: false,
+  randomRate: 0.9,
   maxNpPerWave: 1,
   defaultNpSeconds: 15,
   skillSeconds: 2,

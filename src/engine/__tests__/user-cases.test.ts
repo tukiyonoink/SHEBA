@@ -152,14 +152,15 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
         mcs: [{ mcId: 440, level: 3 }],
         quest: { questId: c.questId, phase: 1 },
         ces: inv.ces,
-        settings: { ...DEFAULT_SETTINGS, maxCost: 111, timeLimitSec: Number(process.env.LIMIT ?? 60) },
+        settings: { ...DEFAULT_SETTINGS, maxCost: 111, timeLimitSec: Number(process.env.LIMIT ?? 60), randomRate: Number(process.env.RAND ?? 0.9) },
       }
       state = seedServants(state, basics)
       const byId = new Map(state.owned.map((e) => [e.svtId, e]))
       for (const e of inv.owned) byId.set(e.svtId, { ...e, npLevel: byId.get(e.svtId)?.npLevel ?? 1 })
       let owned = [...byId.values()].map((e) => ({ ...e }))
       owned = owned.map((e) => {
-        if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 2000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
+        if (e.svtId === 501900) return { ...e, skills: [10, 10, 10] as ServantEntry['skills'] }
+        if (e.svtId === MORGAN) return { ...e, npLevel: 5, fou: 3000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === OBERON) return { ...e, appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] }
         if (e.svtId === ARASH) return { ...e, npLevel: 5, fou: 1000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
@@ -290,7 +291,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
       mcs: [{ mcId: 440, level: 3 }],
       quest: { questId: 94090701, phase: 1 },
       ces: inv.ces,
-      settings: { ...DEFAULT_SETTINGS, maxCost: 111 },
+      settings: { ...DEFAULT_SETTINGS, maxCost: 111, randomRate: Number(process.env.RAND ?? 0.9) },
     }
     state = seedServants(state, basics)
     const byId = new Map(state.owned.map((e) => [e.svtId, e]))

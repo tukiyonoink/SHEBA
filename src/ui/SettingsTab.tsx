@@ -85,6 +85,16 @@ export function SettingsTab({
             />
             撃破したヒットもオーバーキル扱いにする（オフの方が安全側）
           </label>
+          <label title="ダメージの乱数。最低（0.9）なら確実に倒せる編成だけが出ます。平均（1.0）や最高（1.1）にすると、運が良ければ倒せる編成も出ます。">
+            乱数
+            <select value={s.randomRate ?? 0.9} onChange={(e) => set({ randomRate: Number(e.target.value) })}>
+              <option value={0.9}>最低（0.9・確実）</option>
+              <option value={0.95}>0.95</option>
+              <option value={1}>平均（1.0）</option>
+              <option value={1.05}>1.05</option>
+              <option value={1.1}>最高（1.1・高乱数）</option>
+            </select>
+          </label>
           <label>
             探索の制限時間（秒）
             <NumberInput value={s.timeLimitSec} min={5} max={600} width={64} onChange={(v) => set({ timeLimitSec: v })} />

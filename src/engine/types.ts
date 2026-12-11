@@ -204,4 +204,6 @@ export interface SimOptions {
   allowCrit: boolean
   /** 撃破したヒット自体もオーバーキル扱いにするか（既定 false = 保守的） */
   overkillOnKillingHit: boolean
+  /** 乱数（0.9〜1.1。省略は最低値 0.9） */
+  randomRate?: number
 }
