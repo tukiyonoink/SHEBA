@@ -96,6 +96,9 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
   }
 }
 
+/** サーヴァントのスキルだけ説明文（詳細表示用）を残す */
+const withDetail = (x: NiceSkill): NiceSkill => ({ ...slimSkill(x), detail: x.detail })
+
 export function slimServant(s: NiceServant): NiceServant {
   return {
     id: s.id,
@@ -108,15 +111,17 @@ export function slimServant(s: NiceServant): NiceServant {
     cards: s.cards,
     hitsDistribution: s.hitsDistribution,
     atkGrowth: s.atkGrowth,
+    hpGrowth: s.hpGrowth,
     lvMax: s.lvMax,
     cost: s.cost,
-    skills: s.skills.map((x) => slimSkill(x)),
-    classPassive: s.classPassive.map((x) => slimSkill(x)),
-    appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: slimSkill(a.skill) })),
+    skills: s.skills.map(withDetail),
+    classPassive: s.classPassive.map(withDetail),
+    appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: withDetail(a.skill) })),
     noblePhantasms: s.noblePhantasms.map((np) => ({
       id: np.id,
       num: np.num,
       name: np.name,
+      detail: np.detail,
       card: np.card,
       priority: np.priority,
       npDistribution: np.npDistribution,
