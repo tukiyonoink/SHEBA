@@ -356,3 +356,47 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
       console.log(t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `A${n.actor} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
   }, 300000)
 })
+
+// 利用者が考えた手順（南アジア）：光コヤン(サポ)・陳宮・モルガン、控え オベロン・孔明
+describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・光コヤン編成）', () => {
+  it('足りるか', async () => {
+    const inv = await inventory()
+    const basics = await getBasicServants()
+    let state: AppState = {
+      ...defaultState(),
+      classBoards: [7],
+      mcs: [{ mcId: 210, level: Number(process.env.MC_LV ?? 10) }],
+      quest: { questId: 94090701, phase: 1 },
+      ces: inv.ces,
+      settings: { ...DEFAULT_SETTINGS, maxCost: 111, randomRate: Number(process.env.RAND ?? 0.9) },
+    }
+    state = seedServants(state, basics)
+    const byId = new Map(state.owned.map((e) => [e.svtId, e]))
+    for (const e of inv.owned) byId.set(e.svtId, { ...e, npLevel: byId.get(e.svtId)?.npLevel ?? 1 })
+    state = { ...state, owned: CASES.asia.tweak([...byId.values()].map((e) => ({ ...e }))) }
+    const input = await prepareSearch(state, () => {})
+    const U = (id: number) => input.owned.find((u) => u.svtId === id)!
+    const ce = (name: string) => input.ces.find((c) => c.spec.name.includes(name))?.spec ?? null
+    const koyan = input.supports.find((u) => u.svtId === 604200)!
+    console.log('サポ光コヤン', !!koyan, '礼装', ce('カレイドスコープ')?.name, ce('黒の聖杯')?.name, 'MC', input.mcs.map((m) => m.name).join(','))
+    const mc = input.mcs[0]
+    const units = [koyan, U(504400), U(MORGAN), U(OBERON), U(501900)]
+    const U_ = (turn: number, actor: number | 'mc', slot: number, target?: number, swapIn?: number) => ({ turn, actor, slot, target, swapIn })
+    const plan = {
+      units, ces: [null, ce('カレイドスコープ'), ce('黒の聖杯'), null, null], mc,
+      npOrder: [[1], [2], [2]],
+      skillUses: [
+        U_(1, 0, 0, 2), U_(1, 0, 1, 2), U_(1, 0, 2, 2),
+        U_(2, 2, 0, 2), U_(2, 3, 0, 2), U_(2, 1, 2, 2),
+        U_(2, 'mc', 2, 1, 4), U_(2, 4, 1, 2), U_(2, 4, 2, 2),
+        U_(3, 3, 1, 2), U_(3, 3, 2, 2), U_(3, 4, 0, 2), U_(3, 2, 1, 2), U_(3, 'mc', 0, 2),
+      ],
+    }
+    const { simulate } = await import('../battle')
+    const r = simulate(plan as never, input.quest, input.rel, input.settings)
+    console.log('結果', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
+    for (const t of r.turns)
+      console.log('T' + t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
+    console.log('MC skills', mc.name, JSON.stringify((mc as any).skills?.map((s: any) => s.name)))
+  }, 300000)
+})
