@@ -254,7 +254,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       for (const s of sols.slice(0, 8)) console.log(describeSol(s, input))
       void computeMetrics
       expect(sols.length).toBeGreaterThanOrEqual(0)
-    }, 600000)
+    }, Number(process.env.TEST_TIMEOUT ?? 600000))
   }
 })
 
