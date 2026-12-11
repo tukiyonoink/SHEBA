@@ -489,8 +489,16 @@ export class Planner {
    * 不足量を埋められる最小のものから足す（先に使っても宝具で消えるだけなので）。倒せれば minimize で不要な手を削る。
    * 使うと自分に不利な効果（自爆・行動不能・NP 減少）が付くスキルは最後のターンだけ。
    */
-  maxPlan(base: Plan, mc: McSpec | null, lazy = false): Plan {
+  maxPlan(base: Plan, mc: McSpec | null, lazy = false, focus = false): Plan {
     const p = cloneplan(base)
+    // focus：対象を取るスキルは、そのターンの宝具担当ではなく、一番多く撃つ騎（前衛にいるとき）に使う
+    // （早いターンで宝具を撃つ騎が NP を足りているときに、後のターンの宝具担当へ NP・火力を回すため）
+    let focusUnit: number | undefined
+    if (focus) {
+      const cnt = new Map<number, number>()
+      for (const a of base.npOrder.flat()) cnt.set(a, (cnt.get(a) ?? 0) + 1)
+      focusUnit = [...cnt.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
+    }
     p.mc = mc
     if (this.input.settings.allowBrave) p.brave = p.npOrder.map((o) => o.length === 1)
     const W = this.input.quest.waves.length
@@ -536,8 +544,12 @@ export class Planner {
         x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, x.sk.cooldown, t) &&
         !(x.sk.needsTarget && (x.leaving ? targetStart : targetAfter) === undefined)
       const isMul = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'mulNp')
-      const add = (x: Slot) => {
-        const target = x.sk.needsTarget ? (x.leaving ? targetStart : targetAfter) : undefined
+      const add = (x: Slot, forceTarget?: number) => {
+        let target = x.sk.needsTarget ? (x.leaving ? targetStart : targetAfter) : undefined
+        if (x.sk.needsTarget) {
+          if (forceTarget !== undefined && (x.leaving ? start : after).includes(forceTarget)) target = forceTarget
+          else if (focusUnit !== undefined && (x.leaving ? start : after).includes(focusUnit)) target = focusUnit
+        }
         const use: SkillUse = { turn: t, actor: x.actor, slot: x.slot, target }
         // NP 倍化は他の NP 獲得のあとに使う（先に使っても溜めた分が倍にならない）。倍化以外はそのターンの倍化の前に入れる
         let at = p.skillUses.length
@@ -570,7 +582,7 @@ export class Planner {
         const mul = slots.find((x) => usable(x) && isMul(x.sk) && x.actor === r.failActor)
         const pick = enough ?? (mul && pool.length ? mul : undefined) ?? pool[pool.length - 1] ?? mul
         if (!pick) break
-        add(pick)
+        add(pick, focus && gaugeOnly(pick.sk) && r.failActor !== undefined ? r.failActor : undefined)
       }
       // 火力が足りなければ、まだ使っていないスキル（NP も増やすもの）も足す
       for (let guard = 0; guard < 12; guard++) {
@@ -578,6 +590,8 @@ export class Planner {
         if (!(r.failKind === 'damage' && r.failTurn === t)) break
         const pool = slots.filter((x) => usable(x))
         if (!pool.length) break
+        // focus：NP を増やすスキルは、後のターンのゲージ不足のために取っておく（火力のバフを先に足す）
+        if (focus) pool.sort((a, b) => Number(gainOf(a.sk) > 0) - Number(gainOf(b.sk) > 0))
         add(pool[0])
       }
     }
@@ -596,7 +610,16 @@ export class Planner {
     const shots = new Map<number, number>()
     for (const a of base.npOrder.flat()) shots.set(a, (shots.get(a) ?? 0) + 1)
     const primary = [...shots.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
+    // 宝具を撃つ騎が複数いるときは、後のターンの担当に NP・火力を回す作り方も試す
+    const focusUseful = shots.size > 1
     let near = 0
+    let bestP: Plan | null = null
+    const track = (pl: Plan, pr: number) => {
+      if (pr > near) {
+        near = pr
+        bestP = pl
+      }
+    }
     // 先に、各効果の最大値を合成した仮想の礼装を宝具担当に付けて試す。これでも惜しくない（0.85 未満）なら、どの礼装でも届かないので、
     // 礼装ごとの試行（と、ビームサーチ）を省く
     if (primary !== undefined && !base.ces[primary]) {
@@ -614,8 +637,15 @@ export class Planner {
           screen = Math.max(screen, r1.progress)
           if (r1.ok) possible = true
         }
+        if (!r0.ok && focusUseful) {
+          for (const lz of [false, true]) {
+            const rf = this.run(this.maxPlan(b, mc, lz, true))
+            screen = Math.max(screen, rf.progress)
+            if (rf.ok) possible = true
+          }
+        }
       }
-      if (!possible && screen < 0.85) {
+      if (!possible && screen < (focusUseful ? 0.75 : 0.85)) {
         if (screen >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: screen })
         return []
       }
@@ -629,13 +659,21 @@ export class Planner {
         const p0 = this.maxPlan(b, mc)
         const r0 = this.run(p0)
         if (r0.ok) return [this.minimize(p0)]
-        near = Math.max(near, r0.progress)
+        track(p0, r0.progress)
+        if (focusUseful) {
+          for (const lz of [false, true]) {
+            const pf = this.maxPlan(b, mc, lz, true)
+            const rf = this.run(pf)
+            if (rf.ok) return [this.minimize(pf)]
+            track(pf, rf.progress)
+          }
+        }
         // 先に全部使うとクールタイムで後のターンに使えないことがあるので、足りないターンにだけ足す作り方も試す
         if (p0.skillUses.length > 3) {
           const p1 = this.maxPlan(b, mc, true)
           const r1 = this.run(p1)
           if (r1.ok) return [this.minimize(p1)]
-          near = Math.max(near, r1.progress)
+          track(p1, r1.progress)
           // 足りないターンにだけ足した作り方は、威力を上げるスキルを使い残すことがある。使い残しを、悪くならない限り足していく
           if (r1.progress >= 0.9) {
             let cur = p1
@@ -656,11 +694,57 @@ export class Planner {
         }
       }
     }
+    // 宝具担当が複数いるとき：主担当以外にも、NP ゲージを増やす礼装（開始時 NP など）を付けた編成も試す
+    // （早いターンの担当は礼装でゲージを持たせ、スキルの NP 配りを後のターンの担当に回せる）
+    const gce = focusUseful && primary !== undefined && !base.units[primary].isSupport ? this.gaugeCe() : null
+    if (gce) {
+      const others = [...new Set(base.npOrder.flat())].filter((a) => a !== primary && !base.units[a].isSupport && !base.ces[a])
+      if (others.length && (gce.cost ?? 0) * others.length <= room) {
+        const pool = this.ceCandidates(room - (gce.cost ?? 0) * others.length, false, 40).map((c) => c.spec).filter((c) => c.key !== gce.key)
+        const virtual = this.virtualCe(false)
+        for (const mc of mcs) {
+          // 先に、主担当に仮想の礼装を付けて見込みを確かめる（惜しくなければ、礼装ごとの試行を省く）
+          let screenMax = 0
+          {
+            const vb = { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? virtual : others.includes(i) ? gce : c)) }
+            for (const [lz, fc] of [[false, true], [true, true]] as const) screenMax = Math.max(screenMax, this.run(this.maxPlan(vb, mc, lz, fc)).progress)
+          }
+          if (screenMax < 0.7) continue
+          for (const ce of [null, ...pool]) {
+            const ces = base.ces.map((c, i) => (i === primary && ce ? ce : others.includes(i) ? gce : c))
+            const b = { ...cloneplan(base), ces }
+            for (const [lz, fc] of [[false, false], [false, true], [true, true]] as const) {
+              const pp = this.maxPlan(b, mc, lz, fc)
+              const rr = this.run(pp)
+              if (rr.ok) return [this.minimize(pp)]
+              track(pp, rr.progress)
+            }
+          }
+        }
+      }
+    }
     const s0 = this.sims
-    const res = near >= 0.85 ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
+    let res = near >= (focusUseful ? 0.75 : 0.85) ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
+    if (!res.length && focusUseful && bestP && near >= 0.7) res = this.repair(bestP)
     { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
     if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
     return res
+  }
+
+  private gaugeCeCache: CeSpec | null | undefined
+  /** 自分に NP ゲージを足す効果が一番大きい礼装（コストが低いものを優先） */
+  private gaugeCe(): CeSpec | null {
+    if (this.gaugeCeCache !== undefined) return this.gaugeCeCache
+    let best: CeSpec | null = null
+    let bv = 0
+    for (const c of this.cePool) {
+      const v = c.spec.effects.reduce((n, e) => n + (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? e.value : 0), 0)
+      if (v > bv || (v === bv && best && v > 0 && (c.spec.atk > best.atk || (c.spec.atk === best.atk && (c.spec.cost ?? 0) < (best.cost ?? 0))))) {
+        best = c.spec
+        bv = v
+      }
+    }
+    return (this.gaugeCeCache = best)
   }
 
   private virtuals: { own?: CeSpec; support?: CeSpec } = {}
@@ -671,7 +755,7 @@ export class Planner {
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
-  private ceCandidates(room: number, support = false): { spec: CeSpec }[] {
+  private ceCandidates(room: number, support = false, n = 5): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       const value = (c: CeSpec) =>
@@ -684,10 +768,55 @@ export class Planner {
       const specs = support ? this.supportCes : this.cePool.map((c) => c.spec)
       this.ceRank[k] = [...specs]
         .sort((a, b) => value(b) - value(a))
-        .slice(0, 5)
+        .slice(0, 40)
         .map((spec) => ({ spec }))
     }
-    return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room)
+    return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room).slice(0, n)
+  }
+
+  /**
+   * 惜しいプランの山登り：スキルを使う回を別のターンに動かす・対象を変える・外す、のうち一番進むものを選び続ける。
+   * 最大限の支援は火力のバフを先に使い切るので、NP ゲージを増やすスキルの使い所（どのターンに回すか）は、ここで直す。
+   */
+  repair(plan: Plan, rounds = 8): { plan: Plan; res: SimResult }[] {
+    let cur = plan
+    let best = this.run(cur)
+    const W = this.input.quest.waves.length
+    for (let round = 0; round < rounds; round++) {
+      let bestNext: { p: Plan; r: SimResult } | null = null
+      const consider = (p: Plan) => {
+        p.skillUses.sort((a, b) => a.turn - b.turn)
+        const r = this.run(p)
+        if (r.failKind === 'cooldown' || r.failKind === 'invalid') return
+        if (r.ok || r.progress > (bestNext?.r.progress ?? best.progress) + EPS) bestNext = { p, r }
+      }
+      cur.skillUses.forEach((u, i) => {
+        if (u.swapIn !== undefined) return
+        for (let t = 1; t <= W; t++) {
+          if (t === u.turn) continue
+          const p = cloneplan(cur)
+          p.skillUses[i] = { ...u, turn: t }
+          consider(p)
+        }
+        const sk = u.actor === 'mc' ? cur.mc?.skills[u.slot] : cur.units[u.actor]?.skills[u.slot]
+        if (sk?.needsTarget)
+          for (let tg = 0; tg < cur.units.length; tg++) {
+            if (tg === u.target) continue
+            const p = cloneplan(cur)
+            p.skillUses[i] = { ...u, target: tg }
+            consider(p)
+          }
+        const p = cloneplan(cur)
+        p.skillUses.splice(i, 1)
+        consider(p)
+      })
+      if (!bestNext) break
+      const nb = bestNext as { p: Plan; r: SimResult }
+      if (nb.r.ok) return [this.minimize(nb.p)]
+      cur = nb.p
+      best = nb.r
+    }
+    return []
   }
 
   /** 成功プランから不要なスキル・礼装・マスター礼装を取り除く */
