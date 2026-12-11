@@ -383,6 +383,14 @@ export class Planner {
 
   run(plan: Plan): SimResult {
     this.sims++
+    const g = globalThis as any
+    if (g.__prof) {
+      const t0 = performance.now()
+      const r = simulate(plan, this.input.quest, this.input.rel, this.input.settings)
+      g.__prof.sim += performance.now() - t0
+      g.__prof.n++
+      return r
+    }
     return simulate(plan, this.input.quest, this.input.rel, this.input.settings)
   }
 
@@ -507,6 +515,9 @@ export class Planner {
       sk: SkillSpec
       leaving: boolean
     }
+    // プランが変わらない間は、同じシミュレーション結果を使い回す
+    let cached: SimResult | null = null
+    const sim = () => (cached ??= this.run(p))
     for (let t = 1; t <= W; t++) {
       const { start, after } = tl[t - 1]
       const np = p.npOrder[t - 1] ?? []
@@ -539,6 +550,7 @@ export class Planner {
           if (mulAt >= 0) at = mulAt
         }
         p.skillUses.splice(at, 0, use)
+        cached = null
         last.set(`${x.actor}:${x.slot}`, t)
       }
       // NP を増やさないスキル（火力のバフなど）はすぐ使う
@@ -548,7 +560,7 @@ export class Planner {
       if (!lazy) for (const x of slots) if (usable(x) && (multiTurn || !gaugeOnly(x.sk)) && !isMul(x.sk)) add(x)
       // NP ゲージが足りなければ、不足を埋められる最小のスキル（無ければ最大のもの）から足す
       for (let guard = 0; guard < 12; guard++) {
-        const r = this.run(p)
+        const r = sim()
         if (!(r.failKind === 'gauge' && r.failTurn === t)) break
         const need = r.gaugeShort ?? 0
         const pool = slots.filter((x) => usable(x) && gaugeOnly(x.sk))
@@ -562,7 +574,7 @@ export class Planner {
       }
       // 火力が足りなければ、まだ使っていないスキル（NP も増やすもの）も足す
       for (let guard = 0; guard < 12; guard++) {
-        const r = this.run(p)
+        const r = sim()
         if (!(r.failKind === 'damage' && r.failTurn === t)) break
         const pool = slots.filter((x) => usable(x))
         if (!pool.length) break
@@ -585,6 +597,29 @@ export class Planner {
     for (const a of base.npOrder.flat()) shots.set(a, (shots.get(a) ?? 0) + 1)
     const primary = [...shots.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
     let near = 0
+    // 先に、各効果の最大値を合成した仮想の礼装を宝具担当に付けて試す。これでも惜しくない（0.85 未満）なら、どの礼装でも届かないので、
+    // 礼装ごとの試行（と、ビームサーチ）を省く
+    if (primary !== undefined && !base.ces[primary]) {
+      const virtual = this.virtualCe(base.units[primary].isSupport)
+      let screen = 0
+      let possible = false
+      for (const mc of mcs) {
+        const b = { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? virtual : c)) }
+        const p0 = this.maxPlan(b, mc)
+        const r0 = this.run(p0)
+        screen = Math.max(screen, r0.progress)
+        if (r0.ok) possible = true
+        if (!r0.ok && p0.skillUses.length > 3) {
+          const r1 = this.run(this.maxPlan(b, mc, true))
+          screen = Math.max(screen, r1.progress)
+          if (r1.ok) possible = true
+        }
+      }
+      if (!possible && screen < 0.85) {
+        if (screen >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: screen })
+        return []
+      }
+    }
     for (const mc of mcs) {
       // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
       const variants: (CeSpec | null)[] = [null]
@@ -621,9 +656,18 @@ export class Planner {
         }
       }
     }
+    const s0 = this.sims
     const res = near >= 0.85 ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
+    { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
     if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
     return res
+  }
+
+  private virtuals: { own?: CeSpec; support?: CeSpec } = {}
+  /** 礼装プールの各効果の最大値を合成した仮想の礼装（足切り用。条件・コストは無視する） */
+  private virtualCe(support: boolean): CeSpec {
+    const k = support ? 'support' : 'own'
+    return (this.virtuals[k] ??= makeVirtualCe(support ? this.supportCes : this.cePool.map((c) => c.spec)))
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
