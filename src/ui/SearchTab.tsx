@@ -64,7 +64,7 @@ export function SearchTab({ state }: { state: AppState }) {
     [suggestions, state.settings.criteria],
   )
 
-  const start = async () => {
+  const start = async (exhaustive: boolean) => {
     setError('')
     setSolutions([])
     setSuggestions([])
@@ -72,7 +72,8 @@ export function SearchTab({ state }: { state: AppState }) {
     setShown(20)
     setRunning(true)
     try {
-      const input = await prepareSearch(state, setStatus)
+      const prepared = await prepareSearch(state, setStatus)
+      const input = { ...prepared, settings: { ...prepared.settings, exhaustive } }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
       stopWorkers()
       const count = workerCount(state.settings.workers)
@@ -99,6 +100,11 @@ export function SearchTab({ state }: { state: AppState }) {
           found: found.length,
           elapsedMs: Math.max(0, ...ps.map((p) => p.elapsedMs)),
           done: ps.length === count && ps.every((p) => p.done),
+          cuts: {
+            cost: ps.reduce((n, p) => n + (p.cuts?.cost ?? 0), 0),
+            damage: ps.reduce((n, p) => n + (p.cuts?.damage ?? 0), 0),
+            supply: ps.reduce((n, p) => n + (p.cuts?.supply ?? 0), 0),
+          },
         }
       }
       workers.forEach((worker, index) => {
@@ -122,7 +128,7 @@ export function SearchTab({ state }: { state: AppState }) {
             if (agg.done) {
               flush()
               setRunning(false)
-              setStatus(`探索完了（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
+              setStatus(`${exhaustive ? '全件探索' : '探索'}完了（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
           } else if (m.type === 'error') {
@@ -133,7 +139,7 @@ export function SearchTab({ state }: { state: AppState }) {
         }
         worker.postMessage({ ...input, shard: { index, count } })
       })
-      setStatus(`探索中…（${count} 並列）`)
+      setStatus(`${exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setRunning(false)
@@ -153,9 +159,16 @@ export function SearchTab({ state }: { state: AppState }) {
         <p className="muted">
           1 Wave 1 ターンずつ倒しきれる編成を探します。乱数は設定の値（既定は最低乱数）、オーバーキルは保守的に計算します。見つからないとき・もっと良い編成が少しの強化で出せるときは、提案も出します。
         </p>
+        <p className="muted">
+          <b>簡易探索</b>：設定の制限時間内に、有望な編成から順に調べます。<b>全件探索</b>
+          ：制限時間・結果数の上限をなくし、候補の絞り込みもゆるめて、全部の編成を調べます（とても時間がかかります。途中で止めた場合は、そこまでの結果が残ります。再開はできません）。全員を最大まで育てた場合も調べ、必要な強化だけを「少しの強化の提案」に出します。
+        </p>
         <div className="row">
-          <button className="primary" onClick={start} disabled={running}>
-            探索開始
+          <button className="primary" onClick={() => start(false)} disabled={running} title="制限時間内に、有望な編成から順に調べます">
+            簡易探索
+          </button>
+          <button onClick={() => start(true)} disabled={running} title="時間をかけて、条件に合う編成を取りこぼさずに調べます">
+            全件探索
           </button>
           {running && <button onClick={stop}>中断</button>}
           <span className="muted">{status}</span>
@@ -165,6 +178,13 @@ export function SearchTab({ state }: { state: AppState }) {
             {progress.phase === 'orderChange' ? 'オーダーチェンジ編成を探索中・ ' : progress.phase === 'suggest' ? '少しの強化の提案を探索中・ ' : ''}
             編成チェック {progress.checkedParties.toLocaleString()} / {progress.totalParties.toLocaleString()}・ 候補{' '}
             {progress.candidates.toLocaleString()}・ 見つかった編成 {progress.found}
+            {progress.cuts && (
+              <>
+                <br />
+                足切り（落とした組）：コスト {progress.cuts.cost.toLocaleString()}・ 火力不足 {progress.cuts.damage.toLocaleString()}・ NP
+                不足 {progress.cuts.supply.toLocaleString()}
+              </>
+            )}
           </p>
         )}
         {error && <p className="error">{error}</p>}

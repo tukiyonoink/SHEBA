@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getEventWars, getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
 import type { FreeQuestWar } from '../data/atlas'
+import { TRAINING_WAR_IDS } from '../data/slim'
 import { questFromPhase } from '../engine/quest'
 import type { BuffEffect, EnemySpec } from '../engine/types'
 import type { AppState } from '../store'
@@ -235,6 +236,7 @@ const PARTS: [string, (id: number) => boolean][] = [
   ['第1.5部「Epic of Remnant」', (id) => id >= 200 && id < 300],
   ['第2部「Cosmos in the Lostbelt」', (id) => id >= 300 && id < 400],
   ['奏章「Ordeal Call」', (id) => id >= 400 && id < 500],
+  ['修練場・種火', (id) => id === TRAINING_WAR_IDS.training || id === TRAINING_WAR_IDS.embers],
 ]
 
 function groupWarsByPart(wars: FreeQuestWar[]): [string, FreeQuestWar[]][] {

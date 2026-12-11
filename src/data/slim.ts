@@ -216,7 +216,10 @@ export interface NiceWarFull {
   longName: string
   banner?: string | null
   eventId: number
-  spots: { name: string; quests: { id: number; name: string; type: string; phases: number[] }[] }[]
+  spots: {
+    name: string
+    quests: { id: number; name: string; type: string; phases: number[]; openedAt?: number; closedAt?: number }[]
+  }[]
 }
 
 export interface FreeQuestWar {
@@ -238,6 +241,45 @@ export function slimFreeQuestWars(wars: NiceWarFull[]): FreeQuestWar[] {
     if (!quests.length) continue
     out.push({ id: w.id, name: w.longName.replace(/\n/g, ' '), banner: w.banner ?? undefined, quests })
   }
+  out.push(...trainingWars(wars))
+  return out
+}
+
+/** 修練場・種火クエストの章 ID（画面では「修練場・種火」の部にまとめる） */
+export const TRAINING_WAR_IDS = { training: 9001, embers: 9002 } as const
+
+const TIERS = ['初級', '中級', '上級', '超級', '極級']
+
+/**
+ * 曜日クエスト（章 1002）のうち、今も開催中の「日替り」のものだけから、
+ * 修練場（クラスごと）と種火（編成ごと）を抜き出す。期間限定の復刻は含めない。
+ * 並びは、元の順（クラス・編成ごと）で、その中を初級→極級にする。
+ */
+export function trainingWars(wars: NiceWarFull[], nowSec = Date.now() / 1000): FreeQuestWar[] {
+  const daily = wars.find((w) => w.id === 1002)
+  if (!daily) return []
+  type Q = FreeQuestWar['quests'][number]
+  const training: Q[] = []
+  const embers: Q[] = []
+  for (const sp of daily.spots)
+    for (const q of sp.quests) {
+      if (q.openedAt === undefined || q.closedAt === undefined || q.openedAt > nowSec || q.closedAt < nowSec) continue
+      const m = q.name.match(/^日替り (.+?) ?(初級|中級|上級|超級|極級)$/)
+      if (!m) continue
+      const entry = (group: string, spotName: string): Q => ({ id: q.id, name: `${group} ${m[2]}`, spotName, phases: q.phases })
+      if (m[1].endsWith('修練場')) training.push(entry(m[1].replace(/の?修練場/, ''), '修練場'))
+      else if (m[1].startsWith('種火集め')) embers.push(entry(m[1].replace('種火集め', ''), '種火集め'))
+    }
+  const tier = (q: Q) => TIERS.findIndex((t) => q.name.endsWith(t))
+  const group = (q: Q) => q.name.split(' ')[0]
+  const arrange = (l: Q[]) => {
+    const first = new Map<string, number>()
+    l.forEach((q, i) => first.has(group(q)) || first.set(group(q), i))
+    return l.sort((a, b) => first.get(group(a))! - first.get(group(b))! || tier(a) - tier(b))
+  }
+  const out: FreeQuestWar[] = []
+  if (training.length) out.push({ id: TRAINING_WAR_IDS.training, name: '修練場', quests: arrange(training) })
+  if (embers.length) out.push({ id: TRAINING_WAR_IDS.embers, name: '種火', quests: arrange(embers) })
   return out
 }
 

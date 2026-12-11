@@ -34,6 +34,11 @@ export interface SearchSettings extends SimOptions {
   allowOrderChange: boolean
   /** 編成コストの上限（0 = 制限なし）。サポートとその礼装は数えない */
   maxCost?: number
+  /**
+   * 全件探索：時間と結果数の上限をなくし、足切りの手前で打ち切る絞り込み（候補の数の制限）をやめて、条件に合う編成を取りこぼさないようにする。
+   * 全員を許容育成まで強化した状態でも探し、必要な強化だけに絞って提案する。
+   */
+  exhaustive?: boolean
 }
 
 export interface CePoolEntry {
@@ -99,6 +104,8 @@ export interface SearchProgress {
   found: number
   elapsedMs: number
   done: boolean
+  /** 足切りで落とした編成の数（理由別）。全件探索で、解が無いことの確認に使う */
+  cuts?: { cost: number; damage: number; supply: number }
 }
 
 const EPS = 1e-9
@@ -374,11 +381,14 @@ export class Planner {
   private input: SearchInput
   private cePool: CePoolEntry[]
   private supportCes: CeSpec[]
+  /** 全件探索：見込みの足切りをゆるめ、礼装の候補・ビームの幅を増やす */
+  private full: boolean
 
   constructor(input: SearchInput, cePool: CePoolEntry[], supportCes: CeSpec[]) {
     this.input = input
     this.cePool = cePool
     this.supportCes = supportCes
+    this.full = !!input.settings.exhaustive
   }
 
   run(plan: Plan): SimResult {
@@ -645,7 +655,7 @@ export class Planner {
           }
         }
       }
-      if (!possible && screen < (focusUseful ? 0.75 : 0.85)) {
+      if (!possible && screen < (this.full ? 0.5 : focusUseful ? 0.75 : 0.85)) {
         if (screen >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: screen })
         return []
       }
@@ -724,8 +734,11 @@ export class Planner {
       }
     }
     const s0 = this.sims
-    let res = near >= (focusUseful ? 0.75 : 0.85) ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
-    if (!res.length && focusUseful && bestP && near >= 0.7) res = this.repair(bestP)
+    let res =
+      near >= (this.full ? 0.5 : focusUseful ? 0.75 : 0.85)
+        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, this.full ? 12 : 4, this.full ? 14 : 8)
+        : []
+    if (!res.length && focusUseful && bestP && near >= (this.full ? 0.5 : 0.7)) res = this.repair(bestP)
     { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
     if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
     return res
@@ -755,7 +768,7 @@ export class Planner {
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
-  private ceCandidates(room: number, support = false, n = 5): { spec: CeSpec }[] {
+  private ceCandidates(room: number, support = false, n = this.full ? 40 : 5): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       const value = (c: CeSpec) =>
@@ -1119,7 +1132,7 @@ function* suggest(
     // 解けなかった編成：1 騎の強化で倒せるか
     const doneBase = new Set<string>()
     for (const { base } of nears.slice(0, 40)) {
-      if (out() || given >= 8) break
+      if (out() || given >= (settings.exhaustive ? 40 : 8)) break
       const k = unitsOf(base)
       if (doneBase.has(k)) continue
       doneBase.add(k)
@@ -1163,7 +1176,7 @@ function* suggest(
     const bestOrig = solutions.length ? [...solutions].sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))[0] : null
     const partySeen = new Set<string>()
     for (const sol of upFound) {
-      if (given >= 12) break
+      if (given >= (settings.exhaustive ? 60 : 12)) break
       const pk = sol.plan.units.map((u) => u.key).join(',')
       if (partySeen.has(pk)) continue
       partySeen.add(pk)
@@ -1221,7 +1234,10 @@ function* suggest(
 export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion, void, unknown> {
   const started = Date.now()
   const { settings } = input
-  const T = settings.timeLimitMs
+  const full = !!settings.exhaustive
+  const T = full ? Infinity : settings.timeLimitMs
+  const maxResults = full ? Infinity : settings.maxResults
+  const cuts = { cost: 0, damage: 0, supply: 0 }
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
   const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
   const planner = new Planner(input, cePool, input.supportCes)
@@ -1284,6 +1300,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     found: solutions.length,
     elapsedMs: Date.now() - started,
     done,
+    cuts: { ...cuts },
   })
   const due = () => {
     if (Date.now() - lastYield <= 200) return false
@@ -1329,15 +1346,21 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const ceGain = virtualCe.effects.reduce((n, e) => n + (e.kind === 'gainNp' ? e.value : 0), 0)
   const consider = (party: UnitSpec[]) => {
     checked++
-    if (unitsCost(party) > maxCost) return
+    if (unitsCost(party) > maxCost) {
+      cuts.cost++
+      return
+    }
     // 1 wave 目を倒せる攻撃役がいなければ、前衛としても控えありの編成の前衛としても使えない
-    if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) return
+    if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) {
+      cuts.damage++
+      return
+    }
     front0.push(party)
     const { assigns, surplus } = withSurplus(party, assignsFor(party, null))
     if (assigns.length) {
       viable.push({ party, assigns, surplus })
       candidates++
-    }
+    } else cuts.supply++
   }
   const partyGen = function* (): Generator<UnitSpec[]> {
     for (const trio of combinations(owned, 3)) yield trio
@@ -1359,8 +1382,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   let detailed = 0
   for (const { party, assigns } of viable) {
     detailed++
-    if (Date.now() - started > regularLimit || solutions.length >= settings.maxResults) break
-    for (const npOrder of assigns.slice(0, input.quest.carry?.some(Boolean) ? 8 : 4)) {
+    if (Date.now() - started > regularLimit || solutions.length >= maxResults) break
+    for (const npOrder of assigns.slice(0, full ? assigns.length : input.quest.carry?.some(Boolean) ? 8 : 4)) {
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [] }
       const results = planner.solve(base)
@@ -1377,10 +1400,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   if (quadEnabled) {
     phase = 'orderChange'
     yield progress(false)
-    const attackers = owned.filter(canAttack).slice(0, 8)
-    const helpers = [...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 45)
+    const attackers = owned.filter(canAttack).slice(0, full ? owned.length : 8)
+    const helpers = [...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? owned.length : 45)
     // 自爆する騎は支援役の点数が低くても、自爆の穴埋めで編成が成り立つので必ず入れる
-    const suiciders = owned.filter((u) => npLeaveOf(u)).slice(0, 12)
+    const suiciders = owned.filter((u) => npLeaveOf(u)).slice(0, full ? owned.length : 12)
     const pool = [...new Set([...helpers, ...attackers, ...suiciders])]
     interface Quad {
       units: UnitSpec[]
@@ -1499,12 +1522,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       let foundHere = 0
       for (const arr of arrangements) {
         // 1 つの組で解が十分に出たら、他の組に時間を回す
-        if (Date.now() - started > deadline || solutions.length >= settings.maxResults || foundHere >= 6) return
+        if (Date.now() - started > deadline || solutions.length >= maxResults || foundHere >= (full ? Infinity : 6)) return
         const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
         checked++
         if (!assigns.length) continue
         candidates++
-        for (const npOrder of assigns.slice(0, 6)) {
+        for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
           if (Date.now() - started > deadline) return
           const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
           const results = planner.solve(base)
@@ -1531,23 +1554,23 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       for (const bi of benches) {
         if (quad.units[bi] === primary && !hasOtherAttacker) continue
         const units = [...quad.units.filter((_, i) => i !== bi), quad.units[bi]]
-        if (Date.now() - started > quadDeadline || solutions.length >= settings.maxResults) break
+        if (Date.now() - started > quadDeadline || solutions.length >= maxResults) break
         yield* runParty(units, primary, quadDeadline)
       }
-      if (Date.now() - started > quadDeadline || solutions.length >= settings.maxResults) break
+      if (Date.now() - started > quadDeadline || solutions.length >= maxResults) break
     }
 
     // 5〜6 騎（控えが 2〜3 騎）：有望な 4 騎に、自爆する騎や支援役を控えとして足す。控えの並びは自爆の穴埋めの順
-    if (solutions.length < settings.maxResults && owned.length >= 4) {
+    if (solutions.length < maxResults && owned.length >= 4) {
       const extras = [
-        ...owned.filter((u) => npLeaveOf(u)).slice(0, 8),
-        ...[...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 8),
+        ...owned.filter((u) => npLeaveOf(u)).slice(0, full ? owned.length : 8),
+        ...[...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? owned.length : 8),
         // サポートも控えに置ける（自爆の穴埋めで入る）
-        ...[...supports].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 4),
+        ...[...supports].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? supports.length : 4),
       ].filter((u, i, a) => a.indexOf(u) === i)
       const seenParty = new Set<string>()
       // 自爆する騎を含む組を先に（自爆の穴埋めで控えを足す編成が主な対象）
-      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 100000), ...quads.slice(0, 20)]
+      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 100000), ...quads.slice(0, full ? quads.length : 20)]
       extended: for (const quad of tops) {
         const primary = primaryOf(quad.units)
         const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
@@ -1560,12 +1583,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           const pool2 = extras.filter((u) => !quad.units.includes(u))
           const subLists: UnitSpec[][] = []
           for (const e of pool2) subLists.push([bench, e], [e, bench])
-          for (let a = 0; a < Math.min(pool2.length, 6); a++)
-            for (let b = a + 1; b < Math.min(pool2.length, 6); b++) {
+          for (let a = 0; a < (full ? pool2.length : Math.min(pool2.length, 6)); a++)
+            for (let b = a + 1; b < (full ? pool2.length : Math.min(pool2.length, 6)); b++) {
               subLists.push([bench, pool2[a], pool2[b]], [pool2[a], pool2[b], bench], [pool2[a], bench, pool2[b]])
             }
           for (const subs of subLists) {
-            if (Date.now() - started > T || solutions.length >= settings.maxResults) break extended
+            if (Date.now() - started > T || solutions.length >= maxResults) break extended
             const units = [...front, ...subs]
             const key = units.map((u) => u.key).join('|')
             if (seenParty.has(key) || units.filter((u) => u.isSupport).length > 1) continue
