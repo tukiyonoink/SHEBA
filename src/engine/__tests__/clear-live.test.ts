@@ -70,6 +70,7 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
     const mcs = (await getMysticCodes()).map((m) => buildMc(m, 10))
     const input: SearchInput = {
       quest: q, rel,
+      ...(process.env.SHARD_COUNT ? { shard: { index: Number(process.env.SHARD_INDEX), count: Number(process.env.SHARD_COUNT) } } : {}),
       owned: [...extra, ...team].sort(() => rnd() - 0.5),
       supports: [sup], ces, supportCes: [buildCe(danGo, true)], mcs,
       settings: {

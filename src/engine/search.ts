@@ -602,7 +602,7 @@ export class Planner {
           if (r1.ok) return [this.minimize(p1)]
           near = Math.max(near, r1.progress)
           // 足りないターンにだけ足した作り方は、威力を上げるスキルを使い残すことがある。使い残しを、悪くならない限り足していく
-          if (r1.progress >= 0.8) {
+          if (r1.progress >= 0.9) {
             let cur = p1
             let curProgress = r1.progress
             for (const u of p0.skillUses) {
@@ -1293,8 +1293,19 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
     quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus) || y.raw - x.raw)
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
+    // 前衛の並びと、自爆の穴埋めが無いときの控えの並びは結果に影響しないので、同じ組は 1 回だけ調べる
+    const ranParty = new Set<string>()
     const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution> {
       if (unitsCost(units) > maxCost) return
+      {
+        const keys = units.map((u) => u.key)
+        const frontKeys = keys.slice(0, FRONT_SIZE).sort()
+        const benchKeys = keys.slice(FRONT_SIZE)
+        if (!units.some((u) => npLeaveOf(u))) benchKeys.sort()
+        const canon = `${frontKeys.join(',')}/${benchKeys.join(',')}/${primary.key}`
+        if (ranParty.has(canon)) return
+        ranParty.add(canon)
+      }
       const front = units.slice(0, FRONT_SIZE)
       const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec }[] = []
       if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
@@ -1303,6 +1314,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           if (front[out].isSupport || front[out] === primary) continue
           for (let inn = FRONT_SIZE; inn < units.length; inn++) {
             if (units[inn].isSupport) continue // サポートはオーダーチェンジで入れ替えない
+            // 入れ替えて出す騎は、役に立つスキルを持つか、宝具を撃てる騎に限る
+            if (!canAttack(units[inn]) && !units[inn].skills.some((sk) => sk.relevant)) continue
             for (let swapTurn = 1; swapTurn <= waveCount; swapTurn++)
               for (const mc of ocMcs) {
                 const slot = mc.skills.findIndex((sk) => sk.orderChange)
@@ -1310,8 +1323,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
               }
           }
         }
+      let foundHere = 0
       for (const arr of arrangements) {
-        if (Date.now() - started > deadline || solutions.length >= settings.maxResults) return
+        // 1 つの組で解が十分に出たら、他の組に時間を回す
+        if (Date.now() - started > deadline || solutions.length >= settings.maxResults || foundHere >= 6) return
         const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
         checked++
         if (!assigns.length) continue
@@ -1321,7 +1336,11 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
           const results = planner.solve(base)
             // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
-          for (const r of results) if (arr.oc ? ocOf(r.plan) : true) yield* record(r.plan, r.res)
+          for (const r of results)
+            if (arr.oc ? ocOf(r.plan) : true) {
+              foundHere++
+              yield* record(r.plan, r.res)
+            }
           if (due()) yield progress(false)
         }
       }
