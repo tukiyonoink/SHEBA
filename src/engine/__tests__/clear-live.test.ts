@@ -61,6 +61,12 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
       const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false, randomRate: Number(process.env.RANDOM_RATE ?? 0.9) } as never)
       for (const t of sim.turns) console.log('HAND T' + t.turn, t.gaugesBefore.map((g, i) => units[i].name + ':' + g / 100).join(' '))
       for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' OC' + n.oc + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
+      if (process.env.BENCH === '1') {
+        const t0 = performance.now()
+        const N = 2000
+        for (let i = 0; i < N; i++) simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
+        console.log('BENCH simulate ms', ((performance.now() - t0) / N).toFixed(3))
+      }
       console.log('HAND', sim.ok, sim.failKind, sim.failTurn)
     }
     const equips = await getEquips()
