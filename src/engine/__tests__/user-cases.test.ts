@@ -415,6 +415,7 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
     console.log('所持の黒の聖杯', input.ces.filter((c) => c.spec.name.includes('黒の聖杯')).map((c) => `${(c.spec as any).key} atk${c.spec.atk} x${c.count}`).join(', '))
     const { simulate } = await import('../battle')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
+    console.log('METRICS', JSON.stringify(computeMetrics(plan as never, r, input.settings)))
     console.log('結果', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
     for (const t of r.turns)
       console.log('T' + t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
