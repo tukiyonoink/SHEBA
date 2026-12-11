@@ -60,6 +60,8 @@ interface Case {
   questId: number
   /** 追加で固定するサーヴァントの設定 */
   tweak: (owned: ServantEntry[]) => ServantEntry[]
+  /** マスター礼装（未指定なら ノーマル・カルデア制服 Lv3） */
+  mcs?: { mcId: number; level: number }[]
 }
 
 const MORGAN = 704000
@@ -77,12 +79,16 @@ const CASES: Record<string, Case> = {
   asia: {
     title: 'オーディール・コール 神秘主義者と魂の故郷（南アジア）',
     questId: 94090701,
+    mcs: [{ mcId: 210, level: 10 }], // 決戦用カルデア制服
     tweak: (o) =>
       o.map((e) => {
         const a2 = [704000, 201200, 705000, 1100300, 703100, 2800900, 504400, 705500]
         const np5 = [...PILGRIM, 100300, 406100, 704000, 705500]
         const np3 = [204900, 2800900]
         let r = e
+        if (e.svtId === MORGAN) r = { ...r, level: 110, fou: 2000, grand: true }
+        if (e.svtId === 501900 && process.env.KOMEI) r = { ...r, skills: process.env.KOMEI.split(',').map(Number) as ServantEntry['skills'] }
+        if (e.svtId === OBERON) r = { ...r, appends: [0, 8, 0, 0, 0] }
         if (a2.includes(e.svtId)) r = { ...r, appends: [r.appends[0], 10, r.appends[2], r.appends[3], r.appends[4]] as ServantEntry['appends'] }
         if (np5.includes(e.svtId)) r = { ...r, npLevel: 5 }
         else if (np3.includes(e.svtId)) r = { ...r, npLevel: 3 }
@@ -162,7 +168,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       let state: AppState = {
         ...defaultState(),
         classBoards: [7],
-        mcs: [{ mcId: 440, level: 3 }],
+        mcs: c.mcs ?? [{ mcId: 440, level: 3 }],
         quest: { questId: c.questId, phase: 1 },
         ces: inv.ces,
         settings: { ...DEFAULT_SETTINGS, maxCost: 111, timeLimitSec: Number(process.env.LIMIT ?? 60), randomRate: Number(process.env.RAND ?? 0.9) },
@@ -178,9 +184,20 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
         if (e.svtId === ARASH) return { ...e, npLevel: 5, fou: 1000, appends: [0, 10, 0, 0, 0] as ServantEntry['appends'] }
         return e
       })
-      state = { ...state, owned: c.tweak(owned) }
+      let tweaked = c.tweak(owned)
+      // PRUNE=1：レアリティの低いサーヴァントを除いて、時間を短くする（陳宮・孔明・エウリュアレは残す）
+      if (process.env.PRUNE) {
+        const rar = new Map(basics.map((b) => [b.id, b.rarity]))
+        tweaked = tweaked.filter((e) => (rar.get(e.svtId) ?? 5) >= 4 || [504400, 501900, 201200].includes(e.svtId))
+      }
+      state = { ...state, owned: tweaked }
       ;(globalThis as { __SHEBA_DEBUG?: boolean }).__SHEBA_DEBUG = !!process.env.DBG
       const input = await prepareSearch(state, () => {})
+      if (process.env.ONLY) {
+        const only = process.env.ONLY.split(',').map(Number)
+        input.owned = input.owned.filter((u) => only.includes(u.svtId))
+        input.supports = input.supports.filter((u) => only.includes(u.svtId))
+      }
       console.log(c.title, '敵:', input.quest.waves.map((w) => w.map((e) => `${e.className}${e.hp}`).join('+')).join(' | '))
       console.log('所持', input.owned.length, 'サポ', input.supports.length, '礼装', input.ces.length)
       const sols: Solution[] = []
@@ -373,7 +390,7 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
     state = seedServants(state, basics)
     const byId = new Map(state.owned.map((e) => [e.svtId, e]))
     for (const e of inv.owned) byId.set(e.svtId, { ...e, npLevel: byId.get(e.svtId)?.npLevel ?? 1 })
-    state = { ...state, owned: CASES.asia.tweak([...byId.values()].map((e) => ({ ...e, ...(e.svtId === MORGAN ? { fou: Number(process.env.MORGAN_FOU ?? 3000) } : {}), ...(e.svtId === 501900 ? { skills: [10, 10, 10] as ServantEntry['skills'] } : {}), ...(e.svtId === OBERON ? { appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] } : {}) }))) }
+    state = { ...state, owned: CASES.asia.tweak([...byId.values()].map((e) => ({ ...e, }))) }
     const input = await prepareSearch(state, () => {})
     const U = (id: number) => input.owned.find((u) => u.svtId === id)!
     const ce = (name: string) => input.ces.find((c) => c.spec.name.includes(name))?.spec ?? null
@@ -392,14 +409,51 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
         U_(3, 3, 1, 2), U_(3, 3, 2, 2), U_(3, 4, 0, 2), U_(3, 2, 1, 2), U_(3, 'mc', 0, 2),
       ],
     }
+    console.log('孔明スキル', JSON.stringify(state.owned.find((e) => e.svtId === 501900)?.skills))
     const mo = U(MORGAN)
     console.log('モルガン atk', mo.atk, 'lv', (mo as any).level, 'npLevel', JSON.stringify((mo as any).npLevel), '礼装', JSON.stringify(plan.ces[2] && { name: plan.ces[2].name, atk: plan.ces[2].atk, key: (plan.ces[2] as any).key }))
     console.log('所持の黒の聖杯', input.ces.filter((c) => c.spec.name.includes('黒の聖杯')).map((c) => `${(c.spec as any).key} atk${c.spec.atk} x${c.count}`).join(', '))
     const { simulate } = await import('../battle')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
+    console.log('METRICS', JSON.stringify(computeMetrics(plan as never, r, input.settings)))
     console.log('結果', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
     for (const t of r.turns)
       console.log('T' + t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
+    const { Planner } = await import('../search')
+    const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
+    const planner = new Planner(input, cePool, input.supportCes)
+    const base = { units, ces: units.map(() => null), mc, npOrder: plan.npOrder, skillUses: [plan.skillUses[6]] }
+    for (const ces of [[null, ce('カレイドスコープ'), ce('黒の聖杯'), null, null], units.map(() => null)]) {
+      const b = { ...base, ces: ces as never }
+      const mp = planner.maxPlan(b, mc)
+      const mr = planner.run(mp)
+      console.log('maxPlan', ces[1] ? 'CEあり' : 'CEなし', mr.ok, mr.failKind, mr.failTurn, mr.progress)
+      console.log(mp.skillUses.map((u: any) => `T${u.turn}:${u.actor === 'mc' ? 'MC' : units[u.actor].name.slice(0, 3)}S${u.slot + 1}${u.target !== undefined ? '→' + u.target : ''}${u.swapIn !== undefined ? '⇄' + u.swapIn : ''}`).join(' '))
+      for (const t of mr.turns) console.log('  T' + t.turn, 'front', t.frontStart.join(''), 'gauges', t.gaugesBefore.map((g: number) => g / 100).join('/'), t.nps.map((n: any) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x: any) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
+      for (const lz of [false, true]) {
+        const pf = planner.maxPlan(b, mc, lz, true)
+        const rf = planner.run(pf)
+        console.log('focus', lz, rf.ok, rf.failKind, rf.failTurn, rf.progress)
+        console.log(pf.skillUses.map((u: any) => `T${u.turn}:${u.actor === 'mc' ? 'MC' : units[u.actor].name.slice(0, 3)}S${u.slot + 1}${u.target !== undefined ? '→' + u.target : ''}${u.swapIn !== undefined ? '⇄' + u.swapIn : ''}`).join(' '))
+        for (const t of rf.turns) console.log('  T' + t.turn, 'gauges', t.gaugesBefore.map((g: number) => g / 100).join('/'), t.nps.map((n: any) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x: any) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
+      }
+      console.log('solve', planner.solve(b).length)
+    }
+    {
+      const u2 = [koyan, U(MORGAN), U(504400), U(OBERON), U(501900)]
+      const b2 = { units: u2, ces: u2.map(() => null), mc, npOrder: [[2], [1], [1]], skillUses: [{ turn: 2, actor: 'mc' as const, slot: 2, target: 2, swapIn: 4 }] }
+      const res2 = planner.solve(b2 as never)
+      console.log('solve 実探索の形', res2.length, 'ces', res2[0]?.plan.ces.map((c: any) => c?.name ?? '-').join('/'))
+      const b3 = { ...b2, ces: [null, ce('黒の聖杯'), ce('カレイドスコープ'), null, null] }
+      console.log('solve CE指定', planner.solve(b3 as never).length)
+      for (const [lz, fc] of [[false, false], [false, true], [true, true], [true, false]] as const) {
+        const pp = planner.maxPlan(b3 as never, mc, lz, fc)
+        const rr = planner.run(pp)
+        console.log('mp', lz, fc, rr.ok, rr.failKind, rr.failTurn, rr.progress.toFixed(3), pp.skillUses.map((u: any) => `T${u.turn}:${u.actor === 'mc' ? 'MC' : u2[u.actor].name.slice(0, 2)}S${u.slot + 1}${u.target !== undefined ? '→' + u.target : ''}`).join(' '))
+      }
+      console.log('ceRank', (planner as any).ceCandidates(99, false).map((c: any) => c.spec.name).join(','), 'gaugeCe', (planner as any).gaugeCe()?.name)
+    }
+    console.log('cost', units.map((u) => `${u.name}:${(u as any).cost}`).join(' '), 'maxCost', input.settings.maxCost)
     console.log('MC skills', mc.name, JSON.stringify((mc as any).skills?.map((s: any) => s.name)))
   }, 300000)
 })

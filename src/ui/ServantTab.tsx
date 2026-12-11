@@ -4,6 +4,7 @@ import type { AppState, ServantEntry } from '../store'
 import { newServantEntry } from '../store'
 import { Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
+import { ServantInfo } from './ServantInfo'
 import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
 import { defaultNpLevel } from '../seed'
@@ -165,6 +166,7 @@ export function ServantTab({
           {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
           {focus && focusEntries.length === 0 && <p className="muted">{focus.name} は登録されていません。</p>}
           {focusEntries.map((e, i) => fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
+          {focus && focusEntries.length > 0 && <ServantInfo key={focus.id} svtId={focus.id} entry={focusEntries[0]} />}
         </aside>
       </div>
       <Section title={`登録済み（${list.length}）`}>

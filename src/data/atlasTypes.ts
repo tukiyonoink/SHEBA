@@ -43,6 +43,8 @@ export interface NiceSkill {
   id: number
   num: number
   name: string
+  /** 効果の説明文（詳細表示用） */
+  detail?: string
   priority: number
   condQuestId?: number
   condLimitCount?: number
@@ -56,6 +58,8 @@ export interface NiceNP {
   num: number
   name: string
   card: string // "1" arts, "2" buster, "3" quick
+  /** 効果の説明文（詳細表示用） */
+  detail?: string
   priority: number
   npDistribution: number[]
   npGain: Record<string, number[]>
@@ -74,6 +78,8 @@ export interface NiceServant {
   cards: string[]
   hitsDistribution: Record<string, number[]>
   atkGrowth: number[]
+  /** レベルごとの HP（Lv1 から。詳細表示用） */
+  hpGrowth?: number[]
   lvMax: number
   /** 編成コスト */
   cost: number
