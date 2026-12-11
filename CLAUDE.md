@@ -81,6 +81,8 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - ダメージ式・NP 獲得式は `src/engine/formula.ts` に分けてある。ゲームと同じく 32bit 浮動小数（`Math.fround`）で演算ごとに丸め、hit 配分は端数を最後の hit にまとめる。実機照合済みの値（Chaldea のテストケース）で `formula.test.ts` が検証している。実データ経由の確認は `live-formula.test.ts`（LIVE=1）。
 - ゲームのオーバーキル判定は「hit 後の HP が 0 未満」。設定の「とどめの hit もオーバーキル扱い」を ON にするとこれと一致する。既定 OFF（保守的）。
 
+- 全件探索の計画書：`docs/exhaustive-search-plan.md`（計画段階。足切りは甘い見積もりだけで行う・CT 短縮の再使用・ターン数の一般化・育成の最小化など。複数ゲージの敵は対象外）。
+
 ## 開発メモ
 
 - 実データを使うテストは `LIVE=1` のときだけ動く（`live.test.ts`、`live-formula.test.ts`、`perf.test.ts`）。
