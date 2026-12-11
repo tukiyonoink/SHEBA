@@ -45,6 +45,8 @@ export const ALLY_BUFF_TYPES = new Set([
   'downDropnp',
   // 毎ターン終了時の NP 獲得
   'regainNp',
+  // Buster 攻撃時に自身の NP を増やす（宝具なら当たった敵 1 体ごと）
+  'attackAfterNpBuster',
 ])
 
 /** 計算に影響するバフ種別（敵に付与するデバフ） */
@@ -154,6 +156,14 @@ const LEAVE_BUFFS: Record<number, { mode: 'death' | 'retreat' | 'stun' | 'lossNp
   966458: { mode: 'stun', timing: 'turnEnd', turns: 1 }, // オベロン「夢のおわり」：対象が次のターン行動不能
 }
 
+/**
+ * 「攻撃後に発動」する中身のうち、Buster 攻撃時に自身の NP を増やすもの（Value = 中のスキル ID、値は NP ゲージ 10000 = 100%）。
+ * 中身は別のスキルで同梱データに無いので、Atlas で確認した ID を持つ。
+ */
+const BUSTER_ATTACK_NP: Record<number, number> = {
+  970928: 1000, // アルトリア（強化後 S1「理想郷の騎士」）：Buster 攻撃時に NP +10%
+}
+
 /** 1 つの function を、指定したパラメータ（スキルレベル等）で Effect に変換する */
 export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effect[] {
   if (!sval) return []
@@ -173,6 +183,10 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   if (ft === 'addState' || ft === 'addStateShort') {
     const buff = f.buffs[0]
     if (!buff) return []
+    const busterNp = typeof sval.Value === 'number' && buff.type === 'attackAfterFunction' ? BUSTER_ATTACK_NP[sval.Value] : undefined
+    if (busterNp !== undefined) {
+      return [{ kind: 'buff', target, buffType: 'attackAfterNpBuster', value: busterNp, turn: num(sval.Turn, -1), count: num(sval.Count, -1), rate, cond: buildCondition(buff), targetTraits }]
+    }
     const leave = typeof sval.Value === 'number' ? LEAVE_BUFFS[sval.Value] : undefined
     if (leave && /Function$/.test(buff.type)) {
       const eff: Effect = {

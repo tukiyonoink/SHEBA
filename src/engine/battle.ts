@@ -338,6 +338,7 @@ export class Battle {
   front: number[]
   enemies: EnemyState[] = []
   reserve: EnemyState[] = []
+  fieldSize = 3
   ctx: Ctx
   mcReady: number[] = []
 
@@ -386,8 +387,9 @@ export class Battle {
       const traits = new Set(spec.traits)
       return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits) }
     })
-    this.enemies = states.slice(0, 3)
-    this.reserve = states.slice(3)
+    this.fieldSize = Math.max(3, this.quest.fieldSizes?.[w] ?? 3)
+    this.enemies = states.slice(0, this.fieldSize)
+    this.reserve = states.slice(this.fieldSize)
   }
 
   aliveEnemies() {
@@ -396,7 +398,7 @@ export class Battle {
 
   refillEnemies() {
     const alive = this.enemies.filter((e) => e.hp > 0)
-    while (alive.length < 3 && this.reserve.length) alive.push(this.reserve.shift()!)
+    while (alive.length < this.fieldSize && this.reserve.length) alive.push(this.reserve.shift()!)
     this.enemies = alive
   }
 
@@ -606,6 +608,9 @@ export class Battle {
           rec.refund += atk.gain(u.spec.np.npGain, overkill)
         }
         en.hp = hpBefore - dealt
+        // Buster 宝具なら、当たった敵 1 体ごとに「Buster 攻撃時の NP 獲得」が入る
+        if (u.spec.np.card === 'buster')
+          for (const b of u.buffs) if (b.buffType === 'attackAfterNpBuster' && b.until >= t) rec.refund += b.value
         rec.targets.push({ name: en.spec.name, hp: hpBefore, damage: dealt, killed: en.hp <= 0 })
       }
     }

@@ -53,14 +53,14 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
         units, ces: [dan, null, null, null, null], mc,
         npOrder: [[1], [0], [0]],
         skillUses: [
-          S(1, 0, 0), S(1, 0, 1), S(1, 0, 2), S(1, 2, 0, 1), S(1, 2, 1, 1), S(1, 2, 2), S(1, 'mc', 0), S(1, 'mc', 2, 2, 3),
+          S(1, 0, 0), S(1, 2, 0, 0), S(1, 2, 1, 1), S(1, 2, 2), S(1, 'mc', 0), S(1, 'mc', 2, 2, 3),
           S(1, 3, 1), S(1, 3, 2), S(1, 3, 0, process.env.PLAN === 'B' ? 0 : 1), S(1, 1, 0), S(1, 1, 1),
-          S(2, 4, 0), S(2, 4, 1), S(2, 4, 2, 0),
+          S(2, 4, 1), S(2, 4, 2, 0), S(3, 4, 0), S(3, 0, 1), S(3, 0, 2),
         ],
       }
       const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
       for (const t of sim.turns) console.log('HAND T' + t.turn, t.gaugesBefore.map((g, i) => units[i].name + ':' + g / 100).join(' '))
-      for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
+      for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' OC' + n.oc + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
       console.log('HAND', sim.ok, sim.failKind, sim.failTurn)
     }
     const equips = await getEquips()

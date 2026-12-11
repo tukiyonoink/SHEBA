@@ -60,23 +60,23 @@ export function withFinalWaveTurns(q: QuestSpec, turns: number): QuestSpec {
   if (n <= 1 || !q.waves.length || q.carry?.some(Boolean)) return q
   const last = q.waves[q.waves.length - 1]
   const carry = [...q.waves.map(() => false), ...Array(n - 1).fill(true)]
-  return { ...q, waves: [...q.waves, ...Array.from({ length: n - 1 }, () => last)], carry }
+  const sizes = q.fieldSizes ? [...q.fieldSizes, ...Array(n - 1).fill(q.fieldSizes[q.waves.length - 1] ?? 3)] : undefined
+  return { ...q, waves: [...q.waves, ...Array.from({ length: n - 1 }, () => last)], carry, ...(sizes ? { fieldSizes: sizes } : {}) }
 }
 
 export function questFromPhase(q: NiceQuestPhase): QuestSpec {
+  const stages = q.stages.slice().sort((a, b) => a.wave - b.wave)
   return {
     id: q.id,
     phase: q.phase,
     name: `${q.warLongName.replace(/\n/g, ' ')} ${q.spotName} ${q.name}`.trim(),
     fieldTraits: q.individuality.map((t) => t.id),
-    waves: q.stages
-      .slice()
-      .sort((a, b) => a.wave - b.wave)
-      .map((st) =>
-        st.enemies
-          .filter((e) => e.deck === 'enemy')
-          .sort((a, b) => a.deckId - b.deckId)
-          .map(enemyFromQuest),
-      ),
+    waves: stages.map((st) =>
+      st.enemies
+        .filter((e) => e.deck === 'enemy')
+        .sort((a, b) => a.deckId - b.deckId)
+        .map(enemyFromQuest),
+    ),
+    fieldSizes: stages.map((st) => st.enemyFieldPosCount ?? 3),
   }
 }

@@ -159,7 +159,7 @@ export interface NiceQuestPhase {
   warLongName: string
   spotName: string
   individuality: Trait[]
-  stages: { wave: number; enemies: QuestEnemy[] }[]
+  stages: { wave: number; enemyFieldPosCount?: number; enemies: QuestEnemy[] }[]
 }
 
 export interface BasicWar {

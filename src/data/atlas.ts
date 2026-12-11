@@ -31,7 +31,7 @@ export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCod
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 11
+const CACHE_VERSION = 12
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -272,6 +272,7 @@ export const getQuestPhase = (questId: number, phase: number) =>
       individuality: q.individuality,
       stages: q.stages.map((st) => ({
         wave: st.wave,
+        enemyFieldPosCount: st.enemyFieldPosCount,
         enemies: st.enemies.map((e) => ({
           deck: e.deck,
           deckId: e.deckId,

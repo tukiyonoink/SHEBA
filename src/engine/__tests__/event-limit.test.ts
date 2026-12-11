@@ -50,6 +50,28 @@ describe('イベント限定の効果（funcquestTvals）', () => {
   })
 })
 
+describe('Buster 攻撃時の NP 獲得・フィールドの敵数', () => {
+  it('Buster 宝具は当たった敵 1 体ごとに NP が入り、敵数は fieldSizes に従う', () => {
+    const effs = functionToEffects(
+      { funcType: 'addStateShort', funcTargetType: 'self', functvals: [], funcquestTvals: [], buffs: [{ type: 'attackAfterFunction', ckSelfIndv: [], ckOpIndv: [], script: {} }] } as never,
+      { Rate: 1000, Turn: 3, Count: -1, Value: 970928 },
+    )
+    const u0 = unit(effs)
+    const u: UnitSpec = { ...u0, np: { ...u0.np, card: 'buster' } }
+    const enemies = Array.from({ length: 6 }, (_, i) => ({ name: 'e' + i, className: 'saber', attribute: 'earth', traits: [], hp: 1_000_000, tdRate: 1000 }))
+    const run = (fieldSizes?: number[]) => {
+      const q: QuestSpec = { name: 't', fieldTraits: [], waves: [enemies], ...(fieldSizes ? { fieldSizes } : {}) }
+      const plan: Plan = { units: [u], ces: [null], mc: null, npOrder: [[0]], skillUses: [] }
+      const sim = simulate(plan, q, rel, opts)
+      return sim.turns[0].nps[0]
+    }
+    expect(run().targets.length).toBe(3)
+    const six = run([6])
+    expect(six.targets.length).toBe(6)
+    expect(six.gaugeAfter - run().gaugeAfter).toBeGreaterThanOrEqual(3000) // 3 体ぶん（10% × 3）多い
+  })
+})
+
 describe('NP 倍化', () => {
   it('溜めたゲージを 2 倍にする（先に使うと倍にならない）', () => {
     const mul: Effect = { kind: 'mulNp', target: 'self', value: 1000, rate: 1000, targetTraits: [] }

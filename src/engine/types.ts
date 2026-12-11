@@ -196,6 +196,8 @@ export interface QuestSpec {
   name: string
   fieldTraits: number[]
   waves: EnemySpec[][]
+  /** wave ごとの、フィールドに同時に出る敵の数（省略は 3） */
+  fieldSizes?: number[]
   /**
    * carry[w] が true の wave は、前の wave の敵をそのまま引き継ぐ「続きのターン」（最後の wave を複数ターンで倒す戦い用）。
    * 敵が全滅したらそこで戦闘終了（残りのターンは使わない）。
