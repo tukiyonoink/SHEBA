@@ -373,7 +373,7 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
     state = seedServants(state, basics)
     const byId = new Map(state.owned.map((e) => [e.svtId, e]))
     for (const e of inv.owned) byId.set(e.svtId, { ...e, npLevel: byId.get(e.svtId)?.npLevel ?? 1 })
-    state = { ...state, owned: CASES.asia.tweak([...byId.values()].map((e) => ({ ...e }))) }
+    state = { ...state, owned: CASES.asia.tweak([...byId.values()].map((e) => ({ ...e, ...(e.svtId === MORGAN ? { fou: Number(process.env.MORGAN_FOU ?? 3000) } : {}), ...(e.svtId === 501900 ? { skills: [10, 10, 10] as ServantEntry['skills'] } : {}), ...(e.svtId === OBERON ? { appends: [0, 8, 0, 0, 0] as ServantEntry['appends'] } : {}) }))) }
     const input = await prepareSearch(state, () => {})
     const U = (id: number) => input.owned.find((u) => u.svtId === id)!
     const ce = (name: string) => input.ces.find((c) => c.spec.name.includes(name))?.spec ?? null
@@ -392,6 +392,9 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
         U_(3, 3, 1, 2), U_(3, 3, 2, 2), U_(3, 4, 0, 2), U_(3, 2, 1, 2), U_(3, 'mc', 0, 2),
       ],
     }
+    const mo = U(MORGAN)
+    console.log('モルガン atk', mo.atk, 'lv', (mo as any).level, 'npLevel', JSON.stringify((mo as any).npLevel), '礼装', JSON.stringify(plan.ces[2] && { name: plan.ces[2].name, atk: plan.ces[2].atk, key: (plan.ces[2] as any).key }))
+    console.log('所持の黒の聖杯', input.ces.filter((c) => c.spec.name.includes('黒の聖杯')).map((c) => `${(c.spec as any).key} atk${c.spec.atk} x${c.count}`).join(', '))
     const { simulate } = await import('../battle')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
     console.log('結果', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
