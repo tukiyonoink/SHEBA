@@ -426,12 +426,12 @@ export class Battle {
     }
     const traitOk = (traits: Set<number>, need: number[]) => need.length === 0 || need.some((x) => traits.has(x))
 
-    if (e.kind === 'gainNp' || e.kind === 'lossNp') {
+    if (e.kind === 'gainNp' || e.kind === 'lossNp' || e.kind === 'mulNp') {
       if (e.rate < 1000) return
       for (const i of allyTargets()) {
         const u = this.units[i]
         if (!traitOk(u.traits, e.targetTraits)) continue
-        u.gauge = clamp(u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
+        u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
       }
       return
     }

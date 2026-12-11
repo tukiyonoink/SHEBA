@@ -52,9 +52,10 @@ export interface BuffEffect {
 }
 
 export interface GaugeEffect {
-  kind: 'gainNp' | 'lossNp'
+  /** mulNp = 今のゲージを (1 + value/1000) 倍にする（静希草十郎「借転輪自在趺坐」の NP 倍化。value 1000 で 2 倍） */
+  kind: 'gainNp' | 'lossNp' | 'mulNp'
   target: TargetKind
-  value: number // 1/100 % 単位（10000 = 100%）
+  value: number // gainNp / lossNp は 1/100 % 単位（10000 = 100%）
   rate: number
   targetTraits: number[]
 }

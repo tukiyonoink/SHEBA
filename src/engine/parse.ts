@@ -89,7 +89,11 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' ? v : fallback
 }
 
-function buildCondition(buff: NiceFunction['buffs'][number]): Condition {
+/**
+ * questTraits：その効果が働くクエストの特性（funcquestTvals。『〇〇』イベント期間限定の礼装効果・イベント特攻など）。
+ * クエストの特性（QuestSpec.fieldTraits）のどれかを持つクエストでだけ効く。
+ */
+function buildCondition(buff: NiceFunction['buffs'][number], questTraits: number[] = []): Condition {
   const script = (buff.script ?? {}) as Record<string, unknown>
   const holder: number[] = []
   let holderNegative = false
@@ -102,6 +106,7 @@ function buildCondition(buff: NiceFunction['buffs'][number]): Condition {
     const list = script[key] as { id: number }[] | undefined
     if (Array.isArray(list)) for (const t of list) holder.push(t.id)
   }
+  if (!holder.length) for (const id of questTraits) holder.push(id)
   const andCheck = script.checkIndvType === 1
   return {
     self: buff.ckSelfIndv.map((t) => t.id),
@@ -190,7 +195,10 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
         turn: num(sval.Turn, -1),
         count: num(sval.Count, -1),
         rate,
-        cond: buildCondition(buff),
+        cond: buildCondition(
+          buff,
+          (f.funcquestTvals ?? []).map((t) => t.id),
+        ),
         targetTraits,
         ...(buff.type === 'overwriteClassRelation' ? { relations: relationOverrides(buff) } : {}),
       },
@@ -199,6 +207,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   if (ft === 'gainNp' || ft === 'lossNp') {
     return [{ kind: ft, target, value: num(sval.Value, 0), rate, targetTraits }]
   }
+  if (ft === 'gainMultiplyNp') return [{ kind: 'mulNp', target, value: num(sval.Value, 0), rate, targetTraits }]
   if (ft === 'shortenSkill') {
     return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0) }]
   }
@@ -224,6 +233,7 @@ export function isRelevantEffect(e: Effect): boolean {
   switch (e.kind) {
     case 'gainNp':
     case 'lossNp':
+    case 'mulNp':
       return e.target !== 'enemy' && e.target !== 'enemyAll' && e.target !== 'unsupported'
     case 'shortenSkill':
       return true
@@ -494,11 +504,14 @@ export function ceAtk(e: EquipSummary, mlb: boolean, level?: number): number {
 /** 礼装のスキルは凸状態（condLimitCount）ごとに別スキルなので、該当するものを選ぶ */
 export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
   const limit = mlb ? 4 : 0
-  const byNum = new Map<number, NiceSkill>()
+  // 同じ番号でも、働くクエスト（イベント）が違う効果（『〇〇』限定・『復刻版:〇〇』限定）は別々に残す
+  const byNum = new Map<string, NiceSkill>()
   for (const s of e.skills) {
     if ((s.condLimitCount ?? 0) > limit) continue
-    const cur = byNum.get(s.num)
-    if (!cur || (s.condLimitCount ?? 0) > (cur.condLimitCount ?? 0) || s.priority > cur.priority) byNum.set(s.num, s)
+    const quests = s.functions.flatMap((f) => (f.funcquestTvals ?? []).map((t) => t.id)).join(',')
+    const key = `${s.num}:${quests}`
+    const cur = byNum.get(key)
+    if (!cur || (s.condLimitCount ?? 0) > (cur.condLimitCount ?? 0) || s.priority > cur.priority) byNum.set(key, s)
   }
   const effects: Effect[] = []
   for (const s of byNum.values()) effects.push(...skillEffects(s, 1))

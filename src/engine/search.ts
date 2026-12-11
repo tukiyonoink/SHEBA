@@ -124,7 +124,7 @@ function isDamageBuff(e: Effect): boolean {
   )
 }
 function isGaugeEffect(e: Effect): boolean {
-  return e.kind === 'gainNp' || (e.kind === 'buff' && e.buffType === 'upDropnp')
+  return e.kind === 'gainNp' || e.kind === 'mulNp' || (e.kind === 'buff' && e.buffType === 'upDropnp')
 }
 
 /** 「全スキル・全マスター礼装スキル・最強礼装」で、その wave を倒しきれるかの上限チェック */
@@ -481,7 +481,7 @@ export class Planner {
    * 不足量を埋められる最小のものから足す（先に使っても宝具で消えるだけなので）。倒せれば minimize で不要な手を削る。
    * 使うと自分に不利な効果（自爆・行動不能・NP 減少）が付くスキルは最後のターンだけ。
    */
-  maxPlan(base: Plan, mc: McSpec | null): Plan {
+  maxPlan(base: Plan, mc: McSpec | null, lazy = false): Plan {
     const p = cloneplan(base)
     p.mc = mc
     if (this.input.settings.allowBrave) p.brave = p.npOrder.map((o) => o.length === 1)
@@ -524,24 +524,41 @@ export class Planner {
       const usable = (x: Slot) =>
         x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, x.sk.cooldown, t) &&
         !(x.sk.needsTarget && (x.leaving ? targetStart : targetAfter) === undefined)
+      const isMul = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'mulNp')
       const add = (x: Slot) => {
         const target = x.sk.needsTarget ? (x.leaving ? targetStart : targetAfter) : undefined
-        p.skillUses.push({ turn: t, actor: x.actor, slot: x.slot, target })
+        const use: SkillUse = { turn: t, actor: x.actor, slot: x.slot, target }
+        // NP 倍化は他の NP 獲得のあとに使う（先に使っても溜めた分が倍にならない）。倍化以外はそのターンの倍化の前に入れる
+        let at = p.skillUses.length
+        if (!isMul(x.sk)) {
+          const mulAt = p.skillUses.findIndex((u) => {
+            if (u.turn !== t) return false
+            const sk = u.actor === 'mc' ? p.mc?.skills[u.slot] : p.units[u.actor]?.skills[u.slot]
+            return !!sk && isMul(sk)
+          })
+          if (mulAt >= 0) at = mulAt
+        }
+        p.skillUses.splice(at, 0, use)
         last.set(`${x.actor}:${x.slot}`, t)
       }
       // NP を増やさないスキル（火力のバフなど）はすぐ使う
       // 複数ターンで戦う間は、NP を増やすスキルも先に使う（ゲージが溜まったターンに撃つので、ゲージ不足は失敗にならない）
       const multiTurn = inGroup(this.input.quest, t - 1)
-      for (const x of slots) if (usable(x) && (multiTurn || !gaugeOnly(x.sk))) add(x)
+      // lazy のときは先に使わず、足りないターンにだけ足す（クールタイムの長いスキルを後のターンに残せる）
+      if (!lazy) for (const x of slots) if (usable(x) && (multiTurn || !gaugeOnly(x.sk)) && !isMul(x.sk)) add(x)
       // NP ゲージが足りなければ、不足を埋められる最小のスキル（無ければ最大のもの）から足す
       for (let guard = 0; guard < 12; guard++) {
         const r = this.run(p)
         if (!(r.failKind === 'gauge' && r.failTurn === t)) break
         const need = r.gaugeShort ?? 0
         const pool = slots.filter((x) => usable(x) && gaugeOnly(x.sk))
-        if (!pool.length) break
         pool.sort((a, b) => gainOf(a.sk) - gainOf(b.sk))
-        add(pool.find((x) => gainOf(x.sk) >= need) ?? pool[pool.length - 1])
+        const enough = pool.find((x) => gainOf(x.sk) >= need)
+        // 普通のスキルで足りなければ、宝具担当の NP 倍化を最後に足す
+        const mul = slots.find((x) => usable(x) && isMul(x.sk) && x.actor === r.failActor)
+        const pick = enough ?? (mul && pool.length ? mul : undefined) ?? pool[pool.length - 1] ?? mul
+        if (!pick) break
+        add(pick)
       }
       // 火力が足りなければ、まだ使っていないスキル（NP も増やすもの）も足す
       for (let guard = 0; guard < 12; guard++) {
@@ -575,6 +592,13 @@ export class Planner {
         const r0 = this.run(p0)
         if (r0.ok) return [this.minimize(p0)]
         near = Math.max(near, r0.progress)
+        // 先に全部使うとクールタイムで後のターンに使えないことがあるので、足りないターンにだけ足す作り方も試す
+        if (p0.skillUses.length > 3) {
+          const p1 = this.maxPlan(b, mc, true)
+          const r1 = this.run(p1)
+          if (r1.ok) return [this.minimize(p1)]
+          near = Math.max(near, r1.progress)
+        }
       }
     }
     const res = near >= 0.85 ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
@@ -815,6 +839,8 @@ function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput
       if (e.target === 'ptOther' || e.target === 'ptFirstOther') return owner === a ? 0 : e.value
       return e.target === 'ptOne' || e.target === 'ptAll' ? e.value : 0
     }
+    // NP 倍化は、そこまでに溜めたゲージを 2 倍にする（最大でも 100% ぶんとして見る）
+    if (e.kind === 'mulNp') return e.rate >= 1000 && e.target === 'self' && owner === a ? 10000 : 0
     if (e.kind === 'buff' && e.buffType === 'regainNp' && e.rate >= 1000) {
       const own = e.target === 'self' ? owner === a : true
       return own ? e.value * Math.min(e.turn < 0 ? waves : e.turn, waves) : 0
