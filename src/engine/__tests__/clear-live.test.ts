@@ -5,6 +5,7 @@ import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getQuestPh
 import { buildCe, buildMc, buildUnit } from '../parse'
 import type { ClassBoardInput } from '../parse'
 import { questFromPhase } from '../quest'
+import { simulate } from '../battle'
 import { searchParties } from '../search'
 import type { SearchInput, Solution } from '../search'
 
@@ -41,6 +42,21 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
     for (let i = 0; i < Number(process.env.EXTRA ?? 20); i++) {
       const b = pool.splice(Math.floor(rnd() * pool.length), 1)[0]
       extra.push(await mk(b.id, [0, 0, 60, 70, 80, 90][b.rarity] || 90, [10, 10, 10], 1))
+    }
+    if (process.env.HAND === '1') {
+      const equips0 = await getEquips()
+      const dan = buildCe(equips0.find((e) => e.name === '月より団子')!, true)
+      const mc = buildMc((await getMysticCodes()).find((m) => m.id === 20)!, 10)
+      const units = [sup, team[0], team[1], team[3], team[2]] // 青王 草十郎 ダヴィンチ | 孔明 シェイクスピア
+      const S = (turn: number, actor: number | 'mc', slot: number, target?: number, swapIn?: number) => ({ turn, actor, slot, target, swapIn })
+      const plan = {
+        units, ces: [dan, null, null, null, null], mc,
+        npOrder: [[1], [0], [0]],
+        skillUses: process.env.PLAN === 'B' ? [S(1, 0, 2), S(1, 2, 2), S(1, 'mc', 2, 2, 3), S(1, 3, 0, 0), S(1, 3, 1), S(1, 3, 2), S(1, 1, 1), S(2, 4, 1), S(2, 4, 2, 0)] : [S(1, 0, 2), S(1, 2, 2), S(1, 'mc', 2, 2, 3), S(1, 3, 0, 1), S(1, 3, 1), S(1, 3, 2), S(1, 1, 1), S(2, 4, 1), S(2, 4, 2, 0)],
+      }
+      const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
+      for (const t of sim.turns) console.log('HAND T' + t.turn, t.gaugesBefore.map((g, i) => units[i].name + ':' + g / 100).join(' '))
+      console.log('HAND', sim.ok, sim.failKind, sim.failTurn)
     }
     const equips = await getEquips()
     const danGo = equips.find((e) => e.name === '月より団子')!
