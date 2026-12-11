@@ -22,7 +22,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - 顔アイコン（サーヴァントの全再臨・霊衣 約 2000 枚と礼装 約 2700 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。礼装の顔アイコンは 96px の JPEG に縮小して `public/data/JP/ce/<id>.jpg` に同梱する（約 14 MB、`face-refs.ts` の `writeIcons`）。同梱したものは `EquipSummary.localIcon` が立ち、`getEquips` が `face` をサイト内の URL に差し替える。
   - サーヴァントの `pool`（普通の召喚＝恒常・フレポで出る。ストーリー限定は除く）は Atlas に無いので、Chaldea のデータ（`data.chaldea.center` の `wiki.servants.*.json` の `obtains`）から付ける。取れなくても生成は続ける。
   - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
-- 探索は Web Worker（`src/search.worker.ts`）で実行する。
+- 探索は Web Worker（`src/search.worker.ts`）で実行する。複数の Worker に分けて並列に動かす（`SearchTab` の `workerCount`：設定の並列数、0 なら PC は論理スレッド数 − 4・スマホは最大 3）。`SearchInput.shard = {index, count}` で、3 騎編成は番号の剰余、4 騎以上は騎の組のハッシュで担当を分ける。結果は署名で重複を除いて合わせる。`SHARDS=N` で `user-cases.test.ts` が分け方を順に実行して合わせる。
 
 ## 主なファイル
 

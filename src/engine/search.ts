@@ -48,6 +48,8 @@ export interface SearchInput {
   supportCes: CeSpec[]
   mcs: McSpec[]
   settings: SearchSettings
+  /** 並列探索：全体を count 個に分けた index 番目だけを調べる（省略すると全部） */
+  shard?: { index: number; count: number }
 }
 
 export interface Metrics {
@@ -813,7 +815,15 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const seen = new Set<string>()
   let checked = 0
   let candidates = 0
-  const total = (owned.length >= 3 ? (owned.length * choose2(owned.length - 1)) / 3 : 0) + supports.length * choose2(owned.length)
+  const shardCount = Math.max(1, input.shard?.count ?? 1)
+  const shardIndex = input.shard?.index ?? 0
+  const hashOf = (s: string) => {
+    let h = 2166136261
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+    return h >>> 0
+  }
+  const mine = (key: string) => shardCount === 1 || hashOf(key) % shardCount === shardIndex
+  const total = Math.ceil(((owned.length >= 3 ? (owned.length * choose2(owned.length - 1)) / 3 : 0) + supports.length * choose2(owned.length)) / shardCount)
   let lastYield = Date.now()
   let phase: SearchProgress['phase'] = 'party'
   const progress = (done: boolean): SearchProgress => ({
@@ -884,7 +894,9 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     for (const sup of supports) for (const pair of combinations(owned, 2)) yield [sup, ...pair]
     for (const sup of supports) if (owned.length < 2) yield [sup, ...owned]
   }
+  let partyNo = 0
   for (const party of partyGen()) {
+    if (shardCount > 1 && partyNo++ % shardCount !== shardIndex) continue
     consider(party)
     if (due()) yield progress(false)
     if (Date.now() - started > enumLimit) break
@@ -929,6 +941,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       const key = units.map((u) => u.key).sort().join('|')
       if (seenQuad.has(key)) return
       seenQuad.add(key)
+      if (!mine(key)) return
       if (unitsCost(units) > maxCost) return
       if (!ocEnabled && !units.some((u) => npLeaveOf(u))) return
       // 各攻撃役が全 wave の宝具を撃つとして、NP の供給が足りる最大の余裕

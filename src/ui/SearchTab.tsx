@@ -17,6 +17,14 @@ const usesKey = (s: Solution) =>
     .sort()
     .join(',')
 
+/** 並列に動かす Worker の数。0 なら端末に合わせて決める（パソコンは論理スレッド数 − 4、スマホは最大 3） */
+function workerCount(setting: number | undefined): number {
+  if (setting && setting > 0) return Math.min(setting, 32)
+  const hc = navigator.hardwareConcurrency || 4
+  const phone = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600
+  return phone ? Math.max(1, Math.min(3, hc - 1)) : Math.max(1, Math.min(hc - 4, 16))
+}
+
 export function SearchTab({ state }: { state: AppState }) {
   const [status, setStatus] = useState('')
   const [progress, setProgress] = useState<SearchProgress | null>(null)
@@ -24,7 +32,11 @@ export function SearchTab({ state }: { state: AppState }) {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
-  const workerRef = useRef<Worker | null>(null)
+  const workersRef = useRef<Worker[]>([])
+  const stopWorkers = () => {
+    for (const w of workersRef.current) w.terminate()
+    workersRef.current = []
+  }
 
   // 同じ編成・礼装・宝具担当の結果はまとめ、最良のものだけ表示する（他に使えるマスター礼装は併記）
   const sorted = useMemo(() => {
@@ -51,36 +63,58 @@ export function SearchTab({ state }: { state: AppState }) {
     try {
       const input = await prepareSearch(state, setStatus)
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
-      setStatus('探索中…')
-      workerRef.current?.terminate()
-      const worker = new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' })
-      workerRef.current = worker
+      stopWorkers()
+      const count = workerCount(state.settings.workers)
+      const workers = Array.from({ length: count }, () => new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' }))
+      workersRef.current = workers
       const found: Solution[] = []
+      const seen = new Set<string>()
+      const progresses: (SearchProgress | undefined)[] = Array(count).fill(undefined)
       let flushTimer: number | undefined
       const flush = () => {
         flushTimer = undefined
         setSolutions([...found])
       }
-      worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
-        const m = ev.data
-        if (m.type === 'solution') {
-          found.push(m.solution)
-          flushTimer ??= window.setTimeout(flush, 300)
-        } else if (m.type === 'progress') {
-          setProgress(m.progress)
-          if (m.progress.done) {
-            flush()
-            setRunning(false)
-            setStatus(`探索完了（${(m.progress.elapsedMs / 1000).toFixed(1)} 秒）`)
-            worker.terminate()
-          }
-        } else {
-          setError(m.message)
-          setRunning(false)
-          worker.terminate()
+      const aggregate = (): SearchProgress => {
+        const ps = progresses.filter((p): p is SearchProgress => !!p)
+        return {
+          phase: ps.some((p) => p.phase === 'orderChange') ? 'orderChange' : 'party',
+          checkedParties: ps.reduce((n, p) => n + p.checkedParties, 0),
+          totalParties: ps.reduce((n, p) => n + p.totalParties, 0),
+          candidates: ps.reduce((n, p) => n + p.candidates, 0),
+          found: found.length,
+          elapsedMs: Math.max(0, ...ps.map((p) => p.elapsedMs)),
+          done: ps.length === count && ps.every((p) => p.done),
         }
       }
-      worker.postMessage(input)
+      workers.forEach((worker, index) => {
+        worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
+          const m = ev.data
+          if (m.type === 'solution') {
+            // 別の Worker が同じ編成を見つけることがあるので、同じプランは 1 つにする
+            if (seen.has(m.solution.signature)) return
+            seen.add(m.solution.signature)
+            found.push(m.solution)
+            flushTimer ??= window.setTimeout(flush, 300)
+          } else if (m.type === 'progress') {
+            progresses[index] = m.progress
+            const agg = aggregate()
+            setProgress(agg)
+            if (agg.done) {
+              flush()
+              setRunning(false)
+              setStatus(`探索完了（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
+              stopWorkers()
+            }
+          } else {
+            setError(m.message)
+            setRunning(false)
+            stopWorkers()
+          }
+        }
+        worker.postMessage({ ...input, shard: { index, count } })
+      })
+      setStatus(`探索中…（${count} 並列）`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setRunning(false)
@@ -89,7 +123,7 @@ export function SearchTab({ state }: { state: AppState }) {
   }
 
   const stop = () => {
-    workerRef.current?.terminate()
+    stopWorkers()
     setRunning(false)
     setStatus('中断しました')
   }

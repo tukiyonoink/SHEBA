@@ -48,6 +48,8 @@ export interface Settings {
   skillSeconds: number
   punchSeconds: number
   timeLimitSec: number
+  /** 並列に動かす Worker の数（0 = 自動） */
+  workers: number
   maxResults: number
   criteria: Criterion[]
   /** サポートの礼装は所持礼装（限凸扱い）から選ぶ */
@@ -88,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   skillSeconds: 2,
   punchSeconds: 2,
   timeLimitSec: 30,
+  workers: 0,
   maxResults: 100,
   criteria: ['orderChange', 'time', 'skills', 'freeCe', 'npCount'],
   supportCeFromOwned: true,

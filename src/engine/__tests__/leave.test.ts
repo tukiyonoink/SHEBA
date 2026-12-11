@@ -230,4 +230,13 @@ describe('自爆する騎を使う編成の探索', () => {
     expect(sols[0].plan.units).toHaveLength(5)
     expect(sols[0].metrics.orderChange).toBe(3) // 3 騎とも宝具で自爆する
   })
+
+  it('並列探索：分けたものを合わせると、分けない探索と同じ解が見つかる', () => {
+    const owned = [A(), X(), Y(), D()]
+    const all = run(input(owned))
+    const parts = [0, 1, 2].flatMap((index) => run({ ...input(owned), shard: { index, count: 3 } }))
+    const sig = (l: Solution[]) => new Set(l.map((x) => x.signature))
+    expect(all.length).toBeGreaterThan(0)
+    for (const x of sig(all)) expect(sig(parts).has(x)).toBe(true)
+  })
 })

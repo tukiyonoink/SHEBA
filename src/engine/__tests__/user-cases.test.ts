@@ -171,12 +171,22 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       console.log('所持', input.owned.length, 'サポ', input.supports.length, '礼装', input.ces.length)
       const sols: Solution[] = []
       let last = 0
-      for (const r of searchParties(input)) {
-        if ('plan' in r) sols.push(r)
-        else if (r.elapsedMs - last > 10000) {
-          last = r.elapsedMs
-          console.log('  …', r.phase, r.checkedParties, '/', r.totalParties, '候補', r.candidates, '解', r.found)
+      // SHARDS=N：並列探索の分け方を順番に実行して合わせる（実際の並列では、壁時計の時間は 1 個分）
+      const shards = Number(process.env.SHARDS ?? 1)
+      const seen = new Set<string>()
+      for (let index = 0; index < shards; index++) {
+        for (const r of searchParties(shards > 1 ? { ...input, shard: { index, count: shards } } : input)) {
+          if ('plan' in r) {
+            if (!seen.has(r.signature)) {
+              seen.add(r.signature)
+              sols.push(r)
+            }
+          } else if (r.elapsedMs - last > 10000) {
+            last = r.elapsedMs
+            console.log('  …', r.phase, r.checkedParties, '/', r.totalParties, '候補', r.candidates, '解', r.found)
+          }
         }
+        console.log(`  shard ${index + 1}/${shards} 完了 解の合計 ${sols.length}`)
       }
       sols.sort((a, b) => compareSolutions(a.metrics, b.metrics, input.settings.criteria))
       console.log(`解 ${sols.length} 件`)

@@ -89,6 +89,10 @@ export function SettingsTab({
             探索の制限時間（秒）
             <NumberInput value={s.timeLimitSec} min={5} max={600} width={64} onChange={(v) => set({ timeLimitSec: v })} />
           </label>
+          <label title="探索を分けて同時に動かす数。0 なら端末に合わせて自動（パソコンは論理スレッド数 − 4、スマホは最大 3）">
+            並列数（0 = 自動）
+            <NumberInput value={s.workers ?? 0} min={0} max={32} width={64} onChange={(v) => set({ workers: v })} />
+          </label>
           <label>
             結果の最大件数
             <NumberInput value={s.maxResults} min={10} max={1000} width={64} onChange={(v) => set({ maxResults: v })} />
