@@ -213,4 +213,21 @@ describe('自爆する騎を使う編成の探索', () => {
     expect(best.sim.turns[1].nps[0].actor).toBe(3)
   })
 
+
+  it('自爆が 2 回続く編成（前衛 3 騎＋控え 2 騎の 5 騎）も見つかる', () => {
+    const a = () => withNp(unit('A', { npMul: 4500 }), [dieAfterNp])
+    const b = () => withNp(unit('B', { npMul: 4500 }), [dieAfterNp])
+    const d = () => withNp(unit('D', { npMul: 4500 }), [dieAfterNp])
+    // 全体バフは、使ったときに前衛にいる騎にしか掛からないので、X・Y は毎ターン使えるスキル（CT 1）にする
+    const x = () => unit('X', { skills: [skill('ATK+50%', [buff('upAtk', 500, 'ptAll', 1)], 1)] })
+    const y = () => unit('Y', { skills: [skill('宝具威力+50%', [buff('upNpdamage', 500, 'ptAll', 1)], 1)] })
+    const i = (owned: UnitSpec[]): SearchInput => ({ ...input(owned), quest: quest([[20000], [20000], [20000]]) })
+    // 4 騎では 3 回目の宝具を撃つ騎がいない
+    expect(run(i([a(), b(), x(), y()]))).toHaveLength(0)
+    const sols = run(i([a(), b(), d(), x(), y()]))
+    expect(sols.length).toBeGreaterThan(0)
+    expect(sols[0].sim.ok).toBe(true)
+    expect(sols[0].plan.units).toHaveLength(5)
+    expect(sols[0].metrics.orderChange).toBe(3) // 3 騎とも宝具で自爆する
+  })
 })

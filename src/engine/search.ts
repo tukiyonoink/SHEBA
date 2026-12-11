@@ -950,6 +950,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
             }
           }
       }
+      // 攻撃役が wave 数より少なく、自爆する騎がいるなら、控えに足す騎が残りの wave を撃つ編成がありうる（5〜6 騎）。NP の確認は後に回す
+      if (surplus < 1 && waveCount > units.filter(canAttack).length && units.some((u) => npLeaveOf(u))) surplus = 1
       if (surplus >= 1) quads.push({ units, surplus, est: 0 })
     }
     // 見積もり：攻撃役 a が 1 騎の支援 h を受けたときの wave ごとの与ダメージ比。4 騎の有望さを足し算せず掛け算で近似する
@@ -994,42 +996,88 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
     for (const q of quads) q.est = Math.min(estimate(q.units), 1.2)
     quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus))
-    search: for (const quad of quads) {
-      // 一番有力な攻撃役は前衛に残す（控えにも、入れ替えで下げもしない）
-      const primary = quad.units.reduce((m, u) => ((attackerMargin.get(u) ?? 0) > (attackerMargin.get(m) ?? 0) ? u : m), quad.units[0])
-      // 控えにする騎（サポートは控えにできない）
-      // （攻撃役が他にいなければ、一番有力な攻撃役は控えにしない。いれば控えにして入れ替えで出す編成も見る）
-      const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
-      const benches = quad.units.map((_, i) => i).sort((x, y) => Number(quad.units[x] === primary) - Number(quad.units[y] === primary))
-      for (const bi of benches) {
-        if (quad.units[bi].isSupport || (quad.units[bi] === primary && !hasOtherAttacker)) continue
-        const front = quad.units.filter((_, i) => i !== bi)
-        const units = [...front, quad.units[bi]]
-        if (Date.now() - started > T || solutions.length >= settings.maxResults) break search
-        const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec }[] = []
-        if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
-        if (ocEnabled)
-          for (let out = 0; out < FRONT_SIZE; out++) {
-            if (front[out].isSupport || front[out] === primary) continue
+    // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
+    const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution> {
+      if (unitsCost(units) > maxCost) return
+      const front = units.slice(0, FRONT_SIZE)
+      const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec }[] = []
+      if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
+      if (ocEnabled)
+        for (let out = 0; out < FRONT_SIZE; out++) {
+          if (front[out].isSupport || front[out] === primary) continue
+          for (let inn = FRONT_SIZE; inn < units.length; inn++) {
+            if (units[inn].isSupport) continue // サポートはオーダーチェンジで入れ替えない
             for (let swapTurn = 1; swapTurn <= waveCount; swapTurn++)
               for (const mc of ocMcs) {
                 const slot = mc.skills.findIndex((sk) => sk.orderChange)
-                arrangements.push({ swap: { wave: swapTurn - 1, out, inn: FRONT_SIZE }, oc: { turn: swapTurn, actor: 'mc', slot, target: out, swapIn: FRONT_SIZE }, mc })
+                arrangements.push({ swap: { wave: swapTurn - 1, out, inn }, oc: { turn: swapTurn, actor: 'mc', slot, target: out, swapIn: inn }, mc })
               }
           }
-        for (const arr of arrangements) {
-          if (Date.now() - started > T) break search
-          const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
-          checked++
-          if (!assigns.length) continue
-          candidates++
-          for (const npOrder of assigns.slice(0, 3)) {
-            if (Date.now() - started > T) break search
-            const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
-            const results = planner.solve(base)
-            // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
-            for (const r of results) if (arr.oc ? ocOf(r.plan) : true) yield* record(r.plan, r.res)
-            if (due()) yield progress(false)
+        }
+      for (const arr of arrangements) {
+        if (Date.now() - started > deadline || solutions.length >= settings.maxResults) return
+        const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
+        checked++
+        if (!assigns.length) continue
+        candidates++
+        for (const npOrder of assigns.slice(0, 3)) {
+          if (Date.now() - started > deadline) return
+          const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
+          const results = planner.solve(base)
+          // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
+          for (const r of results) if (arr.oc ? ocOf(r.plan) : true) yield* record(r.plan, r.res)
+          if (due()) yield progress(false)
+        }
+      }
+    }
+    const primaryOf = (us: UnitSpec[]) => us.reduce((m, u) => ((attackerMargin.get(u) ?? 0) > (attackerMargin.get(m) ?? 0) ? u : m), us[0])
+
+    // 4 騎（前衛 3 騎＋控え 1 騎）。時間の 6 割まで
+    const elapsed0 = Date.now() - started
+    const quadDeadline = elapsed0 + (T - elapsed0) * 0.6
+    for (const quad of quads) {
+      // 一番有力な攻撃役は前衛に残す（控えにも、入れ替えで下げもしない）。攻撃役が他にいれば、控えにして入れ替えで出す編成も見る
+      const primary = primaryOf(quad.units)
+      const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
+      const benches = quad.units.map((_, i) => i).sort((x, y) => Number(quad.units[x] === primary) - Number(quad.units[y] === primary))
+      for (const bi of benches) {
+        if (quad.units[bi] === primary && !hasOtherAttacker) continue
+        const units = [...quad.units.filter((_, i) => i !== bi), quad.units[bi]]
+        if (Date.now() - started > quadDeadline || solutions.length >= settings.maxResults) break
+        yield* runParty(units, primary, quadDeadline)
+      }
+      if (Date.now() - started > quadDeadline || solutions.length >= settings.maxResults) break
+    }
+
+    // 5〜6 騎（控えが 2〜3 騎）：有望な 4 騎に、自爆する騎や支援役を控えとして足す。控えの並びは自爆の穴埋めの順
+    if (solutions.length < settings.maxResults && owned.length >= 4) {
+      const extras = [
+        ...owned.filter((u) => npLeaveOf(u)).slice(0, 8),
+        ...[...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 8),
+      ].filter((u, i, a) => a.indexOf(u) === i)
+      const seenParty = new Set<string>()
+      const tops = quads.slice(0, 60)
+      extended: for (const quad of tops) {
+        const primary = primaryOf(quad.units)
+        const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
+        for (let bi = 0; bi < quad.units.length; bi++) {
+          if (quad.units[bi] === primary && !hasOtherAttacker) continue
+          const front = quad.units.filter((_, i) => i !== bi)
+          const bench = quad.units[bi]
+          const pool2 = extras.filter((u) => !quad.units.includes(u))
+          const subLists: UnitSpec[][] = []
+          for (const e of pool2) subLists.push([bench, e], [e, bench])
+          for (let a = 0; a < Math.min(pool2.length, 6); a++)
+            for (let b = a + 1; b < Math.min(pool2.length, 6); b++) {
+              subLists.push([bench, pool2[a], pool2[b]], [pool2[a], pool2[b], bench], [pool2[a], bench, pool2[b]])
+            }
+          for (const subs of subLists) {
+            if (Date.now() - started > T || solutions.length >= settings.maxResults) break extended
+            const units = [...front, ...subs]
+            const key = units.map((u) => u.key).join('|')
+            if (seenParty.has(key) || units.filter((u) => u.isSupport).length > 1) continue
+            seenParty.add(key)
+            yield* runParty(units, primary, T)
           }
         }
       }

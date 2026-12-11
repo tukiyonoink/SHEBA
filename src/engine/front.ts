@@ -41,9 +41,9 @@ export function npLeaveOf(u: UnitSpec): NpLeave | null {
 }
 
 function nextSub(units: UnitSpec[], st: FrontState): number | undefined {
-  for (let i = FRONT_SIZE; i < units.length; i++) if (!st.dead[i] && !units[i].isSupport && !st.front.includes(i)) return i
+  for (let i = FRONT_SIZE; i < units.length; i++) if (!st.dead[i] && !st.front.includes(i)) return i
   for (let i = 0; i < Math.min(FRONT_SIZE, units.length); i++)
-    if (!st.dead[i] && !units[i].isSupport && !st.front.includes(i)) return i
+    if (!st.dead[i] && !st.front.includes(i)) return i
   return undefined
 }
 
