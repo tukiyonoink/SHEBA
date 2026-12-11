@@ -92,6 +92,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       allowPunch: state.settings.allowPunch,
       allowCrit: state.settings.allowCrit,
       overkillOnKillingHit: state.settings.overkillOnKillingHit,
+      allowBrave: !!state.settings.allowBrave,
       randomRate: state.settings.randomRate ?? 0.9,
       maxNpPerWave: state.settings.maxNpPerWave,
       skillSeconds: state.settings.skillSeconds,

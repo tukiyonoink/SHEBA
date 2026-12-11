@@ -45,6 +45,10 @@ export function SettingsTab({
             />
             殴りをクリティカルで計算する（スター 50 個以上ある前提）
           </label>
+          <label title="宝具を撃つ騎が 1 騎のターンに、その騎の通常カード 2 枚→宝具→Extra Attack を使います。デッキの中から強い 2 枚を選び、必要なカードが配られる前提です（実際は配り次第で、オーダーチェンジで前のカードを引き継ぐなどの工夫が要ります）。通常カードの NP 獲得は宝具でゲージを使い切るので数えません。">
+            <input type="checkbox" checked={s.allowBrave ?? false} onChange={(e) => set({ allowBrave: e.target.checked })} />
+            ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う（必要なカードが配られる前提）
+          </label>
           <label>
             <input
               type="checkbox"

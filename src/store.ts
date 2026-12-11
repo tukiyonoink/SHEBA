@@ -43,6 +43,8 @@ export interface Settings {
   allowPunch: boolean
   allowCrit: boolean
   overkillOnKillingHit: boolean
+  /** ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う。必要なカードが配られる前提 */
+  allowBrave: boolean
   /** 乱数（0.9〜1.1。既定は最低の 0.9） */
   randomRate: number
   maxNpPerWave: number
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowPunch: false,
   allowCrit: false,
   overkillOnKillingHit: false,
+  allowBrave: false,
   randomRate: 0.9,
   maxNpPerWave: 1,
   finalWaveTurns: 1,

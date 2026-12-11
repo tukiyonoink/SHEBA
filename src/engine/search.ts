@@ -155,7 +155,8 @@ function upperBoundRatio(
   const multi = inGroup(input.quest, wave)
   if (checkGauge && !multi && b.units[npActor].gauge < GAUGE_FULL) return 0
   b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
-  const rec = b.fireNp(npActor, 0)
+  const brave = !!input.settings.allowBrave
+  const rec = brave ? b.fireBrave(npActor) : b.fireNp(npActor, 0)
   if (multi) {
     // 複数ターンで戦うときは、1 回で倒せなくてよい。区間のターン数 × 1 ターンの宝具回数で届くかを見る
     let dmg = 0
@@ -171,7 +172,7 @@ function upperBoundRatio(
     const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
     return Math.max(1, Number.isFinite(worst) ? worst : 1)
   }
-  if (input.settings.allowPunch && b.punch(1, party[npActor].np.card).ok) return 1
+  if (!brave && input.settings.allowPunch && b.punch(1, party[npActor].np.card).ok) return 1
   return 0.5
 }
 
@@ -187,7 +188,7 @@ function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: Se
   for (const mc of input.mcs)
     for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, npActor, npActor, false)
   b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
-  const rec = b.fireNp(npActor, 0)
+  const rec = input.settings.allowBrave ? b.fireBrave(npActor) : b.fireNp(npActor, 0)
   const alive = b.aliveEnemies().length
   const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
   const r = Number.isFinite(worst) ? worst : 1
@@ -247,7 +248,8 @@ function skillKey(u: SkillUse) {
 function planSignature(p: Plan): string {
   const units = p.units.map((u, i) => `${u.key}|${p.ces[i]?.key ?? '-'}`)
   const uses = [...p.skillUses].map(skillKey).sort()
-  return `${units.join(',')}#${p.mc?.key ?? '-'}#${p.npOrder.map((o) => o.join('.')).join('/')}#${uses.join(',')}`
+  const brave = (p.brave ?? []).map((b) => (b ? 1 : 0)).join('')
+  return `${units.join(',')}#${p.mc?.key ?? '-'}#${p.npOrder.map((o) => o.join('.')).join('/')}#${uses.join(',')}#${brave}`
 }
 
 /** 編成コスト（サポートとその礼装は数えない。オーダーチェンジの控えは数える） */
@@ -271,7 +273,7 @@ function costLimit(settings: SearchSettings): number {
 }
 
 function cloneplan(p: Plan): Plan {
-  return { ...p, ces: [...p.ces], skillUses: [...p.skillUses], npOrder: p.npOrder.map((o) => [...o]) }
+  return { ...p, ces: [...p.ces], skillUses: [...p.skillUses], npOrder: p.npOrder.map((o) => [...o]), ...(p.brave ? { brave: [...p.brave] } : {}) }
 }
 
 /** 同じスキルを使う他のターンと CT が衝突しないか */
@@ -297,7 +299,7 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
   const svtSkills = plan.skillUses.filter((u) => u.actor !== 'mc').length
   const mcSkills = plan.skillUses.length - svtSkills
   let seconds = 0
-  for (const t of sim.turns) for (const np of t.nps) seconds += plan.units[np.actor].npSeconds
+  for (const t of sim.turns) for (const np of t.nps) seconds += plan.units[np.actor].npSeconds + (np.cards?.length ?? 0) * settings.punchSeconds
   seconds += plan.skillUses.length * settings.skillSeconds + sim.punchCount * settings.punchSeconds
   const ownSlots = plan.units.map((u, i) => (u.isSupport ? null : plan.ces[i]))
   const ownCount = plan.units.filter((u) => !u.isSupport).length
@@ -482,6 +484,7 @@ export class Planner {
   maxPlan(base: Plan, mc: McSpec | null): Plan {
     const p = cloneplan(base)
     p.mc = mc
+    if (this.input.settings.allowBrave) p.brave = p.npOrder.map((o) => o.length === 1)
     const W = this.input.quest.waves.length
     const tl = this.timeline(p)
     const oc = ocOf(p)
@@ -574,7 +577,7 @@ export class Planner {
         near = Math.max(near, r0.progress)
       }
     }
-    const res = near >= 0.85 ? this.search(base, false, 4, 8) : []
+    const res = near >= 0.85 ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, 4, 8) : []
     if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
     return res
   }
@@ -609,6 +612,18 @@ export class Planner {
       for (let i = cur.skillUses.length - 1; i >= 0; i--) {
         const p = cloneplan(cur)
         p.skillUses.splice(i, 1)
+        const r = this.run(p)
+        if (r.ok) {
+          cur = p
+          res = r
+          changed = true
+        }
+      }
+      // ブレイブチェインが要らないターンは外す
+      for (let w = 0; w < (cur.brave?.length ?? 0); w++) {
+        if (!cur.brave![w]) continue
+        const p = cloneplan(cur)
+        p.brave![w] = false
         const r = this.run(p)
         if (r.ok) {
           cur = p

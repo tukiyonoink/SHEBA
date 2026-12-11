@@ -19,16 +19,21 @@ const add = (a: number, b: number) => f(a + b)
 const sub = (a: number, b: number) => f(a - b)
 
 /** カードのダメージ補正（千分率）。index 0 = 1 枚目。宝具は 1 枚目の値を使う */
-const ADJUST_ATK: Record<CardType, number[]> = {
+/** 攻撃に使うカード。extra = Extra Attack */
+export type AttackCard = CardType | 'extra'
+
+const ADJUST_ATK: Record<AttackCard, number[]> = {
   buster: [1500, 1800, 2100],
   arts: [1000, 1200, 1400],
   quick: [800, 960, 1120],
+  extra: [1000, 1000, 1000],
 }
 /** カードの NP 獲得補正（千分率） */
-const ADJUST_TD_GAUGE: Record<CardType, number[]> = {
+const ADJUST_TD_GAUGE: Record<AttackCard, number[]> = {
   buster: [0, 0, 0],
   arts: [3000, 4500, 6000],
   quick: [1000, 1500, 2000],
+  extra: [1000, 1000, 1000],
 }
 /** 1st カードボーナス（Buster はダメージ、Arts は NP 獲得） */
 const FIRST_BUSTER_ATK = 500
@@ -49,7 +54,9 @@ export interface DamageParams {
   classAdvantage: number
   attributeAdvantage: number
   isNp: boolean
-  card: CardType
+  card: AttackCard
+  /** Extra Attack の倍率（千分率。通常 2000、同じ色の 3 枚（ブレイブチェイン）のあとは 3500）。それ以外は 1000 */
+  extraRate: number
   /** 通常カードの位置 1〜3（宝具は無視） */
   chainPos: number
   firstCard: CardType | null
@@ -83,6 +90,7 @@ export const DAMAGE_DEFAULTS = {
   classAdvantage: 1000,
   attributeAdvantage: 1000,
   isNp: false,
+  extraRate: 1000,
   chainPos: 1,
   firstCard: null,
   critical: false,
@@ -124,7 +132,7 @@ export function calcDamage(p: DamageParams): number {
     mod(ATTACK_RATE),
     Math.max(sub(add(1, mod(p.attackBuff)), mod(p.defenseBuff)), 0),
     p.critical ? mod(CRITICAL_ATTACK_RATE) : 1,
-    1, // エクストラカード補正（宝具・通常カードでは 1）
+    p.extraRate === 1000 ? 1 : mod(p.extraRate), // Extra Attack の補正（宝具・通常カードでは 1）
     Math.max(sub(1, mod(p.specialDefenseBuff)), 0),
     Math.max(add(add(add(1, damageTotal), critTotal), npTotal), f(0.001)),
     Math.max(add(1, mod(p.specialDamageBuff)), f(0.001)),
@@ -153,7 +161,7 @@ export interface NpGainParams {
   /** 敵側の NP 獲得補正（千分率。キャスター 1200 など） */
   defenderNpRate: number
   isNp: boolean
-  card: CardType
+  card: AttackCard
   chainPos: number
   firstCard: CardType | null
   critical: boolean

@@ -99,3 +99,46 @@ describe('最後の Wave を複数ターンで倒す', () => {
     expect(s[0].plan.units.map((u) => u.key)).toContain('a')
   })
 })
+
+describe('ブレイブチェイン', () => {
+  const buster = unit('b', [startFull])
+  buster.cards = ['buster', 'buster', 'arts', 'arts', 'quick']
+  buster.cardHits = { buster: [100], arts: [100], quick: [100] }
+  const hp = (n: number): QuestSpec => ({ ...boss, waves: [[{ ...boss.waves[0][0], hp: n }]] })
+
+  it('宝具だけでは足りない HP を、通常カード 2 枚と Extra Attack で倒せる', () => {
+    const plan: Plan = { units: [buster], ces: [null], mc: null, npOrder: [[0]], skillUses: [], brave: [true] }
+    const only = simulate({ ...plan, brave: [false] }, hp(20000), rel, { ...opts, allowBrave: true })
+    expect(only.ok).toBe(false) // 宝具 9315 のみ
+    const r = simulate(plan, hp(20000), rel, { ...opts, allowBrave: true })
+    expect(r.ok).toBe(true)
+    const np = r.turns[0].nps[0]
+    expect(np.cards?.map((c) => c.slot)).toEqual(['first', 'second', 'extra'])
+    // Buster 1 枚目 → Buster 2 枚目（位置補正 1.2）→ 宝具 → Extra（1 枚目バスターの補正 +50%、Extra 2.0 倍）
+    expect(np.cards?.[0].card).toBe('buster')
+    expect(np.cards![1].damage).toBeGreaterThan(np.cards![0].damage)
+    expect(np.oc).toBe(3) // 3 枚目で OC +200%
+  })
+
+  it('allowBrave が false なら brave の指定は無視される', () => {
+    const plan: Plan = { units: [buster], ces: [null], mc: null, npOrder: [[0]], skillUses: [], brave: [true] }
+    const r = simulate(plan, hp(20000), rel, opts)
+    expect(r.ok).toBe(false)
+  })
+
+  it('探索：ブレイブチェインを許すと 1 ターンの編成が見つかる', () => {
+    const run = (allowBrave: boolean) => {
+      const input: SearchInput = {
+        quest: hp(20000), rel, owned: [buster, unit('c', []), unit('d', [])], supports: [], ces: [], supportCes: [], mcs: [],
+        settings: { ...opts, allowBrave, allowOrderChange: false, maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: 3000, maxResults: 5, criteria: ['turns'] },
+      }
+      const out: Solution[] = []
+      for (const r of searchParties(input)) if ('plan' in r && 'sim' in r) out.push(r)
+      return out
+    }
+    expect(run(false).length).toBe(0)
+    const s = run(true)
+    expect(s.length).toBeGreaterThan(0)
+    expect(s[0].plan.brave?.[0]).toBe(true)
+  })
+})

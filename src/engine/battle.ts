@@ -16,6 +16,7 @@ import type {
 } from './types'
 import { CARD_TRAIT, groupEnd, inGroup, isCarry } from './types'
 import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits } from './formula'
+import type { AttackCard } from './formula'
 
 export const RAND_MIN = 0.9
 export const GAUGE_FULL = 10000
@@ -43,6 +44,8 @@ export interface Plan {
   /** wave ごとの宝具を撃つ前衛 index（撃つ順） */
   npOrder: number[][]
   skillUses: SkillUse[]
+  /** ターンごとに、宝具 1 騎ならブレイブチェイン（通常 2 枚＋宝具＋Extra Attack）にするか */
+  brave?: boolean[]
 }
 
 interface ActiveBuff {
@@ -82,6 +85,18 @@ export interface NpRecord {
   targets: { name: string; hp: number; damage: number; killed: boolean }[]
   refund: number
   gaugeAfter: number
+  /** ブレイブチェインのときの通常カードと Extra Attack（宝具の前後の攻撃） */
+  cards?: CardAttackRecord[]
+}
+
+export interface CardAttackRecord {
+  card: AttackCard
+  /** 'before' = 宝具の前の通常カード、'extra' = 宝具の後の Extra Attack */
+  slot: 'first' | 'second' | 'extra'
+  enemy: string
+  hp: number
+  damage: number
+  crit: boolean
 }
 
 export interface PunchRecord {
@@ -180,7 +195,11 @@ function withField(traits: Set<number>, field: Set<number>): Set<number> {
 }
 
 interface AttackParams {
-  card: CardType
+  card: AttackCard
+  /** Extra Attack の倍率（千分率） */
+  extraRate?: number
+  /** 固定値の加算（バスターチェイン） */
+  flatAdd?: number
   isNp: boolean
   npMultiplier: number // 1000 = 100%
   superCorrection: number // 1000 = 1.0
@@ -289,7 +308,8 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     npDamageDefBuff: npDef,
     specialDamageBuff: special,
     specialDefenseBuff: specialDef,
-    damageAdditionBuff: flat,
+    extraRate: p.extraRate ?? 1000,
+    damageAdditionBuff: flat + (p.flatAdd ?? 0),
     damageReceiveAdditionBuff: receive,
     random: Math.round((ctx.opts.randomRate ?? RAND_MIN) * 1000),
     totalHits: 100,
@@ -596,6 +616,99 @@ export class Battle {
     return rec
   }
 
+  /** 通常カード・Extra Attack の 1 回（hit ごとに切り捨て）。倒したら控えの敵を出す */
+  private strike(u: UnitState, en: EnemyState, p: AttackParams): { dealt: number; crit: boolean; hp: number } {
+    const used = new Set<ActiveBuff>()
+    const atk = computeAttack(u, en, p, this.ctx, used)
+    this.consume(used)
+    const hpBefore = en.hp
+    const hits = p.card === 'extra' ? (u.spec.exHits ?? [100]) : u.spec.cardHits[p.card]
+    let dealt = 0
+    let refund = 0
+    for (const hitDmg of splitHits(atk.damage, hits)) {
+      dealt += hitDmg
+      const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
+      refund += atk.gain(u.spec.cardNpGain, overkill)
+    }
+    en.hp = hpBefore - dealt
+    u.gauge = clamp(u.gauge + refund, 0, GAUGE_MAX)
+    this.refillEnemies()
+    return { dealt, crit: p.crit, hp: hpBefore }
+  }
+
+  private biggestEnemy(): EnemyState | undefined {
+    return this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+  }
+
+  /**
+   * 通常カードの選び方：配られたカードは問わず、デッキの中から「通常 2 枚」の強い組み合わせを選ぶ（必要なカードが配られる前提）。
+   * 見積もりは、カードの倍率・1 枚目のバスター補正・同じ色のチェイン・Extra Attack の倍率で行う。
+   */
+  private chooseBraveCards(u: UnitState): [CardType, CardType] {
+    const deck = u.spec.cards
+    const base: Record<CardType, number> = { buster: 1.5, arts: 1, quick: 0.8 }
+    const pos = [1, 1.2]
+    const np = u.spec.np.card
+    let best: [CardType, CardType] = [deck[0] ?? 'buster', deck[1] ?? deck[0] ?? 'buster']
+    let bestScore = -1
+    const types = [...new Set(deck)]
+    for (const a of types)
+      for (const b of types) {
+        if (a === b && deck.filter((c) => c === a).length < 2) continue
+        const fb = a === 'buster' ? 0.5 : 0
+        const same = a === b && b === np
+        let s = base[a] * pos[0] + base[b] * pos[1] + 2 * fb
+        s += (1 + fb) * (same ? 3.5 : 2) // Extra Attack
+        if (same && np === 'buster') s += 3 * 0.87 // バスターチェイン（ATK の 20% を 3 回）
+        if (same && np === 'arts') s += 1 // アーツチェインの NP
+        if (a === 'arts' && b === 'arts') s += 0.3
+        // ブレイブチェインで各色 1 回の威力アップが付くなら、色が揃わない方が全部使える
+        if (u.spec.braveEffects?.length) s += new Set([a, b, np]).size * 0.4
+        if (s > bestScore) {
+          bestScore = s
+          best = [a, b]
+        }
+      }
+    return best
+  }
+
+  /**
+   * ブレイブチェイン：通常カード 2 枚 → 宝具（3 枚目。OC +2）→ Extra Attack。宝具だけを撃つより NP 獲得・威力が増える。
+   * 宝具の前の通常カードの NP 獲得は、宝具でゲージを使い切るので無視する（保守的）。
+   */
+  fireBrave(actor: number): NpRecord | null {
+    const u = this.units[actor]
+    const npCard = u.spec.np.card
+    const [c1, c2] = this.chooseBraveCards(u)
+    const same = c1 === c2 && c2 === npCard
+    const crit = !!this.ctx.opts.allowCrit
+    const flatAdd = same && npCard === 'buster' ? Math.floor(u.atk * 0.2) : 0
+    for (const e of u.spec.braveEffects ?? []) this.applyEffect(e, actor, actor, false)
+    const cards: CardAttackRecord[] = []
+    const slots = ['first', 'second'] as const
+    ;[c1, c2].forEach((card, i) => {
+      const en = this.biggestEnemy()
+      if (!en) return
+      const r = this.strike(u, en, { card, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, position: i, firstCard: c1, crit, flatAdd })
+      cards.push({ card, slot: slots[i], enemy: en.spec.name, hp: r.hp, damage: r.dealt, crit })
+    })
+    const rec = this.fireNp(actor, 2)
+    if (!rec) return null
+    const ex = this.biggestEnemy()
+    if (ex) {
+      const r = this.strike(u, ex, { card: 'extra', isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, position: 0, firstCard: c1, crit, flatAdd, extraRate: same ? 3500 : 2000 })
+      cards.push({ card: 'extra', slot: 'extra', enemy: ex.spec.name, hp: r.hp, damage: r.dealt, crit })
+      rec.gaugeAfter = u.gauge
+    }
+    // アーツチェイン：前衛全員の NP ゲージ +20%
+    if (same && npCard === 'arts') {
+      for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+      rec.gaugeAfter = u.gauge
+    }
+    rec.cards = cards
+    return rec
+  }
+
   /** 宝具で倒しきれなかった敵を通常カードで倒せるか（最低乱数・最弱カード） */
   punch(npUsed: number, firstCard: CardType | null): { ok: boolean; records: PunchRecord[]; progress: number } {
     const remaining = [...this.aliveEnemies(), ...this.reserve]
@@ -745,6 +858,7 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
       }
     }
     let fired = 0
+    const brave = !!opts.allowBrave && !!plan.brave?.[w] && order.length === 1
     for (const a of order) {
       if (battle.aliveEnemies().length === 0 && battle.reserve.length === 0) break
       // 同じターンの前の宝具で自爆・退避させられた騎は撃てない
@@ -752,11 +866,12 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
         if (multi) continue
         return hard(turn, 'invalid', a)
       }
-      const r = battle.fireNp(a, fired)
+      const r = brave ? battle.fireBrave(a) : battle.fireNp(a, fired)
       if (r) {
         rec.nps.push(r)
         fired++
         npCount++
+        if (brave) fired = 3 // 通常カード 2 枚＋宝具で 3 枚すべて使った
       }
     }
     // 続きのターンがある間は、倒しきれなくても次のターンに持ち越す

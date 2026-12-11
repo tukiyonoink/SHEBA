@@ -148,6 +148,10 @@ export interface UnitSpec {
   /** 宝具演出の秒数 */
   npSeconds: number
   hasCardFix: boolean
+  /** Extra Attack の hit 配分 */
+  exHits?: number[]
+  /** ブレイブチェイン成立時に自分へ付く効果（魔力放出など。グランドボード由来） */
+  braveEffects?: BuffEffect[]
 }
 
 export interface CeSpec {
@@ -228,4 +232,6 @@ export interface SimOptions {
   overkillOnKillingHit: boolean
   /** 乱数（0.9〜1.1。省略は最低値 0.9） */
   randomRate?: number
+  /** 宝具の前に通常カード 2 枚、後に Extra Attack を付けるブレイブチェインを使えるか（配られたカードは問わない前提） */
+  allowBrave?: boolean
 }

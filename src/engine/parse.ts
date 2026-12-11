@@ -1,7 +1,9 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
 import type { EquipSummary } from '../data/atlas'
+import { CARD_TRAIT } from './types'
 import type {
+  BuffEffect,
   CardType,
   CeSpec,
   Condition,
@@ -242,6 +244,19 @@ function skillEffects(skill: NiceSkill, level: number): Effect[] {
   return out
 }
 
+const noCond: Condition = { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }
+const cardUp = (value: number, trait: number): BuffEffect => ({
+  kind: 'buff', target: 'self', buffType: 'upCommandall', value, turn: 1, count: 1, rate: 1000, cond: { ...noCond, self: [trait] }, targetTraits: [],
+})
+/**
+ * ブレイブチェイン成立時に発動するグランドボードの効果（confirmCommandFunction の Value = スキル ID。スキルの中身は同梱データに無いので、
+ * ここに説明文どおりの効果を書く）。他のクラスのものが必要になったら足す。
+ */
+const BRAVE_CHAIN_SKILLS: Record<number, BuffEffect[]> = {
+  // 魔力放出（剣）：Quick・Arts・Buster の威力 +50%（各 1 回）、Extra Attack の威力 +100%（1 回）
+  5009001: [cardUp(500, CARD_TRAIT.quick), cardUp(500, CARD_TRAIT.arts), cardUp(500, CARD_TRAIT.buster), cardUp(1000, CARD_TRAIT.extra)],
+}
+
 /**
  * グランドスコア（グランドボードの効果）。効果量は解放数に応じて「基本値〜基本値＋CondParamRangeMaxValue」で増えるので、
  * 全解放（最大）として扱う（クラススコアを全解放として扱うのと同じ）。
@@ -356,11 +371,17 @@ export function buildUnit(
   const append5 = (build.appendLevels[4] ?? 0) > 0
   if (append5) for (const s of skills) s.cooldown = Math.max(0, s.cooldown - 1)
 
+  const braveEffects: BuffEffect[] = []
   for (const b of classBoards) {
     if (b.grand) {
       const want = `grand${svt.className}`.toLowerCase()
       if (!build.grand || !b.classes.some((c) => c.toLowerCase() === want)) continue
-      for (const sk of b.skills) passives.push(...skillEffectsMaxRange(sk, 1))
+      for (const sk of b.skills) {
+        passives.push(...skillEffectsMaxRange(sk, 1))
+        for (const f of sk.functions)
+          for (const bf of f.buffs ?? [])
+            if (bf.type === 'confirmCommandFunction') braveEffects.push(...(BRAVE_CHAIN_SKILLS[Number(pickSval(f.svals, 0)?.Value)] ?? []))
+      }
       continue
     }
     if (!b.classes.includes(svt.className)) continue
@@ -404,6 +425,8 @@ export function buildUnit(
     skills,
     passives,
     npSeconds: build.npSeconds ?? DEFAULT_NP_SECONDS,
+    exHits: svt.hitsDistribution['4'] ?? [100],
+    ...(braveEffects.length ? { braveEffects } : {}),
     hasCardFix: allEffects.some((e) => e.kind === 'buff' && /fixCommandcard/i.test(e.buffType)),
   }
 }

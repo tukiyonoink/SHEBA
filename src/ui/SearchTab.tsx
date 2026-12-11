@@ -279,6 +279,18 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
                 const u = p.units[n.actor]
                 return (
                   <div key={i} className="np">
+                    {n.cards && n.cards.length > 0 && (
+                      <small className="muted">
+                        ブレイブチェイン：
+                        {n.cards
+                          .filter((c) => c.slot !== 'extra')
+                          .map((c) => `${CARD_LABEL[c.card as keyof typeof CARD_LABEL]} ${c.damage.toLocaleString()}`)
+                          .join(' → ')}{' '}
+                        → 宝具
+                        {n.cards.filter((c) => c.slot === 'extra').map((c) => ` → Extra ${c.damage.toLocaleString()}`)}
+                        <br />
+                      </small>
+                    )}
                     宝具: {u.name}「{u.np.name}」({CARD_LABEL[u.np.card]}) OC{n.oc * 100}%
                     <ul>
                       {n.targets.map((x, j) => (
