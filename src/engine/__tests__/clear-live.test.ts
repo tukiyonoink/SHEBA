@@ -63,7 +63,7 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
       for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' OC' + n.oc + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
       if (process.env.BENCH === '1') {
         const t0 = performance.now()
-        const N = 2000
+        const N = Number(process.env.BENCH_N ?? 2000)
         for (let i = 0; i < N; i++) simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
         console.log('BENCH simulate ms', ((performance.now() - t0) / N).toFixed(3))
       }
@@ -104,7 +104,13 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
     const sols: Solution[] = []
     ;(globalThis as any).__prof = process.env.PROF ? { sim: 0, n: 0 } : undefined
     const tStart = performance.now()
-    for (const r of searchParties(input)) if ('plan' in r && 'sim' in r && !('kind' in r)) sols.push(r)
+    const tFirst: number[] = []
+    for (const r of searchParties(input))
+      if ('plan' in r && 'sim' in r && !('kind' in r)) {
+        sols.push(r)
+        if (r.plan.units.some((u) => u.isSupport && u.svtId === 100100)) tFirst.push(Math.round(performance.now() - tStart))
+      }
+    console.log('FIRST ms of rental solutions', tFirst.slice(0, 5).join(','))
     const refNames = ['静希草十郎', '水着', 'シェイクスピア', '諸葛孔明', 'アルトリア・ペンドラゴン']
     const hit = sols.filter((s) => s.plan.units.some((u) => u.isSupport && u.svtId === 100100))
     if (process.env.PROF) console.log('PROF total ms', Math.round(performance.now() - tStart), 'sim ms', Math.round((globalThis as any).__prof.sim), JSON.stringify((globalThis as any).__prof))

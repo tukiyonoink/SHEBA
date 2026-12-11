@@ -1333,7 +1333,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
     for (const q of quads) {
       q.raw = estimate(q.units)
-      q.est = Math.min(q.raw, 1.2)
+      q.est = Math.min(q.raw, 10)
     }
     quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus) || y.raw - x.raw)
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す

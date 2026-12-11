@@ -161,6 +161,16 @@ function condOk(c: Condition, selfTraits: Set<number>, opTraits: Set<number>, ho
   return true
 }
 
+const signCache = new Map<string, number>()
+function buffSign(type: string): number {
+  let v = signCache.get(type)
+  if (v === undefined) {
+    v = /^(down|sub)/.test(type) ? -1 : 1
+    signCache.set(type, v)
+  }
+  return v
+}
+
 /** 条件を満たすバフの合計値（1000 = 100%）。使ったカウント制バフを used に入れる */
 function sumBuffs(
   buffs: ActiveBuff[],
@@ -177,8 +187,7 @@ function sumBuffs(
     if (!types.includes(b.buffType)) continue
     if (!condOk(b.cond, selfTraits, opTraits, holderTraits)) continue
     // down〜 と sub〜（ダメージカット等）は、値が正でも減らす効果
-    const sign = /^(down|sub)/.test(b.buffType) ? -1 : 1
-    total += sign * b.value
+    total += buffSign(b.buffType) * b.value
     if (used && b.count > 0) used.add(b)
   }
   return total
