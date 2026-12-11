@@ -31,12 +31,12 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
     const sup = await mk(100100, 120, [10, 10, 10], 5, true)
     const team = [
       await mk(704900, 90, [9, 9, 1], 1, false, [0, 10, 0, 0, 0]), // 静希草十郎
-      await mk(403500, 90, [9, 9, 9], 1), // 水着ダヴィンチ
+      await mk(901200, 90, [9, 9, 9], 1), // 水着ダヴィンチ
       await mk(500700, 90, [9, 10, 1], 1), // シェイクスピア
       await mk(501900, 90, [10, 1, 10], 1), // 諸葛孔明〔エルメロイⅡ世〕
     ]
     // ランダムな他のサーヴァント
-    const teamIds = new Set([704900, 403500, 500700, 501900, 100100])
+    const teamIds = new Set([704900, 901200, 500700, 501900, 100100])
     const pool = basics.filter((b) => b.rarity >= 3 && !teamIds.has(b.id) && !b.name.includes('マシュ'))
     const extra: typeof team = []
     for (let i = 0; i < Number(process.env.EXTRA ?? 20); i++) {
@@ -52,10 +52,15 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
       const plan = {
         units, ces: [dan, null, null, null, null], mc,
         npOrder: [[1], [0], [0]],
-        skillUses: process.env.PLAN === 'B' ? [S(1, 0, 2), S(1, 2, 2), S(1, 'mc', 2, 2, 3), S(1, 3, 0, 0), S(1, 3, 1), S(1, 3, 2), S(1, 1, 1), S(2, 4, 1), S(2, 4, 2, 0)] : [S(1, 0, 2), S(1, 2, 2), S(1, 'mc', 2, 2, 3), S(1, 3, 0, 1), S(1, 3, 1), S(1, 3, 2), S(1, 1, 1), S(2, 4, 1), S(2, 4, 2, 0)],
+        skillUses: [
+          S(1, 0, 0), S(1, 0, 1), S(1, 0, 2), S(1, 2, 0, 1), S(1, 2, 1, 1), S(1, 2, 2), S(1, 'mc', 0), S(1, 'mc', 2, 2, 3),
+          S(1, 3, 1), S(1, 3, 2), S(1, 3, 0, process.env.PLAN === 'B' ? 0 : 1), S(1, 1, 0), S(1, 1, 1),
+          S(2, 4, 0), S(2, 4, 1), S(2, 4, 2, 0),
+        ],
       }
       const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
       for (const t of sim.turns) console.log('HAND T' + t.turn, t.gaugesBefore.map((g, i) => units[i].name + ':' + g / 100).join(' '))
+      for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
       console.log('HAND', sim.ok, sim.failKind, sim.failTurn)
     }
     const equips = await getEquips()
