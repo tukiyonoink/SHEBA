@@ -87,7 +87,7 @@ const CASES: Record<string, Case> = {
         const np3 = [204900, 2800900]
         let r = e
         if (e.svtId === MORGAN) r = { ...r, level: 110, fou: 2000, grand: true }
-        if (e.svtId === 501900) r = { ...r, skills: [10, 10, 10] }
+        if (e.svtId === 501900 && process.env.KOMEI) r = { ...r, skills: process.env.KOMEI.split(',').map(Number) as ServantEntry['skills'] }
         if (e.svtId === OBERON) r = { ...r, appends: [0, 8, 0, 0, 0] }
         if (a2.includes(e.svtId)) r = { ...r, appends: [r.appends[0], 10, r.appends[2], r.appends[3], r.appends[4]] as ServantEntry['appends'] }
         if (np5.includes(e.svtId)) r = { ...r, npLevel: 5 }
@@ -409,6 +409,7 @@ describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・
         U_(3, 3, 1, 2), U_(3, 3, 2, 2), U_(3, 4, 0, 2), U_(3, 2, 1, 2), U_(3, 'mc', 0, 2),
       ],
     }
+    console.log('孔明スキル', JSON.stringify(state.owned.find((e) => e.svtId === 501900)?.skills))
     const mo = U(MORGAN)
     console.log('モルガン atk', mo.atk, 'lv', (mo as any).level, 'npLevel', JSON.stringify((mo as any).npLevel), '礼装', JSON.stringify(plan.ces[2] && { name: plan.ces[2].name, atk: plan.ces[2].atk, key: (plan.ces[2] as any).key }))
     console.log('所持の黒の聖杯', input.ces.filter((c) => c.spec.name.includes('黒の聖杯')).map((c) => `${(c.spec as any).key} atk${c.spec.atk} x${c.count}`).join(', '))
