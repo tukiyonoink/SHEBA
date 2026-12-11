@@ -13,6 +13,7 @@ import type { ClassBoardInput } from './engine/parse'
 import { questFromPhase, withFinalWaveTurns } from './engine/quest'
 import type { SearchInput, UnitUpgrade } from './engine/search'
 import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
+import { npSecondsOf } from './data/npSeconds'
 import { GRAND_ATK } from './store'
 import type { AppState, ServantEntry } from './store'
 
@@ -35,6 +36,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     getMysticCodes(),
   ])
   const faces = new Map(basics.map((b) => [b.id, b.face]))
+  const collectionNos = new Map(basics.map((b) => [b.id, b.collectionNo]))
   const boardInputs: ClassBoardInput[] = boards
     .filter((b) => state.classBoards.includes(b.id))
     .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
@@ -50,11 +52,11 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     i++
     onProgress(`サーヴァントのデータを取得中… (${i}/${entries.length})`)
     const svt = await getServant(e.svtId)
-    units.push({ unit: buildUnit(e.uid, svt, toBuild(e, state), support, boardInputs, faces.get(e.svtId)), support })
+    units.push({ unit: buildUnit(e.uid, svt, toBuild(e, state, collectionNos.get(e.svtId)), support, boardInputs, faces.get(e.svtId)), support })
     if (!support) {
       const list: UnitUpgrade[] = []
       for (const v of upgradeVariants(e, state))
-        list.push({ label: v.label, unit: buildUnit(e.uid, svt, toBuild(v.entry, state), false, boardInputs, faces.get(e.svtId)) })
+        list.push({ label: v.label, unit: buildUnit(e.uid, svt, toBuild(v.entry, state, collectionNos.get(e.svtId)), false, boardInputs, faces.get(e.svtId)) })
       if (list.length) upgrades[e.uid] = list
     }
   }
@@ -106,7 +108,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   }
 }
 
-function toBuild(e: ServantEntry, state: AppState) {
+function toBuild(e: ServantEntry, state: AppState, collectionNo: number | undefined) {
   return {
     level: e.level,
     npLevel: e.npLevel,
@@ -114,7 +116,8 @@ function toBuild(e: ServantEntry, state: AppState) {
     appendLevels: e.appends,
     fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
     grand: !!e.grand,
-    npSeconds: e.npSeconds ?? state.settings.defaultNpSeconds,
+    // 手入力 → 同梱の表 → 設定の既定値の順
+    npSeconds: e.npSeconds ?? npSecondsOf(collectionNo) ?? state.settings.defaultNpSeconds,
   }
 }
 

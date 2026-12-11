@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
+import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput } from './common'
+import { appmediaSearchUrl } from './links'
 import { WheelNumber } from './WheelNumber'
 
 /** レアリティごとの最終再臨時のレベル上限 */
@@ -41,7 +43,13 @@ export function ServantFields({
         <Face src={b?.face} size={40} />
         <div className="svt-card-title">
           <div className="svt-card-name">
-            {b?.name ?? e.svtId}
+            {b ? (
+              <a href={appmediaSearchUrl(b.name)} target="_blank" rel="noopener noreferrer" title="AppMedia で検索（別タブ）">
+                {b.name}
+              </a>
+            ) : (
+              e.svtId
+            )}
             {label && <small className="muted"> {label}</small>}
           </div>
           <div className="svt-card-sub">
@@ -119,13 +127,17 @@ export function ServantFields({
           <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
           グランド
         </label>
-        <label title="宝具演出の秒数。空欄なら設定の既定値を使います。">
+        <label
+          title={`宝具演出の秒数。空欄なら表の値（無ければ設定の既定値）を使います。${
+            npSecondsNote(b?.collectionNo) ? `条件つきで ${npSecondsNote(b?.collectionNo)} に変わります。` : ''
+          }`}
+        >
           宝具秒数
           <input
             type="number"
             style={{ width: 56 }}
             value={e.npSeconds ?? ''}
-            placeholder={String(defaultNpSeconds)}
+            placeholder={String(npSecondsOf(b?.collectionNo) ?? defaultNpSeconds)}
             onChange={(ev) => onPatch({ npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
           />
         </label>
