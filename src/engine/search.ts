@@ -771,18 +771,21 @@ export class Planner {
   private ceCandidates(room: number, support = false, n = this.full ? 40 : 5): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
-      const value = (c: CeSpec) =>
-        c.atk / 10 +
-        c.effects.reduce((n, e) => {
-          if (e.kind === 'gainNp') return n + e.value / 20
-          if (e.kind === 'buff' && ['upCommandall', 'upCommandatk', 'upNpdamage', 'upAtk', 'upDamage', 'upChagetd'].includes(e.buffType)) return n + e.value / 10
-          return n
-        }, 0)
+      // 礼装の見込みの価値（与ダメージの %換算）。ATK は攻撃役の ATK を 1.1 万程度とみなして割る
+      const sum = (c: CeSpec, types: string[], div: number) =>
+        c.effects.reduce((n, e) => (e.kind === 'buff' && e.target !== 'enemy' && e.target !== 'enemyAll' && types.includes(e.buffType) ? n + e.value / div : n), 0)
+      const gauge = (c: CeSpec) => c.effects.reduce((n, e) => (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? n + e.value / 100 : n), 0)
+      const damage = (c: CeSpec) =>
+        c.atk / 110 + sum(c, ['upNpdamage'], 16) + sum(c, ['upCommandall', 'upCommandatk', 'upAtk'], 14) + sum(c, ['upDamage'], 20) + sum(c, ['upChagetd'], 30)
+      const value = (c: CeSpec) => damage(c) + gauge(c)
       const specs = support ? this.supportCes : this.cePool.map((c) => c.spec)
-      this.ceRank[k] = [...specs]
-        .sort((a, b) => value(b) - value(a))
-        .slice(0, 40)
-        .map((spec) => ({ spec }))
+      const by = (f: (c: CeSpec) => number) => [...specs].sort((x, y) => f(y) - f(x)).slice(0, 40)
+      // 総合・威力（宝具威力・カード威力・攻撃力・ATK）・ゲージ（開始時 NP など）の 3 つの順位を交互に取る
+      // （ATK の高い礼装ばかりが上位に並び、宝具威力アップの礼装が候補から漏れないように）
+      const lists = [by(value), by((c) => sum(c, ['upNpdamage', 'upCommandall', 'upCommandatk', 'upAtk', 'upDamage'], 10) + c.atk / 400), by(gauge).filter((c) => gauge(c) > 0)]
+      const merged: CeSpec[] = []
+      for (let i = 0; i < 40; i++) for (const l of lists) if (l[i] && !merged.includes(l[i])) merged.push(l[i])
+      this.ceRank[k] = merged.slice(0, 40).map((spec) => ({ spec }))
     }
     return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room).slice(0, n)
   }
@@ -1289,7 +1292,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     return h >>> 0
   }
   const mine = (key: string) => shardCount === 1 || hashOf(key) % shardCount === shardIndex
-  const total = Math.ceil(((owned.length >= 3 ? (owned.length * choose2(owned.length - 1)) / 3 : 0) + supports.length * choose2(owned.length)) / shardCount)
+  let total = Math.ceil(((owned.length >= 3 ? (owned.length * choose2(owned.length - 1)) / 3 : 0) + supports.length * choose2(owned.length)) / shardCount)
   let lastYield = Date.now()
   let phase: SearchProgress['phase'] = 'party'
   const progress = (done: boolean): SearchProgress => ({
@@ -1336,13 +1339,25 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   // 1 wave 目を倒せる前衛と、最後まで前衛だけで倒せる編成（上限チェックで絞り込む）
   const front0: UnitSpec[][] = []
-  const viable: { party: UnitSpec[]; assigns: number[][][]; surplus: number }[] = []
+  const viable: { party: UnitSpec[]; assigns: number[][][]; surplus: number; margin: number }[] = []
   const withSurplus = (units: UnitSpec[], assigns: number[][][]) => {
     const scored = assigns.map((o) => ({ o, v: gaugeSurplus(units, o, input, ceGain) })).filter((x) => x.v >= 1)
     scored.sort((a, b) => b.v - a.v)
     return { assigns: scored.map((x) => x.o), surplus: scored.length ? scored[0].v : 0 }
   }
   const cap = (v: number) => Math.min(v, 2)
+  // 編成の与ダメージの余裕：全スキル・最強礼装で、各 wave を一番強く殴れる騎が与えるダメージ/HP の、wave ごとの最小値。大きいほど有望
+  const partyMargin = (party: UnitSpec[]) => {
+    let worst = Infinity
+    for (let w = 0; w < waveCount; w++) {
+      let best = 0
+      party.forEach((u, i) => {
+        if (possible(u, w)) best = Math.max(best, damageRatio(party, i, w, input, virtualCe))
+      })
+      worst = Math.min(worst, best)
+    }
+    return Number.isFinite(worst) ? worst : 0
+  }
   const ceGain = virtualCe.effects.reduce((n, e) => n + (e.kind === 'gainNp' ? e.value : 0), 0)
   const consider = (party: UnitSpec[]) => {
     checked++
@@ -1358,14 +1373,15 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     front0.push(party)
     const { assigns, surplus } = withSurplus(party, assignsFor(party, null))
     if (assigns.length) {
-      viable.push({ party, assigns, surplus })
+      viable.push({ party, assigns, surplus, margin: partyMargin(party) })
       candidates++
     } else cuts.supply++
   }
   const partyGen = function* (): Generator<UnitSpec[]> {
-    for (const trio of combinations(owned, 3)) yield trio
+    // サポートを含む編成は数が少なく、有力なことが多いので先に調べる（時間切れで列挙が途中で止まっても、取りこぼしにくい）
     for (const sup of supports) for (const pair of combinations(owned, 2)) yield [sup, ...pair]
     for (const sup of supports) if (owned.length < 2) yield [sup, ...owned]
+    for (const trio of combinations(owned, 3)) yield trio
   }
   let partyNo = 0
   for (const party of partyGen()) {
@@ -1377,7 +1393,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   // 宝具担当が少ない（同じ人が撃ち続けられる）編成を先に
   // 供給の余裕が大きい（NP を回しやすい）編成を先に。有限値どうしで比べる
-  viable.sort((a, b) => a.assigns[0].flat().length - b.assigns[0].flat().length || cap(b.surplus) - cap(a.surplus))
+  viable.sort(
+    (a, b) =>
+      a.assigns[0].flat().length - b.assigns[0].flat().length || Math.min(b.margin, 3) - Math.min(a.margin, 3) || cap(b.surplus) - cap(a.surplus),
+  )
 
   let detailed = 0
   for (const { party, assigns } of viable) {
@@ -1488,6 +1507,9 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       q.est = Math.min(q.raw, 10)
     }
     quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus) || y.raw - x.raw)
+    // 進み具合は、これ以降は調べる 4 騎の組の数で数える
+    checked = 0
+    total = quads.length
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
     // 前衛の並びと、自爆の穴埋めが無いときの控えの並びは結果に影響しないので、同じ組は 1 回だけ調べる
     const ranParty = new Set<string>()
@@ -1524,7 +1546,6 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         // 1 つの組で解が十分に出たら、他の組に時間を回す
         if (Date.now() - started > deadline || solutions.length >= maxResults || foundHere >= (full ? Infinity : 6)) return
         const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
-        checked++
         if (!assigns.length) continue
         candidates++
         for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
@@ -1547,6 +1568,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     const elapsed0 = Date.now() - started
     const quadDeadline = elapsed0 + (T - elapsed0) * 0.6
     for (const quad of quads) {
+      checked++
       // 一番有力な攻撃役は前衛に残す（控えにも、入れ替えで下げもしない）。攻撃役が他にいれば、控えにして入れ替えで出す編成も見る
       const primary = primaryOf(quad.units)
       const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
@@ -1571,7 +1593,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       const seenParty = new Set<string>()
       // 自爆する騎を含む組を先に（自爆の穴埋めで控えを足す編成が主な対象）
       const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 100000), ...quads.slice(0, full ? quads.length : 20)]
+      checked = 0
+      total = tops.length
       extended: for (const quad of tops) {
+        checked++
         const primary = primaryOf(quad.units)
         const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
         // 一番有力な攻撃役は最後に回す（前衛に残す編成を先に）

@@ -71,6 +71,12 @@ const ARASH = 201300
 const PILGRIM = [101000, 104000, 104800, 105700, 106000, 202200, 202400, 202700, 203900, 205200, 302600, 303800, 304300, 304400, 305600, 402200, 402300, 402600, 403000, 404600, 405300, 502000, 502600, 503800, 504000, 505000, 602300, 602400, 603900, 604100, 604300, 604400, 604500, 702600, 702800, 703100, 704900, 900700, 901500, 1000400, 1000500, 1001200, 1101200, 2300100, 2500800, 2501200, 2800400, 2800800]
 
 const CASES: Record<string, Case> = {
+  // QUEST=クエスト ID で任意のクエストを調べる（高難易度の確認用。育成は所持データのまま）
+  custom: {
+    title: `任意のクエスト（${process.env.QUEST ?? '未指定'}）`,
+    questId: Number(process.env.QUEST ?? 0),
+    tweak: (o) => o,
+  },
   hawaii: {
     title: 'オーディール・コール 常夏即売会場（ハワイ）',
     questId: 94095301,
@@ -161,7 +167,7 @@ const describeSol = (s: Solution, input: SearchInput) => {
 
 describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編成例', () => {
   for (const [key, c] of Object.entries(CASES)) {
-    it.skipIf(which !== 'all' && which !== key)(c.title, async () => {
+    it.skipIf(which === 'all' ? key === 'custom' : which !== key)(c.title, async () => {
       if (process.env.REPLAY) return
       const inv = await inventory()
       const basics = await getBasicServants()
@@ -198,6 +204,28 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
         input.owned = input.owned.filter((u) => only.includes(u.svtId))
         input.supports = input.supports.filter((u) => only.includes(u.svtId))
       }
+      if (process.env.EXH) input.settings = { ...input.settings, exhaustive: true }
+      if (process.env.PARTY) {
+        // PARTY="サポート名*/名前/名前" の編成を 1 つ指定して、Planner.solve を簡易・全件の設定で比べる（* が付くとサポート）
+        const pick = (spec: string) => {
+          const sup = spec.endsWith('*')
+          const nm = sup ? spec.slice(0, -1) : spec
+          return (sup ? input.supports : input.owned).find((u) => u.name.includes(nm))!
+        }
+        const units = process.env.PARTY.split('/').map(pick)
+        const { Planner: P } = await import('../search')
+        for (const exhaustive of [false, true]) {
+          const inp = { ...input, settings: { ...input.settings, exhaustive } }
+          const pl = new P(inp, inp.ces.filter((x) => x.spec.relevant || x.spec.atk >= 1000), inp.supportCes)
+          const t0 = Date.now()
+          const n = units.length
+          const orders = [Array.from({ length: input.quest.waves.length }, () => [units.findIndex((u) => !u.isSupport && u.np.damaging)])]
+          const r = pl.solve({ units, ces: units.map(() => null), mc: null, npOrder: orders[0], skillUses: [] })
+          console.log('PARTY', exhaustive ? '全件' : '簡易', units.map((u) => u.name).join('/'), 'n', n, '解', r.length, 'near', JSON.stringify(pl.nears.map((x) => x.progress.toFixed(2))), Date.now() - t0, 'ms', r[0] ? r[0].plan.ces.map((c) => c?.name ?? '-').join(',') + ' MC:' + r[0].plan.mc?.name + ' skills ' + r[0].plan.skillUses.length : '')
+        }
+        console.log('CEEFF', JSON.stringify(input.ces.find((x) => x.spec.name === '黒の聖杯')?.spec))
+        return
+      }
       console.log(c.title, '敵:', input.quest.waves.map((w) => w.map((e) => `${e.className}${e.hp}`).join('+')).join(' | '))
       console.log('所持', input.owned.length, 'サポ', input.supports.length, '礼装', input.ces.length)
       const sols: Solution[] = []
@@ -211,6 +239,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
           else if ('plan' in r) {
             if (!seen.has(r.signature)) {
               seen.add(r.signature)
+              if (process.env.SHOW) console.log('  新しい解', Math.round(performance.now() / 1000) + 's', sols.length + 1, r.plan.units.map((u) => u.name + (u.isSupport ? '(S)' : '')).join('/'), r.plan.mc?.name ?? '-')
               sols.push(r)
             }
           } else if (r.elapsedMs - last > 10000) {
