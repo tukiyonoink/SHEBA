@@ -580,7 +580,10 @@ export class Planner {
   solve(base: Plan): { plan: Plan; res: SimResult }[] {
     const mcs: (McSpec | null)[] = base.mc ? [base.mc] : this.input.mcs.length ? this.input.mcs : [null]
     const room = costLimit(this.input.settings) - planCost(base)
-    const primary = [...new Set(base.npOrder.flat())][0]
+    // 礼装を付ける宝具担当：一番多く撃つ騎（同数なら先に撃つ騎）
+    const shots = new Map<number, number>()
+    for (const a of base.npOrder.flat()) shots.set(a, (shots.get(a) ?? 0) + 1)
+    const primary = [...shots.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
     let near = 0
     for (const mc of mcs) {
       // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
@@ -598,6 +601,23 @@ export class Planner {
           const r1 = this.run(p1)
           if (r1.ok) return [this.minimize(p1)]
           near = Math.max(near, r1.progress)
+          // 足りないターンにだけ足した作り方は、威力を上げるスキルを使い残すことがある。使い残しを、悪くならない限り足していく
+          if (r1.progress >= 0.8) {
+            let cur = p1
+            let curProgress = r1.progress
+            for (const u of p0.skillUses) {
+              if (cur.skillUses.some((x) => x.actor === u.actor && x.slot === u.slot)) continue
+              const cand = cloneplan(cur)
+              cand.skillUses.push({ ...u })
+              const rc = this.run(cand)
+              if (rc.ok) return [this.minimize(cand)]
+              if (rc.progress >= curProgress) {
+                cur = cand
+                curProgress = rc.progress
+              }
+            }
+            near = Math.max(near, curProgress)
+          }
         }
       }
     }
@@ -847,11 +867,19 @@ function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput
     }
     return 0
   }
+  // 宝具が当たる敵の数の最大（Buster 宝具の NP 獲得の見積もり用）
+  const hitCount = Math.max(1, ...input.quest.waves.map((w, i) => Math.min(w.length, input.quest.fieldSizes?.[i] ?? 3)))
   let worst = Infinity
   for (const [a, n] of uses) {
     const u = party[a]
     // Arts / Quick は宝具自身の NP 獲得で賄える（目安：Arts 30%、Quick 15%。最後の宝具の分は要らない）
-    const refund = u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500
+    // 宝具自身の NP 獲得（gainNp）と、Buster 宝具の「Buster 攻撃時の NP 獲得」（当たった敵の数ぶん）も数える
+    const selfNp = (u.np.effectsByOc[0] ?? []).reduce((m, e) => (e.kind === 'gainNp' && e.target === 'self' && e.rate >= 1000 ? m + e.value : m), 0)
+    const busterNp =
+      u.np.card === 'buster'
+        ? [...u.passives, ...u.skills.flatMap((sk) => sk.effects)].reduce((m, e) => (e.kind === 'buff' && e.buffType === 'attackAfterNpBuster' && e.rate >= 1000 ? m + e.value : m), 0) * hitCount
+        : 0
+    const refund = (u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500) + selfNp + busterNp
     let supply = ceGain + refund * (n - 1)
     for (const e of u.passives) supply += gainOf(e, a, a)
     party.forEach((s, i) => {
@@ -1288,7 +1316,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         checked++
         if (!assigns.length) continue
         candidates++
-        for (const npOrder of assigns.slice(0, 3)) {
+        for (const npOrder of assigns.slice(0, 6)) {
           if (Date.now() - started > deadline) return
           const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
           const results = planner.solve(base)
@@ -1331,7 +1359,9 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       extended: for (const quad of tops) {
         const primary = primaryOf(quad.units)
         const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
-        for (let bi = 0; bi < quad.units.length; bi++) {
+        // 一番有力な攻撃役は最後に回す（前衛に残す編成を先に）
+        const benchOrder = quad.units.map((_, i) => i).sort((x, y) => Number(quad.units[x] === primary) - Number(quad.units[y] === primary))
+        for (const bi of benchOrder) {
           if (quad.units[bi] === primary && !hasOtherAttacker) continue
           const front = quad.units.filter((_, i) => i !== bi)
           const bench = quad.units[bi]

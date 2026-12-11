@@ -6,7 +6,7 @@ import { buildCe, buildMc, buildUnit } from '../parse'
 import type { ClassBoardInput } from '../parse'
 import { questFromPhase } from '../quest'
 import { simulate } from '../battle'
-import { searchParties } from '../search'
+import { Planner, searchParties } from '../search'
 import type { SearchInput, Solution } from '../search'
 
 const live = process.env.LIVE === '1'
@@ -58,7 +58,7 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
           S(2, 4, 1), S(2, 4, 2, 0), S(3, 4, 0), S(3, 0, 1), S(3, 0, 2),
         ],
       }
-      const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false } as never)
+      const sim = simulate(plan as never, q, rel, { allowPunch: false, allowCrit: false, overkillOnKillingHit: false, randomRate: Number(process.env.RANDOM_RATE ?? 0.9) } as never)
       for (const t of sim.turns) console.log('HAND T' + t.turn, t.gaugesBefore.map((g, i) => units[i].name + ':' + g / 100).join(' '))
       for (const t of sim.turns) console.log('HANDNP T' + t.turn, t.nps.map((n) => units[n.actor].name + ' OC' + n.oc + ' ' + n.targets.map((x) => x.damage + '/' + x.hp).join(' ')).join('; '))
       console.log('HAND', sim.ok, sim.failKind, sim.failTurn)
@@ -73,10 +73,25 @@ describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () =>
       owned: [...extra, ...team].sort(() => rnd() - 0.5),
       supports: [sup], ces, supportCes: [buildCe(danGo, true)], mcs,
       settings: {
-        allowPunch: false, allowCrit: false, overkillOnKillingHit: false, allowOrderChange: true,
+        allowPunch: false, allowCrit: false, overkillOnKillingHit: false, allowOrderChange: true, randomRate: Number(process.env.RANDOM_RATE ?? 0.9),
         maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000, maxResults: 100,
         criteria: ['turns', 'orderChange', 'time', 'skills', 'freeCe', 'npCount'],
       },
+    }
+    if (process.env.HAND2 === '1') {
+      const planner = new Planner(input, input.ces, input.supportCes) as any
+      const units = [sup, team[0], team[1], team[3], team[2]]
+      const mc = input.mcs.find((m) => m.name.includes('戦闘服'))!
+      const base = { units, ces: [buildCe(danGo, true), null, null, null, null], mc, npOrder: [[1], [0], [0]], skillUses: [{ turn: 1, actor: 'mc' as const, slot: 2, target: 2, swapIn: 3 }] }
+      for (const lazy of [false, true]) {
+        const p0 = planner.maxPlan(base, mc, lazy)
+        const r = planner.run(p0)
+        console.log('HAND2', lazy, r.ok, r.progress, r.failTurn, r.failKind, p0.skillUses.map((u: any) => `T${u.turn}:${u.actor === 'mc' ? 'MC' : units[u.actor].name.slice(0, 3)}S${u.slot + 1}${u.swapIn !== undefined ? '⇄' + units[u.swapIn].name.slice(0, 3) : ''}`).join(' '))
+      }
+      const sol = planner.solve(base)
+      console.log('HAND2 solve', sol.length)
+      const base4 = { ...base, units: units.slice(0, 4), ces: base.ces.slice(0, 4) }
+      console.log('HAND2 solve4', planner.solve(base4).length)
     }
     console.log(q.name, q.waves.map((w) => w.map((e) => `${e.className}${e.hp}`).join(',')).join(' / '))
     const sols: Solution[] = []
