@@ -65,6 +65,8 @@ interface Case {
 const MORGAN = 704000
 const OBERON = 2800100
 const ARASH = 201300
+// 「巡霊の祝祭」関連サーヴァント（Atlas のキャンペーン対象）
+const PILGRIM = [101000, 104000, 104800, 105700, 106000, 202200, 202400, 202700, 203900, 205200, 302600, 303800, 304300, 304400, 305600, 402200, 402300, 402600, 403000, 404600, 405300, 502000, 502600, 503800, 504000, 505000, 602300, 602400, 603900, 604100, 604300, 604400, 604500, 702600, 702800, 703100, 704900, 900700, 901500, 1000400, 1000500, 1001200, 1101200, 2300100, 2500800, 2501200, 2800400, 2800800]
 
 const CASES: Record<string, Case> = {
   hawaii: {
@@ -75,7 +77,18 @@ const CASES: Record<string, Case> = {
   asia: {
     title: 'オーディール・コール 神秘主義者と魂の故郷（南アジア）',
     questId: 94090701,
-    tweak: (o) => o,
+    tweak: (o) =>
+      o.map((e) => {
+        const a2 = [704000, 201200, 705000, 1100300, 703100, 2800900, 504400, 705500]
+        const np5 = [...PILGRIM, 100300, 406100, 704000, 705500]
+        const np3 = [204900, 2800900]
+        let r = e
+        if (a2.includes(e.svtId)) r = { ...r, appends: [r.appends[0], 10, r.appends[2], r.appends[3], r.appends[4]] as ServantEntry['appends'] }
+        if (np5.includes(e.svtId)) r = { ...r, npLevel: 5 }
+        else if (np3.includes(e.svtId)) r = { ...r, npLevel: 3 }
+        else if (e.svtId === 705000) r = { ...r, npLevel: 2 }
+        return r
+      }),
   },
 }
 
