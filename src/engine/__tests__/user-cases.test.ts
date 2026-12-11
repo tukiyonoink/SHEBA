@@ -177,7 +177,8 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
       const seen = new Set<string>()
       for (let index = 0; index < shards; index++) {
         for (const r of searchParties(shards > 1 ? { ...input, shard: { index, count: shards } } : input)) {
-          if ('plan' in r) {
+          if ('changes' in r) console.log('  提案', r.kind, r.changes.join(' / '), describeSol(r.solution, input))
+          else if ('plan' in r) {
             if (!seen.has(r.signature)) {
               seen.add(r.signature)
               sols.push(r)

@@ -50,6 +50,22 @@ export interface SearchInput {
   settings: SearchSettings
   /** 並列探索：全体を count 個に分けた index 番目だけを調べる（省略すると全部） */
   shard?: { index: number; count: number }
+  /** 「少しの強化」の提案に使う、所持サーヴァントの強化版（UnitSpec.key ごと。変更数の少ない順） */
+  upgrades?: Record<string, UnitUpgrade[]>
+}
+
+export interface UnitUpgrade {
+  label: string
+  unit: UnitSpec
+}
+
+/** 編成が見つからない・もっと良い編成がある場合の、少しの強化（または乱数の変更）の提案 */
+export interface Suggestion {
+  /** 'found' = 強化すると編成が見つかる、'better' = 見つかった編成より良くなる */
+  kind: 'found' | 'better'
+  changes: string[]
+  solution: Solution
+  signature: string
 }
 
 export interface Metrics {
@@ -73,7 +89,7 @@ export interface Solution {
 
 export interface SearchProgress {
   /** 'orderChange' = オーダーチェンジ編成の探索中 */
-  phase?: 'party' | 'orderChange'
+  phase?: 'party' | 'orderChange' | 'suggest'
   checkedParties: number
   totalParties: number
   candidates: number
@@ -332,6 +348,8 @@ function canTarget(plan: Plan, res: SimResult, actor: number | 'mc', target: num
 
 export class Planner {
   sims = 0
+  /** 解けなかったが惜しかった base（最大限の支援でも届かなかったもの）。強化の提案に使う */
+  nears: { base: Plan; progress: number }[] = []
   private input: SearchInput
   private cePool: CePoolEntry[]
   private supportCes: CeSpec[]
@@ -535,7 +553,9 @@ export class Planner {
         near = Math.max(near, r0.progress)
       }
     }
-    return near >= 0.85 ? this.search(base, false, 4, 8) : []
+    const res = near >= 0.85 ? this.search(base, false, 4, 8) : []
+    if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
+    return res
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
@@ -768,7 +788,141 @@ function choose2(n: number) {
   return (n * (n - 1)) / 2
 }
 
-export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution, void, unknown> {
+/** 強化を 1 騎ぶん差し替えた base */
+function withUnit(base: Plan, i: number, unit: UnitSpec): Plan {
+  return { ...base, units: base.units.map((u, k) => (k === i ? unit : u)) }
+}
+
+/**
+ * 少しの強化の提案。
+ * - 解けなかった惜しい編成（nears）を、1 騎だけ強化版（宝具 Lv・スキル Lv・フォウ・アペンド・Lv）に差し替えると倒せるか
+ * - 見つかった上位の編成を 1 騎だけ強化すると、評価が良くなるか
+ * - 見つからなかったときは、乱数を 1.0 にすれば倒せる編成があるか
+ */
+function* suggest(
+  input: SearchInput,
+  planner: Planner,
+  solutions: Solution[],
+  deadline: number,
+  started: number,
+): Generator<Suggestion> {
+  const ups = input.upgrades
+  const { settings } = input
+  const out = () => Date.now() - started > deadline
+  const sigSeen = new Set<string>()
+  const emit = (kind: Suggestion['kind'], changes: string[], plan: Plan, res: SimResult): Suggestion | null => {
+    const signature = planSignature(plan) + '|' + changes.join(',')
+    if (sigSeen.has(signature)) return null
+    sigSeen.add(signature)
+    return { kind, changes, solution: { plan, sim: res, metrics: computeMetrics(plan, res, settings), signature: planSignature(plan) }, signature }
+  }
+  const unitsOf = (b: Plan) => b.units.map((u) => u.key).join(',') + '#' + b.npOrder.map((o) => o.join('.')).join('/')
+  const nears = [...planner.nears].sort((a, b) => b.progress - a.progress)
+  let given = 0
+  if (ups) {
+    // 解けなかった編成：1 騎の強化で倒せるか
+    const doneBase = new Set<string>()
+    for (const { base } of nears.slice(0, 40)) {
+      if (out() || given >= 8) break
+      const k = unitsOf(base)
+      if (doneBase.has(k)) continue
+      doneBase.add(k)
+      let hit = false
+      // 変更の少ない順（全部の騎の 1 つ目の強化 → 2 つ目 …）
+      const maxOpts = Math.max(0, ...base.units.map((u) => ups[u.key]?.length ?? 0))
+      for (let o = 0; o < maxOpts && !hit; o++) {
+        for (let i = 0; i < base.units.length && !hit; i++) {
+          const opt = ups[base.units[i].key]?.[o]
+          if (!opt) continue
+          if (out()) break
+          const rs = planner.solve(withUnit(base, i, opt.unit))
+          if (rs.length) {
+            const g = emit('found', [`${base.units[i].name}: ${opt.label}`], rs[0].plan, rs[0].res)
+            if (g) {
+              yield g
+              given++
+            }
+            hit = true
+          }
+        }
+      }
+    }
+    // 全騎を強化した状態で探し直し、見つかった編成について、必要な強化だけに絞る（枝刈りで落ちていた編成もここで見つかる）
+    const upOwned = input.owned.map((u) => ups[u.key]?.[ups[u.key].length - 1]?.unit ?? u)
+    const upInput: SearchInput = {
+      ...input,
+      owned: upOwned,
+      upgrades: undefined,
+      settings: { ...settings, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.25), maxResults: 12 },
+    }
+    const upFound: Solution[] = []
+    const upSeen = new Set<string>()
+    for (const r of searchParties(upInput)) {
+      if ('plan' in r && !('changes' in r) && !upSeen.has(r.signature)) {
+        upSeen.add(r.signature)
+        upFound.push(r)
+      }
+    }
+    upFound.sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))
+    const bestOrig = solutions.length ? [...solutions].sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))[0] : null
+    const partySeen = new Set<string>()
+    for (const sol of upFound) {
+      if (given >= 12) break
+      const pk = sol.plan.units.map((u) => u.key).join(',')
+      if (partySeen.has(pk)) continue
+      partySeen.add(pk)
+      // 強化版が使われている騎を、変更の少ない候補から順に戻せるだけ戻す
+      let plan: Plan = { ...sol.plan, skillUses: sol.plan.skillUses.filter((u) => u.swapIn !== undefined) }
+      const changes: string[] = []
+      let res: { plan: Plan; res: SimResult } = { plan: sol.plan, res: sol.sim }
+      for (let i = 0; i < plan.units.length; i++) {
+        const list = ups[plan.units[i].key]
+        if (!list || plan.units[i] !== list[list.length - 1].unit) continue
+        let chosen = list.length - 1
+        // 元のまま → 1 項目だけの強化 … の順に試す
+        const order = [-1, ...list.slice(0, -1).map((_, k) => k)]
+        for (const k of order) {
+          const cand = k < 0 ? input.owned.find((u) => u.key === plan.units[i].key)! : list[k].unit
+          const rs = planner.solve(withUnit(plan, i, cand))
+          if (rs.length) {
+            plan = { ...withUnit(plan, i, cand) }
+            res = rs[0]
+            chosen = k
+            break
+          }
+        }
+        if (chosen >= 0) changes.push(`${plan.units[i].name}: ${list[chosen].label}`)
+      }
+      if (!changes.length) continue
+      const m = computeMetrics(res.plan, res.res, settings)
+      const better = bestOrig ? compareSolutions(m, bestOrig.metrics, settings.criteria) < 0 : true
+      if (!better) continue
+      const g = emit(bestOrig ? 'better' : 'found', changes, res.plan, res.res)
+      if (g) {
+        yield g
+        given++
+      }
+    }
+  }
+  // 乱数を平均にすれば倒せるか（編成が見つからなかったとき）
+  const rate = settings.randomRate ?? 0.9
+  if (!solutions.length && rate < 1 && !out()) {
+    const alt: SearchInput = {
+      ...input,
+      upgrades: undefined,
+      settings: { ...settings, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), maxResults: 3 },
+    }
+    const found: Solution[] = []
+    for (const r of searchParties(alt)) if ('plan' in r && !('changes' in r)) found.push(r)
+    found.sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))
+    for (const sol of found.slice(0, 3)) {
+      const g = emit('found', ['乱数を 1.0（平均）にする'], sol.plan, sol.sim)
+      if (g) yield g
+    }
+  }
+}
+
+export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion, void, unknown> {
   const started = Date.now()
   const { settings } = input
   const T = settings.timeLimitMs
@@ -929,11 +1083,14 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     yield progress(false)
     const attackers = owned.filter(canAttack).slice(0, 8)
     const helpers = [...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 45)
-    const pool = [...new Set([...helpers, ...attackers])]
+    // 自爆する騎は支援役の点数が低くても、自爆の穴埋めで編成が成り立つので必ず入れる
+    const suiciders = owned.filter((u) => npLeaveOf(u)).slice(0, 12)
+    const pool = [...new Set([...helpers, ...attackers, ...suiciders])]
     interface Quad {
       units: UnitSpec[]
       surplus: number
       est: number
+      raw: number
     }
     const quads: Quad[] = []
     const seenQuad = new Set<string>()
@@ -965,7 +1122,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       }
       // 攻撃役が wave 数より少なく、自爆する騎がいるなら、控えに足す騎が残りの wave を撃つ編成がありうる（5〜6 騎）。NP の確認は後に回す
       if (surplus < 1 && waveCount > units.filter(canAttack).length && units.some((u) => npLeaveOf(u))) surplus = 1
-      if (surplus >= 1) quads.push({ units, surplus, est: 0 })
+      if (surplus >= 1) quads.push({ units, surplus, est: 0, raw: 0 })
     }
     // 見積もり：攻撃役 a が 1 騎の支援 h を受けたときの wave ごとの与ダメージ比。4 騎の有望さを足し算せず掛け算で近似する
     const ratioOf = new Map<string, number>()
@@ -1007,8 +1164,11 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       for (const sup of supports) for (const pair of combinations(rest, 2)) addQuad([sup, a, ...pair])
       if (Date.now() - started > T) break
     }
-    for (const q of quads) q.est = Math.min(estimate(q.units), 1.2)
-    quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus))
+    for (const q of quads) {
+      q.raw = estimate(q.units)
+      q.est = Math.min(q.raw, 1.2)
+    }
+    quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus) || y.raw - x.raw)
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
     const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution> {
       if (unitsCost(units) > maxCost) return
@@ -1037,7 +1197,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           if (Date.now() - started > deadline) return
           const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
           const results = planner.solve(base)
-          // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
+            // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
           for (const r of results) if (arr.oc ? ocOf(r.plan) : true) yield* record(r.plan, r.res)
           if (due()) yield progress(false)
         }
@@ -1067,9 +1227,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       const extras = [
         ...owned.filter((u) => npLeaveOf(u)).slice(0, 8),
         ...[...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 8),
+        // サポートも控えに置ける（自爆の穴埋めで入る）
+        ...[...supports].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, 4),
       ].filter((u, i, a) => a.indexOf(u) === i)
       const seenParty = new Set<string>()
-      const tops = quads.slice(0, 60)
+      // 自爆する騎を含む組を先に（自爆の穴埋めで控えを足す編成が主な対象）
+      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 60), ...quads.slice(0, 20)]
       extended: for (const quad of tops) {
         const primary = primaryOf(quad.units)
         const hasOtherAttacker = quad.units.some((u) => u !== primary && canAttack(u))
@@ -1095,6 +1258,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         }
       }
     }
+  }
+  // 少しの強化の提案（本探索のあと、制限時間の最大 5 割まで）
+  if (input.upgrades || !solutions.length) {
+    phase = 'suggest'
+    yield progress(false)
+    yield* suggest(input, planner, solutions, Date.now() - started + T * 0.5, started)
   }
   yield progress(true)
 }

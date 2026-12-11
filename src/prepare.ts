@@ -11,7 +11,7 @@ import {
 import { buildCe, buildMc, buildUnit } from './engine/parse'
 import type { ClassBoardInput } from './engine/parse'
 import { questFromPhase } from './engine/quest'
-import type { SearchInput } from './engine/search'
+import type { SearchInput, UnitUpgrade } from './engine/search'
 import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
 import { GRAND_ATK } from './store'
 import type { AppState, ServantEntry } from './store'
@@ -43,12 +43,19 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     ...state.supports.map((e) => ({ e, support: true })),
   ]
   const units: { unit: UnitSpec; support: boolean }[] = []
+  const upgrades: Record<string, UnitUpgrade[]> = {}
   let i = 0
   for (const { e, support } of entries) {
     i++
     onProgress(`サーヴァントのデータを取得中… (${i}/${entries.length})`)
     const svt = await getServant(e.svtId)
     units.push({ unit: buildUnit(e.uid, svt, toBuild(e, state), support, boardInputs, faces.get(e.svtId)), support })
+    if (!support) {
+      const list: UnitUpgrade[] = []
+      for (const v of upgradeVariants(e, state))
+        list.push({ label: v.label, unit: buildUnit(e.uid, svt, toBuild(v.entry, state), false, boardInputs, faces.get(e.svtId)) })
+      if (list.length) upgrades[e.uid] = list
+    }
   }
 
   onProgress('概念礼装のデータを取得中…（初回は少し時間がかかります）')
@@ -79,6 +86,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     ces,
     supportCes,
     mcs: mcSpecs,
+    upgrades,
     settings: {
       allowPunch: state.settings.allowPunch,
       allowCrit: state.settings.allowCrit,
@@ -105,4 +113,24 @@ function toBuild(e: ServantEntry, state: AppState) {
     fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
     npSeconds: e.npSeconds ?? state.settings.defaultNpSeconds,
   }
+}
+
+/** 「少しの強化」の候補：宝具 Lv・スキル Lv・フォウ・アペンド・Lv を 1 項目ずつ上げたもの（変更の少ない順。最後に全部まとめて） */
+function upgradeVariants(e: ServantEntry, state: AppState): { label: string; entry: ServantEntry }[] {
+  const out: { label: string; entry: ServantEntry; patch: Partial<ServantEntry> }[] = []
+  const add = (label: string, patch: Partial<ServantEntry>) => out.push({ label, entry: { ...e, ...patch }, patch })
+  if (e.npLevel < 5) add('宝具 Lv5', { npLevel: 5 })
+  if (e.skills.some((s) => s > 0 && s < 10)) add('スキル Lv10', { skills: e.skills.map((s) => (s > 0 ? 10 : 0)) as ServantEntry['skills'] })
+  const fouMax = e.grand ? 3000 : 2000
+  if (e.fou < fouMax) add(`フォウ +${fouMax}`, { fou: fouMax })
+  if (e.appends.some((a) => a < 10)) add('アペンド Lv10', { appends: [10, 10, 10, 10, 10] })
+  for (const lv of [90, 100, 120]) if (e.level < lv) add(`Lv${lv}`, { level: lv })
+  if (out.length >= 2) {
+    // まとめて：Lv は最初の 1 段階だけ
+    const firstLv = out.find((o) => 'level' in o.patch)
+    const parts = out.filter((o) => !('level' in o.patch) || o === firstLv)
+    if (parts.length >= 2) add(parts.map((o) => o.label).join('・'), Object.assign({}, ...parts.map((o) => o.patch)))
+  }
+  void state
+  return out.map(({ label, entry }) => ({ label, entry }))
 }

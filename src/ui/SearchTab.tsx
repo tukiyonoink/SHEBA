@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { compareSolutions, planCost } from '../engine/search'
-import type { SearchProgress, Solution } from '../engine/search'
+import type { SearchProgress, Solution, Suggestion } from '../engine/search'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
@@ -29,6 +29,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const [status, setStatus] = useState('')
   const [progress, setProgress] = useState<SearchProgress | null>(null)
   const [solutions, setSolutions] = useState<Solution[]>([])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
@@ -54,9 +55,19 @@ export function SearchTab({ state }: { state: AppState }) {
     return [...groups.values()]
   }, [solutions, state.settings.criteria])
 
+  // 提案：変更の少ない順 → 良い順
+  const rankedSuggestions = useMemo(
+    () =>
+      [...suggestions]
+        .sort((a, b) => a.changes.length - b.changes.length || compareSolutions(a.solution.metrics, b.solution.metrics, state.settings.criteria))
+        .slice(0, 10),
+    [suggestions, state.settings.criteria],
+  )
+
   const start = async () => {
     setError('')
     setSolutions([])
+    setSuggestions([])
     setProgress(null)
     setShown(20)
     setRunning(true)
@@ -69,11 +80,14 @@ export function SearchTab({ state }: { state: AppState }) {
       workersRef.current = workers
       const found: Solution[] = []
       const seen = new Set<string>()
+      const sugg: Suggestion[] = []
+      const seenSugg = new Set<string>()
       const progresses: (SearchProgress | undefined)[] = Array(count).fill(undefined)
       let flushTimer: number | undefined
       const flush = () => {
         flushTimer = undefined
         setSolutions([...found])
+        setSuggestions([...sugg])
       }
       const aggregate = (): SearchProgress => {
         const ps = progresses.filter((p): p is SearchProgress => !!p)
@@ -96,6 +110,11 @@ export function SearchTab({ state }: { state: AppState }) {
             seen.add(m.solution.signature)
             found.push(m.solution)
             flushTimer ??= window.setTimeout(flush, 300)
+          } else if (m.type === 'suggestion') {
+            if (seenSugg.has(m.suggestion.signature)) return
+            seenSugg.add(m.suggestion.signature)
+            sugg.push(m.suggestion)
+            flushTimer ??= window.setTimeout(flush, 300)
           } else if (m.type === 'progress') {
             progresses[index] = m.progress
             const agg = aggregate()
@@ -106,7 +125,7 @@ export function SearchTab({ state }: { state: AppState }) {
               setStatus(`探索完了（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
-          } else {
+          } else if (m.type === 'error') {
             setError(m.message)
             setRunning(false)
             stopWorkers()
@@ -132,7 +151,7 @@ export function SearchTab({ state }: { state: AppState }) {
     <div>
       <Section title="編成を探す">
         <p className="muted">
-          最低乱数で 1 Wave 1 ターンずつ倒しきれる編成を探します。宝具のダメージ・NP リファンドは最低乱数・オーバーキルは保守的に計算します。
+          1 Wave 1 ターンずつ倒しきれる編成を探します。乱数は設定の値（既定は最低乱数）、オーバーキルは保守的に計算します。見つからないとき・もっと良い編成が少しの強化で出せるときは、提案も出します。
         </p>
         <div className="row">
           <button className="primary" onClick={start} disabled={running}>
@@ -143,7 +162,7 @@ export function SearchTab({ state }: { state: AppState }) {
         </div>
         {progress && (
           <p className="muted">
-            {progress.phase === 'orderChange' ? 'オーダーチェンジ編成を探索中・ ' : ''}
+            {progress.phase === 'orderChange' ? 'オーダーチェンジ編成を探索中・ ' : progress.phase === 'suggest' ? '少しの強化の提案を探索中・ ' : ''}
             編成チェック {progress.checkedParties.toLocaleString()} / {progress.totalParties.toLocaleString()}・ 候補{' '}
             {progress.candidates.toLocaleString()}・ 見つかった編成 {progress.found}
           </p>
@@ -156,6 +175,24 @@ export function SearchTab({ state }: { state: AppState }) {
             <SolutionCard key={s.signature} sol={s} rank={i + 1} />
           ))}
           {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+        </Section>
+      )}
+      {rankedSuggestions.length > 0 && (
+        <Section title={`少しの強化の提案（${rankedSuggestions.length} 件）`}>
+          <p className="muted">
+            {sorted.length === 0
+              ? '今の設定では見つかりませんでしたが、次の変更で倒せる編成があります。'
+              : '次の変更で、見つかった編成より良い編成になります。'}
+          </p>
+          {rankedSuggestions.map((g, i) => (
+            <div key={g.signature}>
+              <p>
+                <b>{g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：</b>
+                {g.changes.join('、')}
+              </p>
+              <SolutionCard sol={{ ...g.solution, altMcs: [] }} rank={i + 1} />
+            </div>
+          ))}
         </Section>
       )}
       {!running && progress?.done && sorted.length === 0 && (
