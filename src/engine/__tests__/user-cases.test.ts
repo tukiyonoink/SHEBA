@@ -165,9 +165,9 @@ const describeSol = (s: Solution, input: SearchInput) => {
   return lines.join('\n')
 }
 
-describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編成例', () => {
+;((!dir || !existsSync(join(data, 'faces.bin'))) ? describe.skip : describe)('利用者の編成例', () => {
   for (const [key, c] of Object.entries(CASES)) {
-    it.skipIf(which === 'all' ? key === 'custom' : which !== key)(c.title, async () => {
+    ((which === 'all' ? key === 'custom' : which !== key) ? it.skip : it)(c.title, async () => {
       if (process.env.REPLAY) return
       const inv = await inventory()
       const basics = await getBasicServants()
@@ -259,7 +259,7 @@ describe.skipIf(!dir || !existsSync(join(data, 'faces.bin')))('利用者の編�
 })
 
 // 利用者の実際の動かし方（FGA のコマンド）を、エンジンでそのまま再現して確認する
-describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現', () => {
+;((!dir || !process.env.REPLAY) ? describe.skip : describe)('FGA の動かし方の再現', () => {
   it('ハワイ', async () => {
     const inv = await inventory()
     const basics = await getBasicServants()
@@ -341,7 +341,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現', () 
   }, 300000)
 })
 
-describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南アジア）', () => {
+;((!dir || !process.env.REPLAY) ? describe.skip : describe)('FGA の動かし方の再現（南アジア）', () => {
   it('南アジア', async () => {
     const inv = await inventory()
     const basics = await getBasicServants()
@@ -404,7 +404,7 @@ describe.skipIf(!dir || !process.env.REPLAY)('FGA の動かし方の再現（南
 })
 
 // 利用者が考えた手順（南アジア）：光コヤン(サポ)・陳宮・モルガン、控え オベロン・孔明
-describe.skipIf(!dir || !process.env.REPLAY2)('手順の確認（南アジア・光コヤン編成）', () => {
+;((!dir || !process.env.REPLAY2) ? describe.skip : describe)('手順の確認（南アジア・光コヤン編成）', () => {
   it('足りるか', async () => {
     const inv = await inventory()
     const basics = await getBasicServants()

@@ -8,7 +8,7 @@ import { questFromPhase } from '../quest'
 
 const live = process.env.LIVE === '1'
 
-describe.skipIf(!live)('live search', () => {
+;((!live) ? describe.skip : describe)('live search', () => {
   it('finds a 3T setup on an LB6 free quest', async () => {
     const rel = await getRelations()
     const q = questFromPhase(await getQuestPhase(93031007, 3))

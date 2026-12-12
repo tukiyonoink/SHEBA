@@ -28,7 +28,7 @@ const build = (level: number, npLevel: number, fouAtk = 0): ServantBuild => ({
   fouAtk,
 })
 
-describe.skipIf(!live)('実データでの検証', () => {
+;((!live) ? describe.skip : describe)('実データでの検証', () => {
   it('アルトリア Lv90 NP1 vs 天のキャスター = 12542', async () => {
     const u = buildUnit('a', await getServant(100100), build(90, 1), false, [])
     const np = await fireOnce(u, { className: 'caster', attribute: 'sky', tdRate: 1200 })

@@ -16,7 +16,7 @@ const rnd = () => {
 }
 const RENTAL = Number(process.env.RENTAL ?? 705100)
 
-describe.skipIf(!live)('90++ カメノテ島（実データ）', () => {
+;((!live) ? describe.skip : describe)('90++ カメノテ島（実データ）', () => {
   it('リリスレンタル 3 ターン', async () => {
     const rel = await getRelations()
     const q = questFromPhase(await getQuestPhase(94155013, 1))

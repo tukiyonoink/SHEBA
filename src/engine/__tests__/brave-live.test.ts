@@ -9,7 +9,7 @@ import type { SearchInput, Solution } from '../search'
 
 const live = process.env.LIVE === '1'
 
-describe.skipIf(!live)('ブレイブチェイン（実データ）', () => {
+;((!live) ? describe.skip : describe)('ブレイブチェイン（実データ）', () => {
   it('冠位研鑽戦〔セイバー〕を 1 ターンで倒す編成が出る', async () => {
     const rel = await getRelations()
     const q = questFromPhase(await getQuestPhase(Number(process.env.QUEST ?? 94145407), 1))

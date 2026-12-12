@@ -16,7 +16,7 @@ const rnd = () => {
   return seed / 2 ** 32
 }
 
-describe.skipIf(!live)('攻略記事のクリア編成（実データ）', () => {
+;((!live) ? describe.skip : describe)('攻略記事のクリア編成（実データ）', () => {
   it('江戸城 90++ をレンタル青王で 3 ターン', async () => {
     const rel = await getRelations()
     const q = questFromPhase(await getQuestPhase(94162811, 1))

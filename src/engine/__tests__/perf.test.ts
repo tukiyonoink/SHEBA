@@ -9,7 +9,7 @@ import type { SearchInput, Solution } from '../search'
 const live = process.env.LIVE === '1'
 const N = Number(process.env.N ?? 40)
 
-describe.skipIf(!live)('perf', () => {
+;((!live) ? describe.skip : describe)('perf', () => {
   it('searches a large roster in time', async () => {
     const rel = await getRelations()
     const q = questFromPhase(await getQuestPhase(93031007, 3))

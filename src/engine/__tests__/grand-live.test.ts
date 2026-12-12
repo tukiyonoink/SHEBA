@@ -10,7 +10,7 @@ import type { SearchInput, Solution } from '../search'
 const live = process.env.LIVE === '1'
 const build = { level: 90, npLevel: 1, skillLevels: [10, 10, 10] as [number, number, number], appendLevels: [0, 0, 0, 0, 0], fouAtk: 2000 }
 
-describe.skipIf(!live)('グランド・長期戦（実データ）', () => {
+;((!live) ? describe.skip : describe)('グランド・長期戦（実データ）', () => {
   it('グランドボードの効果はグランドの騎だけに付く（全解放扱い）', async () => {
     const boards = (await getClassBoards()).filter((b) => [1, 10001].includes(b.id))
     const inputs: ClassBoardInput[] = boards.map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
