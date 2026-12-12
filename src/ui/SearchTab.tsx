@@ -5,7 +5,7 @@ import type { SearchProgress, Solution, Suggestion } from '../engine/search'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
-import { CLASS_LABEL, Face, Section } from './common'
+import { Face, Section } from './common'
 
 const CARD_LABEL = { arts: 'Arts', buster: 'Buster', quick: 'Quick' } as const
 
@@ -226,42 +226,72 @@ export function SearchTab({ state }: { state: AppState }) {
   )
 }
 
-function skillLabel(sol: Solution, u: SkillUse): string {
+type Step = { actor: number | 'mc'; target?: number; swapIn?: number; slots: number[] }
+
+/** 同じ騎が同じ対象に続けて使うスキルを「S1,2,3 → 対象」にまとめる */
+function groupSkills(uses: SkillUse[]): Step[] {
+  const steps: Step[] = []
+  for (const u of uses) {
+    const last = steps[steps.length - 1]
+    if (last && last.actor === u.actor && last.target === u.target && last.swapIn === u.swapIn && u.swapIn === undefined) last.slots.push(u.slot)
+    else steps.push({ actor: u.actor, target: u.target, swapIn: u.swapIn, slots: [u.slot] })
+  }
+  return steps
+}
+
+function StepRow({ sol, st }: { sol: Solution; st: Step }) {
   const p = sol.plan
-  if (u.swapIn !== undefined && u.target !== undefined)
-    return `[マスター] ${p.mc?.skills[u.slot]?.name ?? 'オーダーチェンジ'}: ${p.units[u.target].name}（前衛）⇄ ${p.units[u.swapIn].name}（控え）`
-  const name =
-    u.actor === 'mc'
-      ? `[マスター] ${p.mc?.skills[u.slot]?.name ?? ''}`
-      : `${p.units[u.actor].name}${p.units[u.actor].isSupport ? '(サポ)' : ''} S${u.slot + 1}「${p.units[u.actor].skills[u.slot]?.name ?? ''}」`
-  const target = u.target !== undefined ? ` → ${p.units[u.target].name}` : ''
-  return name + target
+  const names = st.slots.map((k) =>
+    st.actor === 'mc' ? (p.mc?.skills[k]?.name ?? '') : (p.units[st.actor as number].skills[k]?.name ?? ''),
+  )
+  return (
+    <div className="step" title={names.join(' / ')}>
+      {st.actor === 'mc' ? <span className="step-mc">マスター</span> : <Face src={p.units[st.actor].face} size={32} />}
+      <span className="step-skills">
+        {st.swapIn !== undefined ? '入替' : `スキル${st.slots.map((k) => k + 1).join(',')}`}
+      </span>
+      {st.target !== undefined && (
+        <>
+          <span className="step-arrow">→</span>
+          <Face src={p.units[st.target].face} size={32} />
+        </>
+      )}
+      {st.swapIn !== undefined && (
+        <>
+          <span className="step-arrow">⇄</span>
+          <Face src={p.units[st.swapIn].face} size={32} />
+        </>
+      )}
+    </div>
+  )
 }
 
 function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
-  const [open, setOpen] = useState(rank <= 3)
+  const [open, setOpen] = useState(false)
   const m = sol.metrics
   const p = sol.plan
   const oc = p.skillUses.find((u) => u.swapIn !== undefined)
+  const slots = Array.from({ length: Math.max(6, p.units.length) }, (_, i) => p.units[i])
   return (
     <div className="solution">
-      <div className="solution-head" onClick={() => setOpen((o) => !o)}>
+      <div className="solution-head">
         <span className="rank">#{rank}</span>
-        <div className="party">
-          {p.units.map((u, i) => (
-            <div key={u.key} className="member">
-              <Face src={u.face} size={40} />
-              <div>
-                <div>
-                  {u.name}
-                  {u.isSupport && <span className="tag">サポート</span>}
-                  {oc && i === oc.swapIn && <span className="tag">控え（{oc.turn} ターン目に入れ替え）</span>}
-                </div>
-                <small className="muted">
-                  {CLASS_LABEL[u.className] ?? u.className} / 礼装: {p.ces[i]?.name ?? '自由'}
-                  {p.ces[i] && !p.ces[i]!.mlb && '（未凸）'}
-                </small>
-              </div>
+        <div className="party-six">
+          {slots.map((u, i) => (
+            <div key={i} className={u ? 'slot' : 'slot empty'}>
+              {u && (
+                <>
+                  <Face src={u.face} size={52} />
+                  <small className="slot-name">{u.name}</small>
+                  <small className="muted slot-ce">
+                    {p.ces[i]?.name ?? '礼装自由'}
+                    {p.ces[i] && !p.ces[i]!.mlb && '(未凸)'}
+                  </small>
+                  {(u.isSupport || (oc && i === oc.swapIn)) && (
+                    <span className="tag">{u.isSupport ? 'サポ' : `控え${oc!.turn}T`}</span>
+                  )}
+                </>
+              )}
             </div>
           ))}
         </div>
@@ -279,22 +309,21 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
             {sol.altMcs.length > 0 && `（${sol.altMcs.join('・')} でも可）`}
           </span>
         </div>
+        <button className="plan-toggle" onClick={() => setOpen((o) => !o)}>
+          立ち回り {open ? '▲' : '▼'}
+        </button>
       </div>
       {open && (
         <div className="turns">
           {sol.sim.turns.map((t) => (
             <div key={t.turn} className="turn">
               <h4>
-                {t.turn} ターン目
+                {t.turn}wave
                 <small className="muted"> NP: {t.gaugesBefore.map((g) => `${Math.floor(g / 100)}%`).join(' / ')}</small>
               </h4>
-              {t.skills.length > 0 && (
-                <ul>
-                  {t.skills.map((u, i) => (
-                    <li key={i}>{skillLabel(sol, u)}</li>
-                  ))}
-                </ul>
-              )}
+              {groupSkills(t.skills).map((st, i) => (
+                <StepRow key={i} sol={sol} st={st} />
+              ))}
               {t.nps.map((n, i) => {
                 const u = p.units[n.actor]
                 return (
@@ -311,7 +340,13 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
                         <br />
                       </small>
                     )}
-                    宝具: {u.name}「{u.np.name}」({CARD_LABEL[u.np.card]}) OC{n.oc * 100}%
+                    <div className="step">
+                      <Face src={u.face} size={32} />
+                      <b>宝具</b>
+                      <small className="muted">
+                        {u.np.name}（{CARD_LABEL[u.np.card]}）OC{n.oc * 100}%
+                      </small>
+                    </div>
                     <ul>
                       {n.targets.map((x, j) => (
                         <li key={j} className={x.killed ? '' : 'error'}>
