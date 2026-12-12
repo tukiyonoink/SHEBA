@@ -324,43 +324,9 @@ const FACE = 52
 
 type Sort = { key: SortKey; reverse: boolean } | null
 
-/** マウスの左ドラッグで左右に動かす（スクロールバーは出さない。タッチは普通のスワイプ） */
-function useDragScroll() {
-  const ref = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null)
-  return {
-    ref,
-    onMouseDown: (e: import("react").MouseEvent) => {
-      if (e.button !== 0 || !ref.current) return
-      drag.current = { x: e.clientX, left: ref.current.scrollLeft, moved: false }
-      const move = (ev: MouseEvent) => {
-        const d = drag.current
-        if (!d || !ref.current) return
-        if (Math.abs(ev.clientX - d.x) > 4) d.moved = true
-        ref.current.scrollLeft = d.left - (ev.clientX - d.x)
-      }
-      const up = () => {
-        window.removeEventListener('mousemove', move)
-        window.removeEventListener('mouseup', up)
-        setTimeout(() => (drag.current = null), 0)
-      }
-      window.addEventListener('mousemove', move)
-      window.addEventListener('mouseup', up)
-    },
-    // ドラッグしたあとのクリック（見出しの並べ替えなど）は無視する
-    onClickCapture: (e: import("react").MouseEvent) => {
-      if (drag.current?.moved) {
-        e.stopPropagation()
-        e.preventDefault()
-      }
-    },
-  }
-}
-
 function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: Sort; onSort?: (k: SortKey) => void }) {
-  const { ref, ...handlers } = useDragScroll()
   return (
-    <div className="result-scroll" ref={ref} {...handlers}>
+    <div className="result-scroll">
       <table className="result-table">
         <thead>
           <tr>
@@ -389,29 +355,33 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100)
 function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: number; active: boolean; onPlan: () => void }) {
   const m = sol.metrics
   const p = sol.plan
-  const oc = p.skillUses.find((u) => u.swapIn !== undefined)
   const slots = Array.from({ length: 6 }, (_, i) => p.units[i])
   const vals = [fmt(m.seconds), planCost(p), m.orderChange, m.skills, m.turns, m.npCount, m.freeCe]
   return (
-    <tbody className="solution">
+    <tbody className={`solution ${active ? 'active' : ''}`} onClick={onPlan}>
       <tr>
-        <td rowSpan={2} className="rank-cell">
+        <td className="rank-cell">
           <span className="rank">#{rank}</span>
-          <button className={`plan-toggle ${active ? 'active' : ''}`} onClick={onPlan}>
-            立ち回り
-          </button>
         </td>
         {slots.map((u, i) => (
           <td key={i} className="slot-cell">
             {u && (
-              <div className="slot-face" title={u.name}>
+              <div className="slot-face" title={`${u.name} / ${p.ces[i]?.name ?? '礼装自由'}`}>
                 <Face src={u.face} size={FACE} />
-                {(u.isSupport || (oc && i === oc.swapIn)) && <span className="tag">{u.isSupport ? 'サポ' : `${oc!.turn}T入替`}</span>}
+                {u.isSupport && <span className="tag">サポ</span>}
+                <div className="ce-wrap">
+                  {p.ces[i]?.face ? (
+                    <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" />
+                  ) : (
+                    <span className="ce-img ce-none">{p.ces[i] ? '' : '自由'}</span>
+                  )}
+                  {p.ces[i]?.mlb && <span className="ce-star">★</span>}
+                </div>
               </div>
             )}
           </td>
         ))}
-        <td rowSpan={2} className="mc-cell">
+        <td className="mc-cell">
           <div className="mc-icons">
             {[p.mc, ...sol.altMcs].map((m, i) =>
               m ? (
@@ -425,26 +395,8 @@ function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: numbe
           </div>
         </td>
         {vals.map((v, i) => (
-          <td key={i} rowSpan={2} className="num-cell">
+          <td key={i} className="num-cell">
             {v}
-          </td>
-        ))}
-      </tr>
-      <tr>
-        {slots.map((u, i) => (
-          <td key={i} className="ce-cell">
-            {u && (
-              <>
-                <div className="ce-wrap" title={p.ces[i]?.name}>
-                  {p.ces[i]?.face ? (
-                    <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" />
-                  ) : (
-                    <span className="ce-img ce-none">{p.ces[i] ? p.ces[i]!.name : '自由'}</span>
-                  )}
-                  {p.ces[i]?.mlb && <span className="ce-star">★</span>}
-                </div>
-              </>
-            )}
           </td>
         ))}
       </tr>
