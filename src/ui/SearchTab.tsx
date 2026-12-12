@@ -10,7 +10,7 @@ import { Face, Section } from './common'
 
 const CARD_LABEL = { arts: 'Arts', buster: 'Buster', quick: 'Quick' } as const
 
-type Grouped = Solution & { altMcs: string[] }
+type Grouped = Solution & { altMcs: { name: string; icon?: string }[] }
 
 const usesKey = (s: Solution) =>
   s.plan.skillUses
@@ -50,8 +50,8 @@ export function SearchTab({ state }: { state: AppState }) {
       const g = groups.get(key)
       if (!g) groups.set(key, { ...s, altMcs: [] })
       else if (s.plan.mc && g.plan.mc && usesKey(s) === usesKey(g)) {
-        const name = s.plan.mc.name
-        if (name !== g.plan.mc?.name && !g.altMcs.includes(name)) g.altMcs.push(name)
+        const { name, icon } = s.plan.mc
+        if (name !== g.plan.mc?.name && !g.altMcs.some((a) => a.name === name)) g.altMcs.push({ name, icon })
       }
     }
     const list = [...groups.values()]
@@ -216,15 +216,13 @@ export function SearchTab({ state }: { state: AppState }) {
               : '次の変更で、見つかった編成より良い編成になります。'}
           </p>
           {rankedSuggestions.map((g, i) => (
-            <div key={g.signature}>
-              <p>
-                <b>{g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：</b>
-                {g.changes.join('、')}
-              </p>
-              <ResultTable>
-                <SolutionCard sol={{ ...g.solution, altMcs: [] }} rank={i + 1} />
-              </ResultTable>
-            </div>
+            <ResultTable key={g.signature}>
+              <SolutionCard
+                sol={{ ...g.solution, altMcs: [] }}
+                rank={i + 1}
+                note={`${g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：${g.changes.join('、')}`}
+              />
+            </ResultTable>
           ))}
         </Section>
       )}
@@ -293,9 +291,43 @@ const COL_COUNT = 1 + 6 + 1 + COLUMNS.length
 
 type Sort = { key: SortKey; reverse: boolean } | null
 
+/** マウスの左ドラッグで左右に動かす（スクロールバーは出さない。タッチは普通のスワイプ） */
+function useDragScroll() {
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null)
+  return {
+    ref,
+    onMouseDown: (e: import("react").MouseEvent) => {
+      if (e.button !== 0 || !ref.current) return
+      drag.current = { x: e.clientX, left: ref.current.scrollLeft, moved: false }
+      const move = (ev: MouseEvent) => {
+        const d = drag.current
+        if (!d || !ref.current) return
+        if (Math.abs(ev.clientX - d.x) > 4) d.moved = true
+        ref.current.scrollLeft = d.left - (ev.clientX - d.x)
+      }
+      const up = () => {
+        window.removeEventListener('mousemove', move)
+        window.removeEventListener('mouseup', up)
+        setTimeout(() => (drag.current = null), 0)
+      }
+      window.addEventListener('mousemove', move)
+      window.addEventListener('mouseup', up)
+    },
+    // ドラッグしたあとのクリック（見出しの並べ替えなど）は無視する
+    onClickCapture: (e: import("react").MouseEvent) => {
+      if (drag.current?.moved) {
+        e.stopPropagation()
+        e.preventDefault()
+      }
+    },
+  }
+}
+
 function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: Sort; onSort?: (k: SortKey) => void }) {
+  const { ref, ...handlers } = useDragScroll()
   return (
-    <div className="result-scroll">
+    <div className="result-scroll" ref={ref} {...handlers}>
       <table className="result-table">
         <thead>
           <tr>
@@ -321,8 +353,9 @@ function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: S
 /** 秒数などの表示用。浮動小数の誤差（57.900000000000006）を丸める */
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
-function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
-  const [open, setOpen] = useState(false)
+function SolutionCard({ sol, rank, note }: { sol: Grouped; rank: number; note?: string }) {
+  // 提案には強化の内容を立ち回りの先頭に書くので、最初から開いておく
+  const [open, setOpen] = useState(!!note)
   const m = sol.metrics
   const p = sol.plan
   const oc = p.skillUses.find((u) => u.swapIn !== undefined)
@@ -341,16 +374,24 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
           <td key={i} className="slot-cell">
             {u && (
               <>
-                <Face src={u.face} size={52} />
-                <small className="slot-name">{u.name}</small>
+                <span title={u.name}><Face src={u.face} size={52} /></span>
                 {(u.isSupport || (oc && i === oc.swapIn)) && <span className="tag">{u.isSupport ? 'サポ' : `控え${oc!.turn}T`}</span>}
               </>
             )}
           </td>
         ))}
         <td rowSpan={2} className="mc-cell">
-          {p.mc?.name ?? '自由'}
-          {sol.altMcs.length > 0 && <small className="muted">（{sol.altMcs.join('・')} でも可）</small>}
+          <div className="mc-icons">
+            {[p.mc, ...sol.altMcs].map((m, i) =>
+              m ? (
+                <span key={m.name} title={i > 0 ? `${m.name}（でも可）` : m.name} className={i > 0 ? 'alt' : ''}>
+                  {m.icon ? <img className="mc-icon" src={m.icon} alt={m.name} width={36} height={36} loading="lazy" /> : <small>{m.name}</small>}
+                </span>
+              ) : (
+                <small key="free">自由</small>
+              ),
+            )}
+          </div>
         </td>
         {vals.map((v, i) => (
           <td key={i} rowSpan={2} className="num-cell">
@@ -363,8 +404,14 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
           <td key={i} className="ce-cell">
             {u && (
               <>
-                {p.ces[i]?.face ? <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" title={p.ces[i]!.name} /> : <span className="ce-img ce-none">{p.ces[i] ? p.ces[i]!.name : '自由'}</span>}
-                {p.ces[i] && !p.ces[i]!.mlb && <small className="muted">未凸</small>}
+                <div className="ce-wrap" title={p.ces[i]?.name}>
+                  {p.ces[i]?.face ? (
+                    <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" />
+                  ) : (
+                    <span className="ce-img ce-none">{p.ces[i] ? p.ces[i]!.name : '自由'}</span>
+                  )}
+                  {p.ces[i]?.mlb && <span className="ce-star">★</span>}
+                </div>
               </>
             )}
           </td>
@@ -374,6 +421,7 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
         <tr>
           <td colSpan={COL_COUNT}>
         <div className="turns">
+          {note && <p className="suggest-note">{note}</p>}
           {sol.sim.turns.map((t) => (
             <div key={t.turn} className="turn">
               <h4>

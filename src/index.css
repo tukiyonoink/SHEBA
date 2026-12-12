@@ -282,7 +282,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .card-chip.buster { background: #d6402b; }
 .card-chip.quick { background: #2f9e4f; }
 
-.result-scroll { overflow-x: auto; }
+.result-scroll { overflow-x: auto; scrollbar-width: none; cursor: grab; user-select: none; }
+.result-scroll::-webkit-scrollbar { display: none; }
 .result-table { border-collapse: collapse; font-size: 0.85rem; min-width: 780px; }
 .result-table th, .result-table td { border: 1px solid var(--line); padding: 3px 4px; text-align: center; vertical-align: middle; }
 .result-table th { background: var(--accent-soft); white-space: nowrap; position: sticky; top: 0; }
@@ -294,10 +295,15 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .rank-cell .plan-toggle { margin-top: 4px; font-size: 0.75rem; padding: 2px 4px; }
 .slot-cell { width: 64px; min-width: 64px; }
 .slot-cell .face { display: block; margin: 0 auto; }
-.slot-name { display: block; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7rem; }
 .slot-cell .tag { margin: 0; }
-.ce-cell { padding: 2px; }
-.ce-img { display: block; margin: 0 auto; width: 64px; height: 26px; object-fit: cover; object-position: center 30%; border-radius: 3px; }
+.slot-cell { padding-bottom: 0 !important; border-bottom: none !important; }
+.ce-cell { padding: 0 4px 3px !important; border-top: none !important; }
+.ce-wrap { position: relative; width: 64px; margin: 0 auto; }
+.ce-star { position: absolute; right: 2px; bottom: 0; color: #ffd54a; font-size: 0.8rem; line-height: 1; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.mc-icons { display: flex; flex-wrap: wrap; gap: 2px; justify-content: center; }
+.mc-icons .alt { opacity: 0.6; }
+.suggest-note { font-weight: bold; margin: 4px 0; }
+.ce-img { display: block; width: 64px; height: 26px; object-fit: cover; object-position: center 30%; border-radius: 3px; }
 .ce-none { font-size: 0.65rem; line-height: 26px; color: var(--muted, #888); border: 1px dashed var(--line); overflow: hidden; white-space: nowrap; }
 .mc-cell { min-width: 90px; }
 .num-cell { min-width: 44px; font-variant-numeric: tabular-nums; }

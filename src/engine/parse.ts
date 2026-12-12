@@ -543,12 +543,13 @@ export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
   }
 }
 
-export function buildMc(mc: { id: number; name: string; skills: NiceSkill[] }, level: number): McSpec {
+export function buildMc(mc: { id: number; name: string; icon?: string; skills: NiceSkill[] }, level: number): McSpec {
   const skillLv = Math.min(Math.max(level, 1), 10)
   return {
     key: `mc:${mc.id}`,
     mcId: mc.id,
     name: mc.name,
+    icon: mc.icon,
     level,
     skills: [...mc.skills]
       .sort((a, b) => a.num - b.num)

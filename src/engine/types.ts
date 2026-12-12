@@ -173,6 +173,7 @@ export interface McSpec {
   key: string
   mcId: number
   name: string
+  icon?: string
   level: number
   skills: SkillSpec[]
 }
