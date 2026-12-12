@@ -301,6 +301,10 @@ interface Node {
 
 /** 進み具合が上がらない手を何手まで続けてよいか */
 const MAX_STALL = 2
+/** 全件探索のビームサーチ：幅・反復回数・止まってよい手数 */
+const FULL_BEAM = 48
+const FULL_ITER = 30
+const FULL_STALL = 4
 
 export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSettings): Metrics {
   const svtSkills = plan.skillUses.filter((u) => u.actor !== 'mc').length
@@ -655,8 +659,8 @@ export class Planner {
           }
         }
       }
-      if (!possible && screen < (this.full ? 0.5 : focusUseful ? 0.75 : 0.85)) {
-        if (screen >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: screen })
+      if (!possible && !this.full && screen < (focusUseful ? 0.75 : 0.85)) {
+        if (screen >= 0.8 && this.nears.length < (this.full ? 4000 : 400)) this.nears.push({ base, progress: screen })
         return []
       }
     }
@@ -710,7 +714,7 @@ export class Planner {
     if (gce) {
       const others = [...new Set(base.npOrder.flat())].filter((a) => a !== primary && !base.units[a].isSupport && !base.ces[a])
       if (others.length && (gce.cost ?? 0) * others.length <= room) {
-        const pool = this.ceCandidates(room - (gce.cost ?? 0) * others.length, false, 40).map((c) => c.spec).filter((c) => c.key !== gce.key)
+        const pool = this.ceCandidates(room - (gce.cost ?? 0) * others.length, false, this.full ? Infinity : 40).map((c) => c.spec).filter((c) => c.key !== gce.key)
         const virtual = this.virtualCe(false)
         for (const mc of mcs) {
           // 先に、主担当に仮想の礼装を付けて見込みを確かめる（惜しくなければ、礼装ごとの試行を省く）
@@ -735,12 +739,12 @@ export class Planner {
     }
     const s0 = this.sims
     let res =
-      near >= (this.full ? 0.5 : focusUseful ? 0.75 : 0.85)
-        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, false, this.full ? 12 : 4, this.full ? 14 : 8)
+      this.full || near >= (focusUseful ? 0.75 : 0.85)
+        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, this.full, this.full ? FULL_BEAM : 4, this.full ? FULL_ITER : 8)
         : []
-    if (!res.length && focusUseful && bestP && near >= (this.full ? 0.5 : 0.7)) res = this.repair(bestP)
+    if (!res.length && focusUseful && bestP && (this.full || near >= 0.7)) res = this.repair(bestP, this.full ? 16 : 8)
     { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
-    if (!res.length && near >= 0.8 && this.nears.length < 400) this.nears.push({ base, progress: near })
+    if (!res.length && near >= (this.full ? 0.5 : 0.8) && this.nears.length < (this.full ? 4000 : 400)) this.nears.push({ base, progress: near })
     return res
   }
 
@@ -768,7 +772,7 @@ export class Planner {
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
-  private ceCandidates(room: number, support = false, n = this.full ? 40 : 5): { spec: CeSpec }[] {
+  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       // 礼装の見込みの価値（与ダメージの %換算）。ATK は攻撃役の ATK を 1.1 万程度とみなして割る
@@ -779,13 +783,16 @@ export class Planner {
         c.atk / 110 + sum(c, ['upNpdamage'], 16) + sum(c, ['upCommandall', 'upCommandatk', 'upAtk'], 14) + sum(c, ['upDamage'], 20) + sum(c, ['upChagetd'], 30)
       const value = (c: CeSpec) => damage(c) + gauge(c)
       const specs = support ? this.supportCes : this.cePool.map((c) => c.spec)
-      const by = (f: (c: CeSpec) => number) => [...specs].sort((x, y) => f(y) - f(x)).slice(0, 40)
+      const lim = this.full ? specs.length : 40
+      const by = (f: (c: CeSpec) => number) => [...specs].sort((x, y) => f(y) - f(x)).slice(0, lim)
       // 総合・威力（宝具威力・カード威力・攻撃力・ATK）・ゲージ（開始時 NP など）の 3 つの順位を交互に取る
       // （ATK の高い礼装ばかりが上位に並び、宝具威力アップの礼装が候補から漏れないように）
       const lists = [by(value), by((c) => sum(c, ['upNpdamage', 'upCommandall', 'upCommandatk', 'upAtk', 'upDamage'], 10) + c.atk / 400), by(gauge).filter((c) => gauge(c) > 0)]
       const merged: CeSpec[] = []
-      for (let i = 0; i < 40; i++) for (const l of lists) if (l[i] && !merged.includes(l[i])) merged.push(l[i])
-      this.ceRank[k] = merged.slice(0, 40).map((spec) => ({ spec }))
+      for (let i = 0; i < lim; i++) for (const l of lists) if (l[i] && !merged.includes(l[i])) merged.push(l[i])
+      // 全件探索では、3 つの順位に入らなかった礼装も最後に足す（足切りされた礼装を無くす）
+      if (this.full) for (const c of specs) if (!merged.includes(c)) merged.push(c)
+      this.ceRank[k] = merged.slice(0, lim).map((spec) => ({ spec }))
     }
     return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room).slice(0, n)
   }
@@ -911,7 +918,7 @@ export class Planner {
           else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
             const better = r.progress > node.res.progress + EPS
             // 同じ位置（または少し後ろ）で止まる手も、少しだけ続けて許す。途中で別のスキルを足して初めて効く手がある
-            if (better || (r.progress >= node.res.progress - EPS && node.stall < MAX_STALL))
+            if (better || (r.progress >= node.res.progress - EPS && node.stall < (this.full ? FULL_STALL : MAX_STALL)))
               next.push({ plan: p, res: r, stall: better ? 0 : node.stall + 1 })
           }
         }
@@ -922,7 +929,7 @@ export class Planner {
     }
     const out: { plan: Plan; res: SimResult }[] = []
     const outSig = new Set<string>()
-    for (const s of successes.slice(0, 6)) {
+    for (const s of successes.slice(0, this.full ? successes.length : 6)) {
       const m = this.minimize(s)
       const sig = planSignature(m.plan)
       if (outSig.has(sig)) continue
@@ -945,11 +952,13 @@ function npAssignments(
   ubOk: (actor: number, wave: number, st: FrontState) => boolean,
   /** その騎が（最良の支援があっても）その wave を宝具で倒せる見込みがあるか。無ければ宝具担当に選ばない */
   possible: (unit: UnitSpec, wave: number) => boolean = () => true,
+  /** 返す組み合わせの数の上限（全件探索では無制限） */
+  limit = 200,
 ): number[][][] {
   const waves = input.quest.waves
   const out: number[][][] = []
   const rec = (w: number, st: FrontState, acc: number[][]) => {
-    if (out.length > 200) return
+    if (out.length > limit) return
     if (w === waves.length) {
       out.push(acc.map((x) => [...x]))
       return
@@ -1134,7 +1143,7 @@ function* suggest(
   if (ups) {
     // 解けなかった編成：1 騎の強化で倒せるか
     const doneBase = new Set<string>()
-    for (const { base } of nears.slice(0, 40)) {
+    for (const { base } of nears.slice(0, settings.exhaustive ? nears.length : 40)) {
       if (out() || given >= (settings.exhaustive ? 40 : 8)) break
       const k = unitsOf(base)
       if (doneBase.has(k)) continue
@@ -1326,7 +1335,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const ubFor = (units: UnitSpec[], st: FrontState, actor: number, wave: number) =>
     ubCheck([...st.front, ...st.gone].map((i) => units[i]), st.front.indexOf(actor), wave)
   const assignsFor = (units: UnitSpec[], swap: { wave: number; out: number; inn: number } | null) =>
-    npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave), possible)
+    npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave), possible, full ? Infinity : 200)
 
   const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
     const sig = planSignature(plan)
@@ -1529,7 +1538,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
       if (ocEnabled)
         for (let out = 0; out < FRONT_SIZE; out++) {
-          if (front[out].isSupport || front[out] === primary) continue
+          if (front[out].isSupport || (!full && front[out] === primary)) continue
           for (let inn = FRONT_SIZE; inn < units.length; inn++) {
             if (units[inn].isSupport) continue // サポートはオーダーチェンジで入れ替えない
             // 入れ替えて出す騎は、役に立つスキルを持つか、宝具を撃てる騎に限る
