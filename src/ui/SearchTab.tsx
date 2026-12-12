@@ -35,6 +35,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
   const [sort, setSort] = useState<Sort>(null)
+  const [plan, setPlan] = useState<{ sol: Solution; note?: string } | null>(null)
   const workersRef = useRef<Worker[]>([])
   const stopWorkers = () => {
     for (const w of workersRef.current) w.terminate()
@@ -198,33 +199,65 @@ export function SearchTab({ state }: { state: AppState }) {
         )}
         {error && <p className="error">{error}</p>}
       </Section>
-      {sorted.length > 0 && (
-        <Section title={`結果（${sorted.length} 件）`}>
-          <ResultTable sort={sort} onSort={onSort}>
-            {sorted.slice(0, shown).map((s, i) => (
-              <SolutionCard key={s.signature} sol={s} rank={i + 1} />
-            ))}
-          </ResultTable>
-          {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
-        </Section>
-      )}
-      {rankedSuggestions.length > 0 && (
-        <Section title={`少しの強化の提案（${rankedSuggestions.length} 件）`}>
-          <p className="muted">
-            {sorted.length === 0
-              ? '今の設定では見つかりませんでしたが、次の変更で倒せる編成があります。'
-              : '次の変更で、見つかった編成より良い編成になります。'}
-          </p>
-          {rankedSuggestions.map((g, i) => (
-            <ResultTable key={g.signature}>
-              <SolutionCard
-                sol={{ ...g.solution, altMcs: [] }}
-                rank={i + 1}
-                note={`${g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：${g.changes.join('、')}`}
-              />
-            </ResultTable>
-          ))}
-        </Section>
+      {(sorted.length > 0 || rankedSuggestions.length > 0) && (
+        <div className="svt-split">
+          <div className="svt-split-main">
+            {sorted.length > 0 && (
+              <Section title={`結果（${sorted.length} 件）`}>
+                <ResultTable sort={sort} onSort={onSort}>
+                  {sorted.slice(0, shown).map((s, i) => (
+                    <SolutionCard
+                      key={s.signature}
+                      sol={s}
+                      rank={i + 1}
+                      active={plan?.sol.signature === s.signature}
+                      onPlan={() => setPlan((cur) => (cur?.sol.signature === s.signature ? null : { sol: s }))}
+                    />
+                  ))}
+                </ResultTable>
+                {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+              </Section>
+            )}
+            {rankedSuggestions.length > 0 && (
+              <Section title={`少しの強化の提案（${rankedSuggestions.length} 件）`}>
+                <p className="muted">
+                  {sorted.length === 0
+                    ? '今の設定では見つかりませんでしたが、次の変更で倒せる編成があります。'
+                    : '次の変更で、見つかった編成より良い編成になります。'}
+                </p>
+                <ResultTable>
+                  {rankedSuggestions.map((g, i) => {
+                    const note = `${g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：${g.changes.join('、')}`
+                    return (
+                      <SolutionCard
+                        key={g.signature}
+                        sol={{ ...g.solution, altMcs: [] }}
+                        rank={i + 1}
+                        active={plan?.note === note && plan.sol.signature === g.solution.signature}
+                        onPlan={() =>
+                          setPlan((cur) => (cur?.sol.signature === g.solution.signature && cur.note === note ? null : { sol: g.solution, note }))
+                        }
+                      />
+                    )
+                  })}
+                </ResultTable>
+              </Section>
+            )}
+          </div>
+          <aside className={`svt-detail plan-detail ${plan ? '' : 'folded'}`} aria-label="立ち回り">
+            {plan && (
+              <>
+                <div className="row">
+                  <b>立ち回り</b>
+                  <button style={{ marginLeft: 'auto' }} onClick={() => setPlan(null)}>
+                    閉じる
+                  </button>
+                </div>
+                <PlanView sol={plan.sol} note={plan.note} />
+              </>
+            )}
+          </aside>
+        </div>
       )}
       {!running && progress?.done && sorted.length === 0 && (
         <Section title="結果">
@@ -287,7 +320,7 @@ const COLUMNS: { key: SortKey; label: string; value: (s: Solution) => number; de
   { key: 'npCount', label: '宝具回数', value: (s) => s.metrics.npCount },
   { key: 'freeCe', label: '礼装自由枠数', value: (s) => s.metrics.freeCe, desc: true },
 ]
-const COL_COUNT = 1 + 6 + 1 + COLUMNS.length
+const FACE = 52
 
 type Sort = { key: SortKey; reverse: boolean } | null
 
@@ -353,9 +386,7 @@ function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: S
 /** 秒数などの表示用。浮動小数の誤差（57.900000000000006）を丸める */
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
-function SolutionCard({ sol, rank, note }: { sol: Grouped; rank: number; note?: string }) {
-  // 提案には強化の内容を立ち回りの先頭に書くので、最初から開いておく
-  const [open, setOpen] = useState(!!note)
+function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: number; active: boolean; onPlan: () => void }) {
   const m = sol.metrics
   const p = sol.plan
   const oc = p.skillUses.find((u) => u.swapIn !== undefined)
@@ -366,17 +397,17 @@ function SolutionCard({ sol, rank, note }: { sol: Grouped; rank: number; note?: 
       <tr>
         <td rowSpan={2} className="rank-cell">
           <span className="rank">#{rank}</span>
-          <button className="plan-toggle" onClick={() => setOpen((o) => !o)}>
-            立ち回り {open ? '▲' : '▼'}
+          <button className={`plan-toggle ${active ? 'active' : ''}`} onClick={onPlan}>
+            立ち回り
           </button>
         </td>
         {slots.map((u, i) => (
           <td key={i} className="slot-cell">
             {u && (
-              <>
-                <span title={u.name}><Face src={u.face} size={52} /></span>
-                {(u.isSupport || (oc && i === oc.swapIn)) && <span className="tag">{u.isSupport ? 'サポ' : `控え${oc!.turn}T`}</span>}
-              </>
+              <div className="slot-face" title={u.name}>
+                <Face src={u.face} size={FACE} />
+                {(u.isSupport || (oc && i === oc.swapIn)) && <span className="tag">{u.isSupport ? 'サポ' : `${oc!.turn}T入替`}</span>}
+              </div>
             )}
           </td>
         ))}
@@ -417,9 +448,15 @@ function SolutionCard({ sol, rank, note }: { sol: Grouped; rank: number; note?: 
           </td>
         ))}
       </tr>
-      {open && (
-        <tr>
-          <td colSpan={COL_COUNT}>
+    </tbody>
+  )
+}
+
+
+/** 立ち回り（右の枠に表示する） */
+function PlanView({ sol, note }: { sol: Solution; note?: string }) {
+  const p = sol.plan
+  return (
         <div className="turns">
           {note && <p className="suggest-note">{note}</p>}
           {sol.sim.turns.map((t) => (
@@ -477,9 +514,5 @@ function SolutionCard({ sol, rank, note }: { sol: Grouped; rank: number; note?: 
             </div>
           ))}
         </div>
-          </td>
-        </tr>
-      )}
-    </tbody>
   )
 }
