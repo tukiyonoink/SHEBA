@@ -49,6 +49,10 @@ export function SettingsTab({
             <input type="checkbox" checked={s.allowBrave ?? false} onChange={(e) => set({ allowBrave: e.target.checked })} />
             ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う（必要なカードが配られる前提）
           </label>
+          <label title="宝具を撃たない wave を、その騎の通常カード 3 枚→Extra Attack で倒す編成も探します。デッキの中から強い 3 枚を選び、必要なカードが配られる前提です（カード固定のスキルなどで揃える想定）。通常カードの NP 獲得も数えます。">
+            <input type="checkbox" checked={s.allowCardWave ?? false} onChange={(e) => set({ allowCardWave: e.target.checked })} />
+            宝具を撃たない wave（通常カード 3 枚＋Extra Attack）も探す（必要なカードが配られる前提）
+          </label>
           <label>
             <input
               type="checkbox"

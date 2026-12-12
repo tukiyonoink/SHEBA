@@ -100,7 +100,7 @@ const TEAMS: Record<string, { name: string; members: Member[]; mc: number }> = {
         owned: [...extra, ...team].sort(() => rnd() - 0.5),
         supports: [], ces, supportCes: [], mcs,
         settings: {
-          allowPunch: true, allowCrit: true, allowBrave: process.env.BRAVE === '1', overkillOnKillingHit: false, allowOrderChange: true, randomRate: Number(process.env.RANDOM_RATE ?? 0.9),
+          allowPunch: true, allowCrit: true, allowBrave: process.env.BRAVE === '1', allowCardWave: process.env.CARD === '1', overkillOnKillingHit: false, allowOrderChange: true, randomRate: Number(process.env.RANDOM_RATE ?? 0.9),
           maxNpPerWave: 2, skillSeconds: 2, punchSeconds: 2, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000, maxResults: 100,
           criteria: ['turns', 'orderChange', 'time', 'skills', 'freeCe', 'npCount'],
           ...(full ? { exhaustive: true } : {}),

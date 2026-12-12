@@ -238,4 +238,6 @@ export interface SimOptions {
   randomRate?: number
   /** 宝具の前に通常カード 2 枚、後に Extra Attack を付けるブレイブチェインを使えるか（配られたカードは問わない前提） */
   allowBrave?: boolean
+  /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許すか（配られたカードは問わない前提） */
+  allowCardWave?: boolean
 }

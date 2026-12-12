@@ -183,6 +183,22 @@ function upperBoundRatio(
   return 0.5
 }
 
+/** 宝具を撃たずに通常カード 3 枚＋Extra Attack で、その wave を倒せる見込みがあるか（全スキル・最強礼装の上限チェック） */
+function cardUpperBound(party: UnitSpec[], actor: number, wave: number, input: SearchInput, virtualCe: CeSpec): boolean {
+  if (actor < 0) return false
+  const plan: Plan = { units: party, ces: party.map((_, i) => (i === actor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
+  const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
+  b.ctx.turn = wave + 1
+  b.loadWave(wave)
+  party.forEach((u, i) => {
+    for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, actor, false)
+  })
+  for (const mc of input.mcs)
+    for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, actor, actor, false)
+  b.fireCardChain(actor)
+  return b.aliveEnemies().length === 0 && b.reserve.length === 0
+}
+
 /** upperBoundRatio の連続版：倒せなくても「与ダメージ/HP」の最小値を返す（編成の有望さの見積もり用） */
 function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: SearchInput, virtualCe: CeSpec): number {
   const plan: Plan = { units: party, ces: party.map((_, i) => (i === npActor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
@@ -256,7 +272,8 @@ function planSignature(p: Plan): string {
   const units = p.units.map((u, i) => `${u.key}|${p.ces[i]?.key ?? '-'}`)
   const uses = [...p.skillUses].map(skillKey).sort()
   const brave = (p.brave ?? []).map((b) => (b ? 1 : 0)).join('')
-  return `${units.join(',')}#${p.mc?.key ?? '-'}#${p.npOrder.map((o) => o.join('.')).join('/')}#${uses.join(',')}#${brave}`
+  const cards = (p.cards ?? []).map((c) => (c === null || c === undefined ? '-' : c)).join('')
+  return `${units.join(',')}#${p.mc?.key ?? '-'}#${p.npOrder.map((o) => o.join('.')).join('/')}#${uses.join(',')}#${brave}#${cards}`
 }
 
 /** 編成コスト（サポートとその礼装は数えない。オーダーチェンジの控えは数える） */
@@ -279,8 +296,21 @@ function costLimit(settings: SearchSettings): number {
   return settings.maxCost && settings.maxCost > 0 ? settings.maxCost : Infinity
 }
 
+/** その wave で攻撃する騎：宝具を撃つ騎、なければ（宝具を撃たない wave の）通常カードで攻撃する騎 */
+function actorsAt(p: Pick<Plan, 'npOrder' | 'cards'>, w: number): number[] {
+  const o = p.npOrder[w] ?? []
+  if (o.length) return o
+  const c = p.cards?.[w]
+  return c === null || c === undefined ? [] : [c]
+}
+
+/** 宝具・通常カードの攻撃を担当する騎（重複なし） */
+function allActors(p: Pick<Plan, 'npOrder' | 'cards'>): number[] {
+  return [...new Set(p.npOrder.flatMap((_, w) => actorsAt(p, w)))]
+}
+
 function cloneplan(p: Plan): Plan {
-  return { ...p, ces: [...p.ces], skillUses: [...p.skillUses], npOrder: p.npOrder.map((o) => [...o]), ...(p.brave ? { brave: [...p.brave] } : {}) }
+  return { ...p, ces: [...p.ces], skillUses: [...p.skillUses], npOrder: p.npOrder.map((o) => [...o]), ...(p.brave ? { brave: [...p.brave] } : {}), ...(p.cards ? { cards: [...p.cards] } : {}) }
 }
 
 /** 同じスキルを使う他のターンと CT が衝突しないか */
@@ -311,6 +341,7 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
   const mcSkills = plan.skillUses.length - svtSkills
   let seconds = 0
   for (const t of sim.turns) for (const np of t.nps) seconds += plan.units[np.actor].npSeconds + (np.cards?.length ?? 0) * settings.punchSeconds
+  for (const t of sim.turns) seconds += (t.cardTurn?.cards.length ?? 0) * settings.punchSeconds
   seconds += plan.skillUses.length * settings.skillSeconds + sim.punchCount * settings.punchSeconds
   const ownSlots = plan.units.map((u, i) => (u.isSupport ? null : plan.ces[i]))
   const ownCount = plan.units.filter((u) => !u.isSupport).length
@@ -413,8 +444,8 @@ export class Planner {
     const { plan, res } = node
     const T = res.failTurn ?? 1
     const out: Plan[] = []
-    const npers = plan.npOrder[T - 1] ?? []
-    const allNpers = [...new Set(plan.npOrder.flat())]
+    const npers = actorsAt(plan, T - 1)
+    const allNpers = allActors(plan)
     const gaugeFail = res.failKind === 'gauge'
     const targetsFor = (): number[] =>
       gaugeFail && res.failActor !== undefined ? [res.failActor] : npers.length ? npers : allNpers
@@ -510,7 +541,7 @@ export class Planner {
     let focusUnit: number | undefined
     if (focus) {
       const cnt = new Map<number, number>()
-      for (const a of base.npOrder.flat()) cnt.set(a, (cnt.get(a) ?? 0) + 1)
+      for (const w of base.npOrder.keys()) for (const a of actorsAt(base, w)) cnt.set(a, (cnt.get(a) ?? 0) + 1)
       focusUnit = [...cnt.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
     }
     p.mc = mc
@@ -542,7 +573,7 @@ export class Planner {
     const sim = () => (cached ??= this.run(p))
     for (let t = 1; t <= W; t++) {
       const { start, after } = tl[t - 1]
-      const np = p.npOrder[t - 1] ?? []
+      const np = actorsAt(p, t - 1)
       const targetAfter = np.find((i) => after.includes(i)) ?? after[0]
       const targetStart = np.find((i) => start.includes(i)) ?? start[0]
       const slots: Slot[] = []
@@ -622,7 +653,7 @@ export class Planner {
     const room = costLimit(this.input.settings) - planCost(base)
     // 礼装を付ける宝具担当：一番多く撃つ騎（同数なら先に撃つ騎）
     const shots = new Map<number, number>()
-    for (const a of base.npOrder.flat()) shots.set(a, (shots.get(a) ?? 0) + 1)
+    for (const w of base.npOrder.keys()) for (const a of actorsAt(base, w)) shots.set(a, (shots.get(a) ?? 0) + 1)
     const primary = [...shots.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
     // 宝具を撃つ騎が複数いるときは、後のターンの担当に NP・火力を回す作り方も試す
     const focusUseful = shots.size > 1
@@ -712,7 +743,7 @@ export class Planner {
     // （早いターンの担当は礼装でゲージを持たせ、スキルの NP 配りを後のターンの担当に回せる）
     const gce = focusUseful && primary !== undefined && !base.units[primary].isSupport ? this.gaugeCe() : null
     if (gce) {
-      const others = [...new Set(base.npOrder.flat())].filter((a) => a !== primary && !base.units[a].isSupport && !base.ces[a])
+      const others = allActors(base).filter((a) => a !== primary && !base.units[a].isSupport && !base.ces[a])
       if (others.length && (gce.cost ?? 0) * others.length <= room) {
         const pool = this.ceCandidates(room - (gce.cost ?? 0) * others.length, false, this.full ? Infinity : 40).map((c) => c.spec).filter((c) => c.key !== gce.key)
         const virtual = this.virtualCe(false)
@@ -945,6 +976,9 @@ export class Planner {
  * 自爆・退避・オーダーチェンジ・控えの自動投入で前衛が変わるので、wave ごとに FrontState を進めながら決める。
  * swap は「その wave の頭にオーダーチェンジする」指定。ubOk(actor, wave, state) は上限チェック。
  */
+/** wave ごとの宝具担当。宝具を撃たない wave は空にして、通常カードで攻撃する騎を cards に持つ */
+type NpAssign = number[][] & { cards?: (number | null)[] }
+
 function npAssignments(
   party: UnitSpec[],
   input: SearchInput,
@@ -954,13 +988,19 @@ function npAssignments(
   possible: (unit: UnitSpec, wave: number) => boolean = () => true,
   /** 返す組み合わせの数の上限（全件探索では無制限） */
   limit = 200,
-): number[][][] {
+  /** 宝具を撃たずに通常カード 3 枚＋Extra Attack で、その騎がその wave を倒せる見込みがあるか（無ければ宝具なしの wave にしない） */
+  cardOk?: (actor: number, wave: number, st: FrontState) => boolean,
+): NpAssign[] {
   const waves = input.quest.waves
-  const out: number[][][] = []
+  const out: NpAssign[] = []
+  /** wave ごとの通常カード担当（宝具を撃つ wave は null） */
+  const cardsAcc: (number | null)[] = []
   const rec = (w: number, st: FrontState, acc: number[][]) => {
     if (out.length > limit) return
     if (w === waves.length) {
-      out.push(acc.map((x) => [...x]))
+      const o: NpAssign = acc.map((x) => [...x])
+      if (cardsAcc.some((c) => c !== null)) o.cards = [...cardsAcc]
+      out.push(o)
       return
     }
     const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
@@ -973,10 +1013,14 @@ function npAssignments(
           let s = cur
           for (let x = w; x <= gEnd; x++) {
             acc.push(perm)
+            cardsAcc.push(null)
             s = stepNps(party, s, perm)
           }
           rec(gEnd + 1, s, acc)
-          for (let x = w; x <= gEnd; x++) acc.pop()
+          for (let x = w; x <= gEnd; x++) {
+            acc.pop()
+            cardsAcc.pop()
+          }
         }
       }
       return
@@ -987,10 +1031,22 @@ function npAssignments(
         if (!aoe && !input.settings.allowPunch && perm.length < waves[w].length) continue
         if (k === 1 && !ubOk(perm[0], w, cur)) continue
         acc.push(perm)
+        cardsAcc.push(null)
         rec(w + 1, stepNps(party, cur, perm), acc)
         acc.pop()
+        cardsAcc.pop()
       }
     }
+    // 宝具を撃たない wave（通常カード 3 枚＋Extra Attack で倒す）
+    if (cardOk)
+      for (const a of cur.front) {
+        if (!cardOk(a, w, cur)) continue
+        acc.push([])
+        cardsAcc.push(a)
+        rec(w + 1, stepNps(party, cur, []), acc)
+        acc.pop()
+        cardsAcc.pop()
+      }
   }
   rec(0, initialFront(party.length), [])
   const count = (a: number[][]) => a.reduce((s, x) => s + x.length, 0)
@@ -1042,9 +1098,10 @@ const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math
  * 返すのは 供給/必要 の最小値（1 未満なら不成立。Buster 担当がいなければ Infinity）。
  * （Arts / Quick は宝具の NP 獲得の目安を足す）
  */
-function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput, ceGain: number): number {
+function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, ceGain: number): number {
   const waves = input.quest.waves.length
   const uses = new Map<number, number>()
+  const cardWaves = (npOrder.cards ?? []).filter((c) => c !== null && c !== undefined).length
   // 続きのターンの分は数えない（撃てるときに撃つので、回数は決まらない。最低 1 回で見る）
   npOrder.forEach((slot, w) => {
     if (isCarry(input.quest, w)) return
@@ -1078,7 +1135,8 @@ function gaugeSurplus(party: UnitSpec[], npOrder: number[][], input: SearchInput
         ? [...u.passives, ...u.skills.flatMap((sk) => sk.effects)].reduce((m, e) => (e.kind === 'buff' && e.buffType === 'attackAfterNpBuster' && e.rate >= 1000 ? m + e.value : m), 0) * hitCount
         : 0
     const refund = (u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500) + selfNp + busterNp
-    let supply = ceGain + refund * (n - 1)
+    // 宝具を撃たない wave（通常カード 3 枚）の NP 獲得も見込む（上限なので多めに：1 wave 60%）
+    let supply = ceGain + refund * (n - 1) + cardWaves * 6000
     for (const e of u.passives) supply += gainOf(e, a, a)
     party.forEach((s, i) => {
       for (const sk of s.skills) {
@@ -1334,8 +1392,29 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   // 上限チェックの対象：その wave の前衛と、それまでに前衛から外れた騎（外れる前に使ったスキルが残っているので）
   const ubFor = (units: UnitSpec[], st: FrontState, actor: number, wave: number) =>
     ubCheck([...st.front, ...st.gone].map((i) => units[i]), st.front.indexOf(actor), wave)
+  // 宝具を撃たずに通常カード 3 枚＋Extra Attack で倒せるかの上限チェック（同じ並びの前衛・同じ wave なら共通）
+  const cardCache = new Map<string, boolean>()
+  const cardFor = (units: UnitSpec[], st: FrontState, actor: number, wave: number) => {
+    const group = [...st.front, ...st.gone].map((i) => units[i])
+    const idx = st.front.indexOf(actor)
+    const key = `${group.map((u) => u.key).join(',')}:${idx}:${wave}`
+    let v = cardCache.get(key)
+    if (v === undefined) {
+      v = cardUpperBound(group, idx, wave, input, virtualCe)
+      cardCache.set(key, v)
+    }
+    return v
+  }
   const assignsFor = (units: UnitSpec[], swap: { wave: number; out: number; inn: number } | null) =>
-    npAssignments(units, input, swap, (actor, wave, st) => ubFor(units, st, actor, wave), possible, full ? Infinity : 200)
+    npAssignments(
+      units,
+      input,
+      swap,
+      (actor, wave, st) => ubFor(units, st, actor, wave),
+      possible,
+      full ? Infinity : 200,
+      settings.allowCardWave ? (actor, wave, st) => cardFor(units, st, actor, wave) : undefined,
+    )
 
   const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
     const sig = planSignature(plan)
@@ -1348,8 +1427,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   // 1 wave 目を倒せる前衛と、最後まで前衛だけで倒せる編成（上限チェックで絞り込む）
   const front0: UnitSpec[][] = []
-  const viable: { party: UnitSpec[]; assigns: number[][][]; surplus: number; margin: number }[] = []
-  const withSurplus = (units: UnitSpec[], assigns: number[][][]) => {
+  const viable: { party: UnitSpec[]; assigns: NpAssign[]; surplus: number; margin: number }[] = []
+  const withSurplus = (units: UnitSpec[], assigns: NpAssign[]) => {
     const scored = assigns.map((o) => ({ o, v: gaugeSurplus(units, o, input, ceGain) })).filter((x) => x.v >= 1)
     scored.sort((a, b) => b.v - a.v)
     return { assigns: scored.map((x) => x.o), surplus: scored.length ? scored[0].v : 0 }
@@ -1413,7 +1492,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     if (Date.now() - started > regularLimit || solutions.length >= maxResults) break
     for (const npOrder of assigns.slice(0, full ? assigns.length : input.quest.carry?.some(Boolean) ? 8 : 4)) {
       if (Date.now() - started > regularLimit) break
-      const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [] }
+      const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
       const results = planner.solve(base)
       for (const r of results) yield* record(r.plan, r.res)
       if (due()) yield progress(false)
@@ -1559,7 +1638,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         candidates++
         for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
           if (Date.now() - started > deadline) return
-          const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [] }
+          const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
           const results = planner.solve(base)
             // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
           for (const r of results)

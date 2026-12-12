@@ -46,6 +46,8 @@ export interface Plan {
   skillUses: SkillUse[]
   /** ターンごとに、宝具 1 騎ならブレイブチェイン（通常 2 枚＋宝具＋Extra Attack）にするか */
   brave?: boolean[]
+  /** wave ごとの、宝具を撃たずに通常カード 3 枚＋Extra Attack で攻撃する騎の index（npOrder が空の wave のみ）。null / 省略 = 攻撃しない */
+  cards?: (number | null)[]
 }
 
 interface ActiveBuff {
@@ -92,7 +94,7 @@ export interface NpRecord {
 export interface CardAttackRecord {
   card: AttackCard
   /** 'before' = 宝具の前の通常カード、'extra' = 宝具の後の Extra Attack */
-  slot: 'first' | 'second' | 'extra'
+  slot: 'first' | 'second' | 'third' | 'extra'
   enemy: string
   hp: number
   damage: number
@@ -118,6 +120,8 @@ export interface TurnRecord {
   gaugesBefore: number[]
   nps: NpRecord[]
   punches: PunchRecord[]
+  /** 宝具を撃たない wave の、通常カード 3 枚＋Extra Attack */
+  cardTurn?: { actor: number; cards: CardAttackRecord[] }
 }
 
 export type FailKind = 'gauge' | 'damage' | 'cooldown' | 'invalid'
@@ -723,6 +727,64 @@ export class Battle {
     return rec
   }
 
+  /**
+   * 通常カード 3 枚の選び方：デッキの中から強い組み合わせを選ぶ（必要なカードが配られる前提。カード固定のスキルで揃える想定）。
+   * 見積もりは、カードの倍率・位置補正・1 枚目のバスター補正・同じ色のチェイン・Extra Attack の倍率で行う。
+   */
+  private chooseCardTriple(u: UnitState): [CardType, CardType, CardType] {
+    const deck = u.spec.cards
+    const base: Record<CardType, number> = { buster: 1.5, arts: 1, quick: 0.8 }
+    const pos = [1, 1.2, 1.4]
+    const count = (c: CardType) => deck.filter((x) => x === c).length
+    const types = [...new Set(deck)]
+    let best: [CardType, CardType, CardType] = [deck[0] ?? 'buster', deck[1] ?? deck[0] ?? 'buster', deck[2] ?? deck[0] ?? 'buster']
+    let bestScore = -1
+    for (const a of types)
+      for (const b of types)
+        for (const c of types) {
+          const need = new Map<CardType, number>()
+          for (const x of [a, b, c]) need.set(x, (need.get(x) ?? 0) + 1)
+          if ([...need].some(([x, n]) => n > count(x))) continue
+          const fb = a === 'buster' ? 0.5 : 0
+          const same = a === b && b === c
+          let s = base[a] * pos[0] + base[b] * pos[1] + base[c] * pos[2] + 3 * fb
+          s += (1 + fb) * (same ? 3.5 : 2) // Extra Attack
+          if (same && a === 'buster') s += 3 * 0.87 // バスターチェイン
+          if (same && a === 'arts') s += 1 // アーツチェインの NP
+          if (same && a === 'quick') s += 0.3 // クイックチェインのスター
+          if (s > bestScore) {
+            bestScore = s
+            best = [a, b, c]
+          }
+        }
+    return best
+  }
+
+  /** 宝具を撃たない wave：通常カード 3 枚 → Extra Attack。通常カードの NP 獲得も数える */
+  fireCardChain(actor: number): CardAttackRecord[] | null {
+    const u = this.units[actor]
+    const [c1, c2, c3] = this.chooseCardTriple(u)
+    const same = c1 === c2 && c2 === c3
+    const crit = !!this.ctx.opts.allowCrit
+    const flatAdd = same && c1 === 'buster' ? Math.floor(u.atk * 0.2) : 0
+    const cards: CardAttackRecord[] = []
+    const slots = ['first', 'second', 'third'] as const
+    ;[c1, c2, c3].forEach((card, i) => {
+      const en = this.biggestEnemy()
+      if (!en) return
+      const r = this.strike(u, en, { card, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, position: i, firstCard: c1, crit, flatAdd })
+      cards.push({ card, slot: slots[i], enemy: en.spec.name, hp: r.hp, damage: r.dealt, crit })
+    })
+    const ex = this.biggestEnemy()
+    if (ex) {
+      const r = this.strike(u, ex, { card: 'extra', isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, position: 0, firstCard: c1, crit, flatAdd, extraRate: same ? 3500 : 2000 })
+      cards.push({ card: 'extra', slot: 'extra', enemy: ex.spec.name, hp: r.hp, damage: r.dealt, crit })
+    }
+    // アーツチェイン：前衛全員の NP ゲージ +20%
+    if (same && c1 === 'arts') for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+    return cards
+  }
+
   /** 宝具で倒しきれなかった敵を通常カードで倒せるか（最低乱数・最弱カード） */
   punch(npUsed: number, firstCard: CardType | null): { ok: boolean; records: PunchRecord[]; progress: number } {
     const remaining = [...this.aliveEnemies(), ...this.reserve]
@@ -872,6 +934,14 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
       }
     }
     let fired = 0
+    // 宝具を撃たない wave：通常カード 3 枚 → Extra Attack で倒す
+    const cardActor = !multi && order.length === 0 && opts.allowCardWave ? plan.cards?.[w] ?? null : null
+    if (cardActor !== null) {
+      if (!battle.front.includes(cardActor) || battle.units[cardActor].stunUntil >= turn) return hard(turn, 'invalid', cardActor)
+      const cs = battle.fireCardChain(cardActor)
+      if (cs) rec.cardTurn = { actor: cardActor, cards: cs }
+      fired = 3
+    }
     const brave = !!opts.allowBrave && !!plan.brave?.[w] && order.length === 1
     for (const a of order) {
       if (battle.aliveEnemies().length === 0 && battle.reserve.length === 0) break

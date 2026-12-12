@@ -457,6 +457,23 @@ function PlanView({ sol, note }: { sol: Solution; note?: string }) {
                   </div>
                 )
               })}
+              {t.cardTurn && (
+                <div className="np">
+                  <div className="step">
+                    <Face src={p.units[t.cardTurn.actor].face} size={32} />
+                    <b>通常カード</b>
+                    <small className="muted">{p.units[t.cardTurn.actor].name}（宝具なし）</small>
+                  </div>
+                  <ul>
+                    {t.cardTurn.cards.map((c, j) => (
+                      <li key={j}>
+                        {c.card === 'extra' ? 'Extra Attack' : CARD_LABEL[c.card as keyof typeof CARD_LABEL]}
+                        {c.crit ? '（クリティカル）' : ''}: {c.damage.toLocaleString()} / HP {c.hp.toLocaleString()}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {t.punches.map((pu, i) => (
                 <div key={i} className="np">
                   殴り: {p.units[pu.attacker].name} の {CARD_LABEL[pu.card]}
