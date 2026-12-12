@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { compareSolutions, planCost } from '../engine/search'
 import type { SearchProgress, Solution, Suggestion } from '../engine/search'
@@ -33,6 +34,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
+  const [sort, setSort] = useState<Sort>(null)
   const workersRef = useRef<Worker[]>([])
   const stopWorkers = () => {
     for (const w of workersRef.current) w.terminate()
@@ -52,8 +54,15 @@ export function SearchTab({ state }: { state: AppState }) {
         if (name !== g.plan.mc?.name && !g.altMcs.includes(name)) g.altMcs.push(name)
       }
     }
-    return [...groups.values()]
-  }, [solutions, state.settings.criteria])
+    const list = [...groups.values()]
+    if (sort) {
+      const col = COLUMNS.find((c) => c.key === sort.key)!
+      const dir = (col.desc ? -1 : 1) * (sort.reverse ? -1 : 1)
+      list.sort((a, b) => dir * (col.value(a) - col.value(b)))
+    }
+    return list
+  }, [solutions, state.settings.criteria, sort])
+  const onSort = (key: SortKey) => setSort((cur) => (cur?.key === key ? (cur.reverse ? null : { key, reverse: true }) : { key, reverse: false }))
 
   // 提案：変更の少ない順 → 良い順
   const rankedSuggestions = useMemo(
@@ -191,9 +200,11 @@ export function SearchTab({ state }: { state: AppState }) {
       </Section>
       {sorted.length > 0 && (
         <Section title={`結果（${sorted.length} 件）`}>
-          {sorted.slice(0, shown).map((s, i) => (
-            <SolutionCard key={s.signature} sol={s} rank={i + 1} />
-          ))}
+          <ResultTable sort={sort} onSort={onSort}>
+            {sorted.slice(0, shown).map((s, i) => (
+              <SolutionCard key={s.signature} sol={s} rank={i + 1} />
+            ))}
+          </ResultTable>
           {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
         </Section>
       )}
@@ -210,7 +221,9 @@ export function SearchTab({ state }: { state: AppState }) {
                 <b>{g.kind === 'found' ? '強化すると成功' : '強化するとより良く'}：</b>
                 {g.changes.join('、')}
               </p>
-              <SolutionCard sol={{ ...g.solution, altMcs: [] }} rank={i + 1} />
+              <ResultTable>
+                <SolutionCard sol={{ ...g.solution, altMcs: [] }} rank={i + 1} />
+              </ResultTable>
             </div>
           ))}
         </Section>
@@ -266,54 +279,100 @@ function StepRow({ sol, st }: { sol: Solution; st: Step }) {
   )
 }
 
+type SortKey = 'seconds' | 'cost' | 'orderChange' | 'skills' | 'turns' | 'npCount' | 'freeCe'
+const COLUMNS: { key: SortKey; label: string; value: (s: Solution) => number; desc?: boolean }[] = [
+  { key: 'seconds', label: '秒数', value: (s) => s.metrics.seconds },
+  { key: 'cost', label: 'コスト', value: (s) => planCost(s.plan) },
+  { key: 'orderChange', label: 'オダチェン回数', value: (s) => s.metrics.orderChange },
+  { key: 'skills', label: 'スキル回数', value: (s) => s.metrics.skills },
+  { key: 'turns', label: '必要ターン数', value: (s) => s.metrics.turns },
+  { key: 'npCount', label: '宝具回数', value: (s) => s.metrics.npCount },
+  { key: 'freeCe', label: '礼装自由枠数', value: (s) => s.metrics.freeCe, desc: true },
+]
+const COL_COUNT = 1 + 6 + 1 + COLUMNS.length
+
+type Sort = { key: SortKey; reverse: boolean } | null
+
+function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: Sort; onSort?: (k: SortKey) => void }) {
+  return (
+    <div className="result-scroll">
+      <table className="result-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <th key={n}>キャラ{n}</th>
+            ))}
+            <th>マスター礼装</th>
+            {COLUMNS.map((c) => (
+              <th key={c.key} className={onSort ? 'sortable' : ''} onClick={() => onSort?.(c.key)} title={onSort ? 'タップでこの順に並べ替え（もう一度で逆順）' : undefined}>
+                {c.label}
+                {sort?.key === c.key && (sort.reverse ? ' ▼' : ' ▲')}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {children}
+      </table>
+    </div>
+  )
+}
+
+/** 秒数などの表示用。浮動小数の誤差（57.900000000000006）を丸める */
+const fmt = (n: number) => String(Math.round(n * 100) / 100)
+
 function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
   const [open, setOpen] = useState(false)
   const m = sol.metrics
   const p = sol.plan
   const oc = p.skillUses.find((u) => u.swapIn !== undefined)
-  const slots = Array.from({ length: Math.max(6, p.units.length) }, (_, i) => p.units[i])
+  const slots = Array.from({ length: 6 }, (_, i) => p.units[i])
+  const vals = [fmt(m.seconds), planCost(p), m.orderChange, m.skills, m.turns, m.npCount, m.freeCe]
   return (
-    <div className="solution">
-      <div className="solution-head">
-        <span className="rank">#{rank}</span>
-        <div className="party-six">
-          {slots.map((u, i) => (
-            <div key={i} className={u ? 'slot' : 'slot empty'}>
-              {u && (
-                <>
-                  <Face src={u.face} size={52} />
-                  <small className="slot-name">{u.name}</small>
-                  <small className="muted slot-ce">
-                    {p.ces[i]?.name ?? '礼装自由'}
-                    {p.ces[i] && !p.ces[i]!.mlb && '(未凸)'}
-                  </small>
-                  {(u.isSupport || (oc && i === oc.swapIn)) && (
-                    <span className="tag">{u.isSupport ? 'サポ' : `控え${oc!.turn}T`}</span>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="metrics">
-          <span>約 {m.seconds} 秒</span>
-          <span title="サポートとその礼装を除く。自由枠の礼装は含まない">コスト {planCost(p)}</span>
-          {m.orderChange > 0 && <span>オーダーチェンジ {m.orderChange} 回</span>}
-          <span>スキル {m.skills} 回</span>
-          {m.turns > 1 && <span>{m.turns} ターン</span>}
-          <span>宝具 {m.npCount} 回</span>
-          {m.punches > 0 && <span>殴り {m.punches} 回</span>}
-          <span>礼装自由枠 {m.freeCe}</span>
-          <span>
-            マスター礼装: {p.mc?.name ?? '自由'}
-            {sol.altMcs.length > 0 && `（${sol.altMcs.join('・')} でも可）`}
-          </span>
-        </div>
-        <button className="plan-toggle" onClick={() => setOpen((o) => !o)}>
-          立ち回り {open ? '▲' : '▼'}
-        </button>
-      </div>
+    <tbody className="solution">
+      <tr>
+        <td rowSpan={2} className="rank-cell">
+          <span className="rank">#{rank}</span>
+          <button className="plan-toggle" onClick={() => setOpen((o) => !o)}>
+            立ち回り {open ? '▲' : '▼'}
+          </button>
+        </td>
+        {slots.map((u, i) => (
+          <td key={i} className="slot-cell">
+            {u && (
+              <>
+                <Face src={u.face} size={52} />
+                <small className="slot-name">{u.name}</small>
+                {(u.isSupport || (oc && i === oc.swapIn)) && <span className="tag">{u.isSupport ? 'サポ' : `控え${oc!.turn}T`}</span>}
+              </>
+            )}
+          </td>
+        ))}
+        <td rowSpan={2} className="mc-cell">
+          {p.mc?.name ?? '自由'}
+          {sol.altMcs.length > 0 && <small className="muted">（{sol.altMcs.join('・')} でも可）</small>}
+        </td>
+        {vals.map((v, i) => (
+          <td key={i} rowSpan={2} className="num-cell">
+            {v}
+          </td>
+        ))}
+      </tr>
+      <tr>
+        {slots.map((u, i) => (
+          <td key={i} className="ce-cell">
+            {u && (
+              <>
+                {p.ces[i]?.face ? <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" title={p.ces[i]!.name} /> : <span className="ce-img ce-none">{p.ces[i] ? p.ces[i]!.name : '自由'}</span>}
+                {p.ces[i] && !p.ces[i]!.mlb && <small className="muted">未凸</small>}
+              </>
+            )}
+          </td>
+        ))}
+      </tr>
       {open && (
+        <tr>
+          <td colSpan={COL_COUNT}>
         <div className="turns">
           {sol.sim.turns.map((t) => (
             <div key={t.turn} className="turn">
@@ -370,7 +429,9 @@ function SolutionCard({ sol, rank }: { sol: Grouped; rank: number }) {
             </div>
           ))}
         </div>
+          </td>
+        </tr>
       )}
-    </div>
+    </tbody>
   )
 }
