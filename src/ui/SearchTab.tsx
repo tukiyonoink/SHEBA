@@ -232,7 +232,7 @@ export function SearchTab({ state }: { state: AppState }) {
           </button>
         </div>
         <p className="muted">
-          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。礼装・マスター礼装も固定で、所持データやサポートは使いません。
+          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。礼装・マスター礼装は使わず（絆アップ礼装を積むため）、所持データやサポートも使いません。
         </p>
         {progress && (
           <p className="muted">
