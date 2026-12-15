@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { compareSolutions, planCost } from '../engine/search'
 import type { SearchProgress, Solution, Suggestion } from '../engine/search'
+import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
@@ -42,6 +43,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const workersRef = useRef<Worker[]>([])
   // 探索木（デバッグ）：記録は Worker から少しずつ届くので ref に溜め、画面は版の番号で更新する
   const [trace, setTrace] = useState(false)
+  const [presetSize, setPresetSize] = useState<number>(4)
   const [traceView, setTraceView] = useState<{ parties: TraceParty[]; overflow: number; version: number } | null>(null)
   const [traceUnits, setTraceUnits] = useState<TraceUnit[]>([])
   const traceParties = useRef<TraceParty[]>([])
@@ -83,7 +85,7 @@ export function SearchTab({ state }: { state: AppState }) {
     [suggestions, state.settings.criteria],
   )
 
-  const start = async (exhaustive: boolean) => {
+  const start = async (exhaustive: boolean, presetSize?: number) => {
     setError('')
     setSolutions([])
     setSuggestions([])
@@ -94,8 +96,9 @@ export function SearchTab({ state }: { state: AppState }) {
     setShown(20)
     setRunning(true)
     try {
-      const prepared = await prepareSearch(state, setStatus)
-      const input = { ...prepared, settings: { ...prepared.settings, exhaustive, trace } }
+      // デバッグ用プリセット：ステージとサーヴァントを固定し、探索木は必ず記録する
+      const prepared = await prepareSearch(presetSize ? debugPresetState(state, presetSize) : state, setStatus)
+      const input = { ...prepared, settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize } }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
       setTraceUnits([...input.owned, ...input.supports].map((u) => ({ key: u.key, name: u.name, face: u.face, support: u.isSupport })))
       stopWorkers()
@@ -209,6 +212,28 @@ export function SearchTab({ state }: { state: AppState }) {
           </label>
           <span className="muted">{status}</span>
         </div>
+        <div className="row wrap preset-row">
+          <b>デバッグ用プリセット</b>
+          <label>
+            サーヴァント
+            <select value={presetSize} disabled={running} onChange={(e) => setPresetSize(Number(e.target.value))}>
+              {DEBUG_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n} 騎
+                </option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => start(false, presetSize)} disabled={running} title="固定のステージ・サーヴァントで簡易探索します（探索木を記録）">
+            簡易探索
+          </button>
+          <button onClick={() => start(true, presetSize)} disabled={running} title="固定のステージ・サーヴァントで全件探索します（探索木を記録）">
+            全件探索
+          </button>
+        </div>
+        <p className="muted">
+          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。礼装・マスター礼装も固定で、所持データやサポートは使いません。
+        </p>
         {progress && (
           <p className="muted">
             {progress.phase === 'orderChange' ? 'オーダーチェンジ編成を探索中・ ' : progress.phase === 'suggest' ? '少しの強化の提案を探索中・ ' : ''}

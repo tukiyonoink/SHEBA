@@ -1,0 +1,51 @@
+// デバッグ用プリセット（src/debugPreset.ts）で、実データの探索がどう動くかの確認。npm run data の生成物がある LIVE=1 のときだけ動く。
+//   LIVE=1 N=3,4,5 EXH=1 LIMIT=60 npx vitest run src/engine/__tests__/preset-live.test.ts --disableConsoleIntercept
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, it } from 'vitest'
+import { debugPresetState } from '../../debugPreset'
+import { prepareSearch } from '../../prepare'
+import { defaultState } from '../../store'
+import { searchParties } from '../search'
+import type { SearchProgress } from '../search'
+import type { TraceParty } from '../trace'
+
+const data = join(import.meta.dirname, '..', '..', '..', 'public', 'data', 'JP')
+;(globalThis as Record<string, unknown>).self ??= globalThis
+;(globalThis as Record<string, unknown>).location = new URL('http://localhost/')
+const realFetch = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const u = String(input)
+  if (u.startsWith('http://localhost/data/JP/')) {
+    const file = join(data, decodeURIComponent(u.slice('http://localhost/data/JP/'.length)))
+    return existsSync(file) ? new Response(readFileSync(file)) : new Response('', { status: 404 })
+  }
+  return realFetch(input, init)
+}) as typeof fetch
+
+const sizes = (process.env.N ?? '3,4,5,6,7').split(',').map(Number)
+;(process.env.LIVE && existsSync(join(data, 'basic_servant.json')) ? describe : describe.skip)('デバッグ用プリセット', () => {
+  for (const n of sizes) {
+    it(`${n} 騎`, async () => {
+      const state = debugPresetState(defaultState(), n)
+      const input = await prepareSearch(state, () => {})
+      const parties: TraceParty[] = []
+      const exhaustive = !!process.env.EXH
+      const t0 = Date.now()
+      let sols = 0
+      let last: SearchProgress | undefined
+      const settings = { ...input.settings, exhaustive, trace: true, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000 }
+      for (const r of searchParties({ ...input, settings, onTrace: (b) => parties.push(...b.parties) })) {
+        if ('plan' in r) sols++
+        else if (!('changes' in r)) last = r
+      }
+      if (process.env.DUMP) console.log(JSON.stringify(parties.map((p) => [p.id, p.units, p.status, p.note])))
+      const st = (s: string) => parties.filter((p) => p.status === s).length
+      const beam = parties.flatMap((p) => p.solves).filter((s) => s.nodes.length)
+      console.log(
+        `${n} 騎 ${exhaustive ? '全件' : '簡易'}: ${((Date.now() - t0) / 1000).toFixed(1)}秒 解 ${sols} 件 編成 ${parties.length}（通過 ${st('viable')}・コスト ${st('cost')}・火力 ${st('damage')}・NP ${st('supply')}）` +
+          ` ビームあり ${beam.length} 件・手 ${beam.reduce((a, s) => a + s.nodes.length, 0)} cuts=${JSON.stringify(last?.cuts)}`,
+      )
+    }, 900_000)
+  }
+})

@@ -1262,7 +1262,8 @@ function* suggest(
       ...input,
       owned: upOwned,
       upgrades: undefined,
-      settings: { ...settings, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.25), maxResults: 12 },
+      onTrace: undefined,
+      settings: { ...settings, trace: false, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.25), maxResults: 12 },
     }
     const upFound: Solution[] = []
     const upSeen = new Set<string>()
@@ -1319,7 +1320,8 @@ function* suggest(
     const alt: SearchInput = {
       ...input,
       upgrades: undefined,
-      settings: { ...settings, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), maxResults: 3 },
+      onTrace: undefined,
+      settings: { ...settings, trace: false, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), maxResults: 3 },
     }
     const found: Solution[] = []
     for (const r of searchParties(alt)) if ('plan' in r && !('changes' in r)) found.push(r)

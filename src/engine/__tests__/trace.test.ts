@@ -88,6 +88,12 @@ describe('探索木の記録', () => {
     expect(parties.every((p) => p.units.length >= 3)).toBe(true)
   })
 
+  it('強化の提案の探し直しは記録しない（編成の記録が重ならない）', () => {
+    const { parties } = collect(input(owned, true))
+    const ids = parties.map((p) => p.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
   it('trace が OFF なら、何も記録しない', () => {
     const { parties } = collect(input(owned, false))
     expect(parties).toHaveLength(0)

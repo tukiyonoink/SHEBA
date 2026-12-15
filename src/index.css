@@ -336,3 +336,4 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tone-bad { border-left-color: var(--danger); }
 .tone-mute { border-left-color: var(--line); color: var(--muted); cursor: default; }
 .tone-step { border-left-color: var(--accent); }
+.preset-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
