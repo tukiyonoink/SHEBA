@@ -167,6 +167,8 @@ export interface UnitSpec {
   braveEffects?: BuffEffect[]
   /** マスター好感度ゲージを持つ（スペース・エレシュキガル）。bond = 絆レベル（5 以上で開始時 +5） */
   bp?: { bond: number }
+  /** サポートの礼装を指定している（礼装の効果・ATK は取り込み済み。探索は礼装を足さない。指定が「なし」でもこれを立てる） */
+  fixedCe?: boolean
 }
 
 export interface CeSpec {

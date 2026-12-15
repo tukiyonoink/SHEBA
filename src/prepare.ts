@@ -62,7 +62,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   }
 
   onProgress('概念礼装のデータを取得中…（初回は少し時間がかかります）')
-  const equips = state.ces.length ? await getEquips() : []
+  const equips = state.ces.length || state.supports.some((e) => e.ceId) ? await getEquips() : []
   const equipMap = new Map(equips.map((e) => [e.id, e]))
   // 礼装は 1 枚ずつ（凸・レベルごと）に管理しているので、同じ内容（spec.key が同じ）のものは枚数をまとめる
   const ceByKey = new Map<string, { spec: CeSpec; count: number }>()
@@ -78,6 +78,14 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   const supportCes = state.settings.supportCeFromOwned
     ? [...new Set(state.ces.map((c) => c.equipId))].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
     : []
+  // サポートに礼装を指定しているもの（完凸・最大レベル）：礼装の ATK と効果を騎に取り込み、探索では礼装を足さない（0 = なし）
+  units.forEach((u, idx) => {
+    const e = entries[idx].e
+    if (!u.support || e.ceId === undefined) return
+    const eq = e.ceId ? equipMap.get(e.ceId) : undefined
+    const ce = eq ? buildCe(eq, true) : null
+    u.unit = { ...u.unit, fixedCe: true, ...(ce ? { atk: u.unit.atk + ce.atk, passives: [...u.unit.passives, ...ce.effects] } : {}) }
+  })
   const mcMap = new Map(mcs.map((m) => [m.id, m]))
   const mcSpecs = state.mcs.filter((m) => mcMap.has(m.mcId)).map((m) => buildMc(mcMap.get(m.mcId)!, m.level))
 

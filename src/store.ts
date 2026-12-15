@@ -19,6 +19,8 @@ export interface ServantEntry {
   grand?: boolean
   /** 絆レベル（スペース・エレシュキガルのマスター好感度だけに使う。未設定は 0） */
   bond?: number
+  /** サポートの概念礼装（図鑑の礼装 ID。0 = なし、未設定 = 探索が選ぶ。完凸 Lv 最大として扱う） */
+  ceId?: number
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */
@@ -100,6 +102,8 @@ export interface AppState {
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
   seededSvts?: number[]
   seededMcs?: number[]
+  /** 以前の既定のサポート候補（未編集のもの）を一度だけ外した */
+  supportsCleared?: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -130,7 +134,7 @@ export const DEFAULT_SETTINGS: Settings = {
 /** グランドサーヴァントに指定したときの ATK の上乗せ */
 export const GRAND_ATK = 1000
 
-/** 既定のサポート候補（よく使われる配布・恒常の支援サーヴァント） */
+/** 以前の既定のサポート候補（よく使われる配布・恒常の支援サーヴァント）。今は何も登録しない */
 const DEFAULT_SUPPORT_IDS = [504500, 503900, 604200, 2800100, 501900, 500800, 901400]
 
 /** 聖杯を使わない最大レベル（★5=90, ★4=80, ★3=70, ★2=60, ★1=50） */
@@ -149,6 +153,9 @@ export function newServantEntry(svtId: number, support: boolean, npLevel = 1, ra
   }
 }
 
+const isUntouchedSupport = (e: ServantEntry) =>
+  e.level === 90 && e.npLevel === 1 && e.fou === 1000 && e.skills.every((v) => v === 10) && e.appends.every((v) => v === 0) && !e.grand && e.ceId === undefined && e.npSeconds === undefined
+
 export function newCeUid(equipId: number): string {
   return `ce-${equipId}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -160,6 +167,13 @@ function migrate(s: AppState): AppState {
     // 後から増えた評価項目は先頭に足す
     settings: { ...s.settings, ...(s.settings.overkillRule === 2 ? {} : { overkillOnKillingHit: true, overkillRule: 2 }), criteria: [...DEFAULT_SETTINGS.criteria.filter((c) => !s.settings.criteria.includes(c)), ...s.settings.criteria] },
     ces: s.ces.map((c) => ({ ...c, uid: c.uid ?? newCeUid(c.equipId), limit: c.limit ?? (c.mlb ? 4 : 0) })),
+    // 以前は既定でサポート候補が登録されていた。手を入れていないものは一度だけ外す（サポートは選んでから登録する）
+    ...(s.supportsCleared
+      ? {}
+      : {
+          supports: s.supports.filter((e) => !(DEFAULT_SUPPORT_IDS.includes(e.svtId) && isUntouchedSupport(e))),
+          supportsCleared: true,
+        }),
   }
 }
 
@@ -167,7 +181,8 @@ export function defaultState(): AppState {
   return {
     version: 1,
     owned: [],
-    supports: DEFAULT_SUPPORT_IDS.map((id) => newServantEntry(id, true)),
+    supports: [],
+    supportsCleared: true,
     ces: [],
     // マスター礼装は全部をレベル 1 で登録する（データの読み込み後に src/seed.ts が足す）
     mcs: [],

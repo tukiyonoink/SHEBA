@@ -610,7 +610,7 @@ export class Planner {
         if (ce && !u.isSupport) usedCount.set(ce.key, (usedCount.get(ce.key) ?? 0) + 1)
       })
       plan.units.forEach((u, i) => {
-        if (plan.ces[i]) return
+        if (plan.ces[i] || u.fixedCe) return
         const isNper = allNpers.includes(i)
         // 控えの礼装は、その騎自身が宝具を撃つときの初期 NP などにしか意味がない
         if (i >= FRONT_SIZE && !isNper) return
@@ -794,7 +794,7 @@ export class Planner {
     }
     // 先に、各効果の最大値を合成した仮想の礼装を宝具担当に付けて試す。これでも惜しくない（0.85 未満）なら、どの礼装でも届かないので、
     // 礼装ごとの試行（と、ビームサーチ）を省く
-    if (primary !== undefined && !base.ces[primary]) {
+    if (primary !== undefined && !base.ces[primary] && !base.units[primary].fixedCe) {
       const virtual = this.virtualCe(base.units[primary].isSupport)
       let screen = 0
       let possible = false
@@ -825,7 +825,7 @@ export class Planner {
     for (const mc of mcs) {
       // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
       const variants: (CeSpec | null)[] = [null]
-      if (primary !== undefined && !base.ces[primary]) variants.push(...this.ceCandidates(room, base.units[primary].isSupport, undefined, gaugeDeficit(base.units, base.npOrder as NpAssign, this.input, primary)).map((c) => c.spec))
+      if (primary !== undefined && !base.ces[primary] && !base.units[primary].fixedCe) variants.push(...this.ceCandidates(room, base.units[primary].isSupport, undefined, gaugeDeficit(base.units, base.npOrder as NpAssign, this.input, primary)).map((c) => c.spec))
       for (const ce of variants) {
         const b = ce ? { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? ce : c)) } : base
         const p0 = this.maxPlan(b, mc)

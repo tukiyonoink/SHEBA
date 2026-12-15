@@ -7,6 +7,7 @@ import { ServantFields } from './ServantFields'
 import { ServantInfo } from './ServantInfo'
 import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
+import { SupportCePicker } from './SupportCePicker'
 import { defaultNpLevel } from '../seed'
 
 /** 画面下に数秒だけ出す通知（解除直後の「元に戻す」） */
@@ -46,18 +47,20 @@ export function ServantTab({
   // 登録済み一覧もレアリティ順（同じレアリティ内は図鑑番号順）に並べる
   const sortedList = useMemo(
     () =>
-      [...list].sort((a, b) => {
+      (mode === 'supports' ? [...list] : [...list].sort((a, b) => {
         const ba = byId.get(a.svtId)
         const bb = byId.get(b.svtId)
         return (bb?.rarity ?? 0) - (ba?.rarity ?? 0) || (ba?.collectionNo ?? 0) - (bb?.collectionNo ?? 0)
-      }),
-    [list, byId],
+      })),
+    [list, byId, mode],
   )
   const isSupport = mode === 'supports'
   /** 詳細パネルに出しているサーヴァント */
   const [focusId, setFocusId] = useState<number | null>(null)
   /** 詳細パネルをたたんでいるか（スマホで一覧のアイコン以外をタップするとたたむ） */
   const [folded, setFolded] = useState(false)
+  /** サポート候補：選んだだけで、まだ登録していないサーヴァント（右の詳細で礼装などを決めて「登録」を押す） */
+  const [draft, setDraft] = useState<ServantEntry | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastKey = useRef(0)
   useEffect(() => {
@@ -96,14 +99,26 @@ export function ServantTab({
     setToast(null)
     const wasFolded = folded
     setFolded(false)
-    if (!registered) {
+    if (!registered && isSupport) {
+      // サポート候補は、選ぶと右に出るだけ（登録は「登録」ボタン）。選んでいるものをもう一度タップすると選択を外す
+      if (draft?.svtId === b.id && focusId === b.id && !wasFolded) {
+        setDraft(null)
+        setFocusId(null)
+      } else {
+        setDraft(newServantEntry(b.id, true, 1, b.rarity))
+        setFocusId(b.id)
+      }
+    } else if (!registered) {
       setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity)])
       setFocusId(b.id)
-    } else if (focusId !== b.id) setFocusId(b.id)
+    } else if (focusId !== b.id) {
+      setDraft(null)
+      setFocusId(b.id)
+    }
     // たたんでいたら、表示中のアイコンのタップは開くだけ
     else if (!wasFolded) unregister(b)
   }
-  const fields = (e: ServantEntry, label?: string) => (
+  const fields = (e: ServantEntry, label?: string, edit?: { onPatch: (p: Partial<ServantEntry>) => void; onDelete: () => void }) => (
     <ServantFields
       key={e.uid}
       entry={e}
@@ -114,16 +129,17 @@ export function ServantTab({
         const g = list.find((x) => x.grand && x.uid !== e.uid)
         return g ? (byId.get(g.svtId)?.name ?? String(g.svtId)) : undefined
       })()}
-      onPatch={(p) => patch(e.uid, p)}
-      onDelete={() => {
+      onPatch={edit?.onPatch ?? ((p) => patch(e.uid, p))}
+      onDelete={edit?.onDelete ?? (() => {
         const b = byId.get(e.svtId)
         if (b && list.filter((x) => x.svtId === e.svtId).length === 1) unregister(b)
         else setList((l) => l.filter((x) => x.uid !== e.uid))
-      }}
+      })}
     />
   )
   const focus = focusId === null ? undefined : byId.get(focusId)
   const focusEntries = list.filter((e) => e.svtId === focusId)
+  const focusDraft = draft && draft.svtId === focusId && focusEntries.length === 0 ? draft : null
 
   return (
     <div>
@@ -155,15 +171,45 @@ export function ServantTab({
               pinnedTitle="よく使うサポート"
             />
             <p className="muted notes">
-              アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
+              {isSupport ? 'アイコンをタップすると右に詳細が出ます。礼装などを決めて「登録」を押すと登録されます（明るいアイコンが登録済み、枠が太いものが表示中）。登録済みのものを表示中にもう一度タップすると解除します。登録したものは、下の一覧の一番上に並びます。' : 'アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。'}スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
             </p>
           </Section>
         </div>
         {/* スマホでは、たたんでいるときと何も選んでいないときは出さない */}
-        <aside className={`svt-detail ${folded || !focus || focusEntries.length === 0 ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
+        <aside className={`svt-detail ${folded || !focus || (focusEntries.length === 0 && !focusDraft) ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
           {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
-          {focus && focusEntries.length === 0 && <p className="muted">{focus.name} は登録されていません。</p>}
-          {focusEntries.map((e, i) => fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
+          {focus && focusEntries.length === 0 && !focusDraft && <p className="muted">{focus.name} は登録されていません。</p>}
+          {focusDraft && (
+            <>
+              {fields(focusDraft, '（未登録）', { onPatch: (p) => setDraft({ ...focusDraft, ...p }), onDelete: () => setDraft(null) })}
+              <SupportCePicker ceId={focusDraft.ceId} onChange={(ceId) => setDraft({ ...focusDraft, ceId })} />
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setList((l) => [focusDraft, ...l])
+                    setDraft(null)
+                  }}
+                >
+                  登録
+                </button>
+                <button
+                  onClick={() => {
+                    setDraft(null)
+                    setFocusId(null)
+                  }}
+                >
+                  選択を外す
+                </button>
+              </div>
+            </>
+          )}
+          {focusEntries.map((e, i) => (
+            <div key={e.uid}>
+              {fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined)}
+              {isSupport && <SupportCePicker ceId={e.ceId} onChange={(ceId) => patch(e.uid, { ceId })} />}
+            </div>
+          ))}
           {focus && focusEntries.length > 0 && <ServantInfo key={focus.id} svtId={focus.id} entry={focusEntries[0]} />}
         </aside>
       </div>
@@ -178,6 +224,7 @@ export function ServantTab({
               <div key={e.uid} className="svt-entry">
                 {header}
                 {fields(e)}
+                {isSupport && <SupportCePicker ceId={e.ceId} onChange={(ceId) => patch(e.uid, { ceId })} />}
               </div>
             )
           })}

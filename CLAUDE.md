@@ -51,6 +51,7 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - `ocr.ts`：Lv とスキルレベル。白（スキルは黄色も）の連結成分を文字として切り出し、`digitTemplates.ts` と比べる。書式に合わなければ記号から順に最大 2 文字捨てる。「-」（未開放スキル）は 0
   - テンプレートの作り直し：`SHOTS_DIR=… node scripts/import-templates.ts`（正解は `src/import/__tests__/screenshots.expected.json`、礼装は `ce-screenshots.expected.json`）。回帰テストは `SHOTS_DIR=… npx vitest run src/import`。スクショはリポジトリに入れない（個人のもの）
 - 宝具演出の秒数：`src/data/npSeconds.json`（図鑑番号 → `{n: 表での名前, s: 秒, a/c: 条件つきで変わる秒と条件}`。手で集めた表を同梱。同じ騎が複数の行に分かれるものは、探索で使う宝具に合う行を選んだ）。`prepare.ts` の `toBuild` で「手入力（`ServantEntry.npSeconds`）→ 表 → 設定の既定値」の順に使う。条件つきの 2 つ目の秒数は説明に出すだけで計算には使わない。Atlas に無くて表に入れていない行：スーパー青子・レジライ・水着両儀式（日輪/月下）・水着バーヴァンシー・スペースエレシュキガル・オルガマリー・アニムスフィア。サーヴァント詳細の名前は AppMedia 内検索へのリンク（別タブ。`src/ui/links.ts`）。
+- サポート候補タブ（`ServantTab` の `mode='supports'`）：既定では何も登録しない（以前の既定 7 騎は、未編集のものを `supportsCleared` で一度だけ外す。`store.ts` の `migrate`）。「よく使うサポート」のチップをタップすると登録せず右の詳細に出し（`draft`）、礼装（`SupportCePicker`：おまかせ／なし／名前検索。完凸・最大レベルとして扱う）を決めて「登録」で登録する（一覧の一番上に入る。サポートの一覧はレアリティ順にしない）。`ServantEntry.ceId`：未設定 = 探索が礼装を選ぶ、0 = なし、それ以外 = その礼装を固定。固定したときは `prepare.ts` が礼装の ATK・効果を騎に取り込み `UnitSpec.fixedCe` を立て、探索は礼装を足さない。
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v1` に保存する
 - `src/seed.ts`：既定の登録。データ読み込み後、`pool` の ★1〜3 を所持サーヴァントに宝具 5 で、マスター礼装を全部 Lv1 で足す（足した ID は `seededSvts` / `seededMcs` に残し、解除したものは戻さない）。手で登録するときも `pool` の ★1〜3 は宝具 5。マスター礼装のアイコンは服だけの画像（`extraAssets.item`）
 - `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う
