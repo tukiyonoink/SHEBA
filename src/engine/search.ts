@@ -170,6 +170,14 @@ function upperBoundRatio(
   })
   for (const mc of input.mcs)
     for (const s of mc.skills) for (const e of s.effects) if (isDamageBuff(e) || isGaugeEffect(e)) b.applyEffect(e, npActor, npActor, false)
+  // 他の騎が先に撃った宝具が味方に付ける強化（ロウヒ宝具の宝具威力アップなど）。先の wave（または同じ wave の先の宝具）で撃てる前提で、最大 OC の値を足す（上限なので多めに）
+  if (wave > 0 || input.settings.maxNpPerWave > 1)
+    party.forEach((u, i) => {
+      if (i === npActor) return
+      const effs = u.np.effectsByOc[u.np.effectsByOc.length - 1] ?? []
+      for (const e of effs)
+        if (e.kind === 'buff' && e.target !== 'enemy' && e.target !== 'enemyAll' && e.target !== 'self' && isDamageBuff(e)) b.applyEffect(e, i, npActor, false)
+    })
   const multi = inGroup(input.quest, wave)
   if (checkGauge && !multi && b.units[npActor].gauge < GAUGE_FULL) return 0
   b.units[npActor].gauge = Math.max(b.units[npActor].gauge, GAUGE_FULL)
@@ -666,6 +674,12 @@ export class Planner {
    * 礼装が要るときは、宝具担当に強そうな礼装を付けて試す。最大限の支援でもほとんど届かないものは捨てる。
    */
   solve(base: Plan): { plan: Plan; res: SimResult }[] {
+    // 成功したプランを返す。全件探索では、礼装つきで成功したときに、礼装なしの解も探して併せて返す（礼装を足した成功が先に見つかると、礼装なしの解が漏れるため）
+    const win = (pl: Plan): { plan: Plan; res: SimResult }[] => {
+      const m = this.minimize(pl)
+      if (!this.full || !m.plan.ces.some(Boolean)) return [m]
+      return [m, ...this.search(base, false, FULL_BEAM, FULL_ITER)]
+    }
     const mcs: (McSpec | null)[] = base.mc ? [base.mc] : this.input.mcs.length ? this.input.mcs : [null]
     const room = costLimit(this.input.settings) - planCost(base)
     // 礼装を付ける宝具担当：一番多く撃つ騎（同数なら先に撃つ騎）
@@ -720,13 +734,13 @@ export class Planner {
         const b = ce ? { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? ce : c)) } : base
         const p0 = this.maxPlan(b, mc)
         const r0 = this.run(p0)
-        if (r0.ok) return [this.minimize(p0)]
+        if (r0.ok) return win(p0)
         track(p0, r0.progress)
         if (focusUseful) {
           for (const lz of [false, true]) {
             const pf = this.maxPlan(b, mc, lz, true)
             const rf = this.run(pf)
-            if (rf.ok) return [this.minimize(pf)]
+            if (rf.ok) return win(pf)
             track(pf, rf.progress)
           }
         }
@@ -734,7 +748,7 @@ export class Planner {
         if (p0.skillUses.length > 3) {
           const p1 = this.maxPlan(b, mc, true)
           const r1 = this.run(p1)
-          if (r1.ok) return [this.minimize(p1)]
+          if (r1.ok) return win(p1)
           track(p1, r1.progress)
           // 足りないターンにだけ足した作り方は、威力を上げるスキルを使い残すことがある。使い残しを、悪くならない限り足していく
           if (r1.progress >= 0.9) {
@@ -745,7 +759,7 @@ export class Planner {
               const cand = cloneplan(cur)
               cand.skillUses.push({ ...u })
               const rc = this.run(cand)
-              if (rc.ok) return [this.minimize(cand)]
+              if (rc.ok) return win(cand)
               if (rc.progress >= curProgress) {
                 cur = cand
                 curProgress = rc.progress
@@ -778,7 +792,7 @@ export class Planner {
             for (const [lz, fc] of [[false, false], [false, true], [true, true]] as const) {
               const pp = this.maxPlan(b, mc, lz, fc)
               const rr = this.run(pp)
-              if (rr.ok) return [this.minimize(pp)]
+              if (rr.ok) return win(pp)
               track(pp, rr.progress)
             }
           }
