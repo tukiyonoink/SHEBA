@@ -45,6 +45,8 @@ export interface BuffEffect {
   count: number // -1 = 無制限
   rate: number
   cond: Condition
+  /** このバフが付いている間、保持者が持つ特性（バフ固有の特性。他のバフの発動条件になる） */
+  grants?: number[]
   /** 対象に必要な特性（functvals） */
   targetTraits: number[]
   /** buffType が overwriteClassRelation のときの上書き内容 */

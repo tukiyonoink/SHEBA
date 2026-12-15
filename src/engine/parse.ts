@@ -221,6 +221,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
           (f.funcquestTvals ?? []).map((t) => t.id),
         ),
         targetTraits,
+        ...((buff.vals ?? []).length ? { grants: (buff.vals ?? []).map((t) => t.id) } : {}),
         ...(buff.type === 'overwriteClassRelation' ? { relations: relationOverrides(buff) } : {}),
       },
     ]

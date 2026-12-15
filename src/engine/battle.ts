@@ -57,6 +57,8 @@ interface ActiveBuff {
   count: number
   cond: Condition
   relations?: RelationOverride[]
+  /** このバフが付いている間、保持者が持つ特性 */
+  grants?: number[]
 }
 
 interface UnitState {
@@ -94,6 +96,8 @@ export interface NpRecord {
   targets: { name: string; hp: number; damage: number; killed: boolean }[]
   refund: number
   gaugeAfter: number
+  /** デバッグ用：宝具を撃った時点で、最初の敵に対して効いているバフ（自分側・敵側。条件を満たすものだけ） */
+  buffs?: { side: 'self' | 'enemy'; type: string; value: number }[]
   /** ブレイブチェインのときの通常カードと Extra Attack（宝具の前後の攻撃） */
   cards?: CardAttackRecord[]
 }
@@ -208,9 +212,10 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.min(Math.max(v, lo), hi)
 }
 
-function withField(traits: Set<number>, field: Set<number>): Set<number> {
+function withField(traits: Set<number>, field: Set<number>, buffs: ActiveBuff[] = [], turn = 0): Set<number> {
   const s = new Set(traits)
   for (const t of field) s.add(t)
+  for (const b of buffs) if (b.grants && b.until >= turn && b.count !== 0) for (const t of b.grants) s.add(t)
   return s
 }
 
@@ -264,8 +269,8 @@ function classTriangle(u: UnitState, e: EnemyState, rel: Relations, selfT: Set<n
 /** 攻撃 1 回分の計算条件を、バフ・相性から組み立てる（最低乱数） */
 function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, used: Set<ActiveBuff>) {
   const selfT = attackTraits(u, p)
-  const holderT = withField(u.traits, ctx.field)
-  const enemyHolderT = withField(e.traits, ctx.field)
+  const holderT = withField(u.traits, ctx.field, u.buffs, ctx.turn)
+  const enemyHolderT = withField(e.traits, ctx.field, e.buffs, ctx.turn)
   const t = ctx.turn
   const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, e.traits, holderT, t, used)
   const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, e.traits, selfT, enemyHolderT, t)
@@ -448,13 +453,14 @@ export class Battle {
           return []
       }
     }
-    const traitOk = (traits: Set<number>, need: number[]) => need.length === 0 || need.some((x) => traits.has(x))
+    const traitOk = (traits: Set<number>, need: number[], buffs: ActiveBuff[] = []) =>
+      need.length === 0 || need.some((x) => traits.has(x) || buffs.some((b) => b.grants?.includes(x) && b.until >= t && b.count !== 0))
 
     if (e.kind === 'gainNp' || e.kind === 'lossNp' || e.kind === 'mulNp') {
       if (e.rate < 1000) return
       for (const i of allyTargets()) {
         const u = this.units[i]
-        if (!traitOk(u.traits, e.targetTraits)) continue
+        if (!traitOk(u.traits, e.targetTraits, u.buffs)) continue
         u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
       }
       return
@@ -507,6 +513,7 @@ export class Battle {
       until: permanent || b.turn < 0 ? Infinity : t + b.turn - 1,
       count: b.count,
       cond: b.cond,
+      ...(b.grants ? { grants: b.grants } : {}),
     }
     if (b.target === 'enemy' || b.target === 'enemyAll') {
       const targets =
@@ -642,6 +649,15 @@ export class Battle {
           this.ctx,
           used,
         )
+        if (!rec.buffs) {
+          const selfT = attackTraits(u, { card: u.spec.np.card, isNp: true } as AttackParams)
+          const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
+          const enemyHolderT = withField(en.traits, this.ctx.field, en.buffs, t)
+          rec.buffs = [
+            ...u.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, selfT, en.traits, holderT)).map((b) => ({ side: 'self' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+            ...en.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, en.traits, selfT, enemyHolderT)).map((b) => ({ side: 'enemy' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+          ]
+        }
         const hpBefore = en.hp
         let dealt = 0
         for (const hitDmg of splitHits(atk.damage, u.spec.np.hits)) {
