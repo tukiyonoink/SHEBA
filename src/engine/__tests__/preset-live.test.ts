@@ -40,7 +40,9 @@ const sizes = (process.env.N ?? '3,4,5,6,7').split(',').map(Number)
           sols++
           if (process.env.SHOW) console.log('SOL', r.plan.units.map((u, i) => u.name + (u.isSupport ? '(サ)' : '') + (r.plan.ces[i] ? '+' + r.plan.ces[i]!.name : '')).join('/'), 'MC:', r.plan.mc?.name ?? '-', 'T', r.sim.turns.length, '手', r.plan.skillUses.length, 'NP', JSON.stringify(r.plan.npOrder.map((o) => o.map((i) => r.plan.units[i].name))), JSON.stringify(r.plan.skillUses.map((u) => `T${u.turn}:${u.actor === 'mc' ? 'MC' : r.plan.units[u.actor].name}S${u.slot + 1}${u.target !== undefined ? '→' + r.plan.units[u.target].name : ''}`)))
         }
-        else if (!('changes' in r) && !('near' in r)) last = r
+        else if ('near' in r) {
+          if (process.env.SHOW) console.log('NEAR', JSON.stringify(r.near, (k, v) => (k === 'plan' || k === 'sim' ? undefined : v)).slice(0, 600))
+        } else if (!('changes' in r)) last = r
       }
       if (process.env.DUMP) console.log(JSON.stringify(parties.map((p) => [p.id, p.units, p.status, p.note])))
       const st = (s: string) => parties.filter((p) => p.status === s).length
