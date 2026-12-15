@@ -816,7 +816,7 @@ export class Planner {
     for (const mc of mcs) {
       // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
       const variants: (CeSpec | null)[] = [null]
-      if (primary !== undefined && !base.ces[primary]) variants.push(...this.ceCandidates(room, base.units[primary].isSupport).map((c) => c.spec))
+      if (primary !== undefined && !base.ces[primary]) variants.push(...this.ceCandidates(room, base.units[primary].isSupport, undefined, gaugeDeficit(base.units, base.npOrder as NpAssign, this.input, primary)).map((c) => c.spec))
       for (const ce of variants) {
         const b = ce ? { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? ce : c)) } : base
         const p0 = this.maxPlan(b, mc)
@@ -921,7 +921,7 @@ export class Planner {
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
-  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5): { spec: CeSpec }[] {
+  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5, deficit?: number): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       // 礼装の見込みの価値（与ダメージの %換算）。ATK は攻撃役の ATK を 1.1 万程度とみなして割る
@@ -945,7 +945,14 @@ export class Planner {
       if (this.full) for (const c of specs) if (!merged.includes(c)) merged.push(c)
       this.ceRank[k] = merged.slice(0, lim).map((spec) => ({ spec }))
     }
-    return this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room).slice(0, n)
+    const list = this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room)
+    if (deficit === undefined) return list.slice(0, n)
+    // NP 礼装の段階づけ（並べ替えだけで、候補は減らさない）：
+    // 礼装なしで NP が足りないなら、足りる NP 礼装を先に。最初から足りるなら、火力の礼装を先に（NP だけの礼装は後ろ）
+    const gain = (c: CeSpec) => c.effects.reduce((m, e) => (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' && e.rate >= 1000 ? m + e.value : m), 0)
+    const dmg = (c: CeSpec) => c.effects.some((e) => isDamageBuff(e))
+    const first = deficit > 0 ? (c: { spec: CeSpec }) => gain(c.spec) >= deficit : (c: { spec: CeSpec }) => dmg(c.spec) || gain(c.spec) === 0
+    return [...list.filter(first), ...list.filter((c) => !first(c))].slice(0, n)
   }
 
   /**
@@ -1299,7 +1306,7 @@ const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math
  * 返すのは 供給/必要 の最小値（1 未満なら不成立。Buster 担当がいなければ Infinity）。
  * （Arts / Quick は宝具の NP 獲得の目安を足す）
  */
-function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, ceGain: number): number {
+function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, ceGain: number, only?: number): number {
   const waves = input.quest.waves.length
   const uses = new Map<number, number>()
   const cardWaves = (npOrder.cards ?? []).filter((c) => c !== null && c !== undefined).length
@@ -1327,6 +1334,7 @@ function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, 
   const hitCount = Math.max(1, ...input.quest.waves.map((w, i) => Math.min(w.length, input.quest.fieldSizes?.[i] ?? 3)))
   let worst = Infinity
   for (const [a, n] of uses) {
+    if (only !== undefined && a !== only) continue
     const u = party[a]
     // Arts / Quick は宝具自身の NP 獲得で賄える（目安：Arts 30%、Quick 15%。最後の宝具の分は要らない）
     // 宝具自身の NP 獲得（gainNp）と、Buster 宝具の「Buster 攻撃時の NP 獲得」（当たった敵の数ぶん）も数える
@@ -1359,6 +1367,20 @@ function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, 
     worst = Math.min(worst, supply / (GAUGE_FULL * n))
   }
   return worst
+}
+
+/**
+ * 宝具担当 actor が、スキル・マスター礼装・他の騎の NP 獲得を全部使っても足りない NP ゲージ量（礼装なしで。10000 = 100%）。
+ * 供給は上限の見積もりなので、これは不足の下限（0 なら礼装なしで足りる可能性がある）
+ */
+function gaugeDeficit(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, actor: number): number {
+  const s = gaugeSurplus(party, npOrder, input, 0, actor)
+  if (!Number.isFinite(s)) return 0
+  let n = 0
+  npOrder.forEach((slot, w) => {
+    if (!isCarry(input.quest, w)) for (const a of slot) if (a === actor) n++
+  })
+  return Math.max(0, Math.round((1 - s) * GAUGE_FULL * n))
 }
 
 const relevantSkillScore = (u: UnitSpec) =>
