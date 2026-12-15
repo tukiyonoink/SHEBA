@@ -27,8 +27,10 @@ interface TNode {
   wave?: number
   sub?: string
   tone: Tone
-  /** 進み具合（0〜1）。あればノードの背景に帯で出す */
-  progress?: number
+  /** ウェーブごとの火力の達成度（0〜1。ウェーブごとに 100%）。あればノードの下に、ウェーブごとの帯で出す */
+  waves?: number[]
+  /** 成功までの道の上にある（強調する） */
+  hot?: boolean
   /** 子を作る関数（あれば開閉できる） */
   kids?: () => TNode[]
   open?: boolean
@@ -124,9 +126,14 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
   const target = nodes.find((n) => n.success) ?? nodes.reduce((b, n) => (n.progress > b.progress ? n : b), nodes[0])
   const path = new Set<number>()
   for (let c: TraceNode | undefined = target; c; c = c.parent >= 0 ? nodes[c.parent] : undefined) path.add(c.id)
+  // 成功までの道（成功したノードと、その祖先）。強調する
+  const hot = new Set<number>()
+  for (const n of nodes)
+    if (n.success) for (let c: TraceNode | undefined = n; c && !hot.has(c.id); c = c.parent >= 0 ? nodes[c.parent] : undefined) hot.add(c.id)
   const make = (n: TraceNode): TNode => {
     const children = kids.get(n.id) ?? []
-    const sub = n.success ? '成功' : `${Math.round(n.progress * 100)}%${n.fail ? ` ${FAIL_LABEL[n.fail] ?? n.fail}` : ''}`
+    const per = n.waves?.map((v, i) => `W${i + 1} ${Math.floor(v * 100)}%`).join('・') ?? ''
+    const sub = n.success ? '成功' : n.fail ? (FAIL_LABEL[n.fail] ?? n.fail) : ''
     const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
     // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
     const m = /^T(\d+) (.*)$/.exec(n.move)
@@ -135,12 +142,13 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
     return {
       key: `${keyPrefix}:${n.id}`,
       label: n.info ? <MoveView info={n.info} lookup={lookup} /> : m ? m[2] : n.move,
-      text: `${n.move}\n${sub}${dropped}`,
+      text: `${n.move}\n${sub}${per ? `\n${per}` : ''}${dropped}`,
       badge: turn !== undefined ? `T${turn}・Wave ${wave}` : undefined,
       wave,
       sub: sub + dropped,
       tone: n.success ? 'ok' : 'step',
-      progress: n.success ? 1 : n.progress,
+      waves: n.success ? n.waves?.map(() => 1) : n.waves,
+      hot: hot.has(n.id),
       kids: children.length ? () => children.map(make) : undefined,
       open: path.has(n.id),
     }
@@ -164,6 +172,7 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Look
     text: `宝具担当 ${s.label}`,
     sub,
     tone: s.ok ? 'ok' : 'warn',
+    hot: s.ok,
     kids: tree ? () => [tree] : undefined,
     open: s.ok && !!tree,
   }
@@ -171,7 +180,7 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Look
 
 // ---- 配置と描画 ----
 const NODE_W = 236
-const NODE_H = 78
+const NODE_H = 92
 const GAP_X = 60
 const GAP_Y = 12
 
@@ -226,11 +235,12 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const all = flatten(laid)
+  const anyHot = all.some((l) => l.node.hot)
   const maxDepth = Math.max(...all.map((l) => l.depth))
   const width = (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
   const height = Math.max(...all.map((l) => l.y)) + NODE_H
   const x = (d: number) => d * (NODE_W + GAP_X)
-  const edges: { id: string; d: string; x1: number; x2: number; c1: string; c2: string }[] = []
+  const edges: { id: string; d: string; x1: number; x2: number; c1: string; c2: string; hot: boolean }[] = []
   for (const l of all)
     for (const k of l.kids) {
       const x1 = x(l.depth) + NODE_W
@@ -238,7 +248,7 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
       const y1 = l.y + NODE_H / 2
       const y2 = k.y + NODE_H / 2
       const mx = (x1 + x2) / 2
-      edges.push({ id: `${l.node.key}>${k.node.key}`, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, x1, x2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0] })
+      edges.push({ id: `${l.node.key}>${k.node.key}`, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, x1, x2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0], hot: !!l.node.hot && !!k.node.hot })
     }
   return (
     <div ref={ref} className="tree-canvas" style={{ width, height }}>
@@ -252,21 +262,30 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
           ))}
         </defs>
         {edges.map((e, i) => (
-          <path key={e.id} d={e.d} stroke={`url(#tg${i})`} />
+          <path key={e.id} d={e.d} stroke={`url(#tg${i})`} className={anyHot ? (e.hot ? 'hot' : 'dim') : undefined} />
         ))}
       </svg>
       {all.map((l) => {
         const n = l.node
         const [c1, c2] = colorsOf(n)
         const open = isOpen(n)
-        const style = { left: x(l.depth), top: l.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2, ...(n.progress !== undefined ? { '--p': `${Math.round(n.progress * 100)}%` } : {}) } as CSSProperties
+        const style = { left: x(l.depth), top: l.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2 } as CSSProperties
         return (
-          <button key={n.key} className={`tn ${n.kids ? 'has-kids' : ''} ${n.tone === 'mute' ? 'is-mute' : ''}`} style={style} title={n.text ?? (typeof n.label === 'string' ? n.label : undefined)} onClick={() => n.kids && onToggle(n, !open)}>
+          <button key={n.key} className={`tn ${n.kids ? 'has-kids' : ''} ${n.tone === 'mute' ? 'is-mute' : ''} ${anyHot ? (n.hot ? 'hot' : 'dim') : ''}`} style={style} title={n.text ?? (typeof n.label === 'string' ? n.label : undefined)} onClick={() => n.kids && onToggle(n, !open)}>
             {n.badge && <span className="tn-badge">{n.badge}</span>}
             <span className="tn-label">{n.label}</span>
             {n.sub && <span className="tn-sub">{n.sub}</span>}
             {n.kids && <span className={`tn-caret ${open ? 'open' : ''}`}>›</span>}
-            {n.progress !== undefined && <span className="tn-bar" />}
+            {n.waves && (
+              <span className="tn-waves">
+                {n.waves.map((v, i) => (
+                  <span key={i} className="tn-wave" style={{ '--wc': waveColor(i + 1), '--p': `${Math.floor(v * 100)}%` } as CSSProperties} title={`Wave ${i + 1}：${Math.floor(v * 100)}%`}>
+                    <span className="tn-wave-fill" />
+                    <span className="tn-wave-text">{Math.floor(v * 100)}%</span>
+                  </span>
+                ))}
+              </span>
+            )}
           </button>
         )
       })}
@@ -351,6 +370,7 @@ export function SearchTree({
         label: `${through.length.toLocaleString()} 件の編成`,
         sub: `解あり ${through.filter(solved).length.toLocaleString()} 件`,
         tone: 'ok',
+        hot: through.some(solved),
         open: true,
         kids: () => [
           ...shownList.map((p, i) => ({
@@ -360,6 +380,7 @@ export function SearchTree({
             text: partyLabel(p),
             sub: `${solved(p) ? '解あり' : '解なし'}${p.note ? `・${p.note}` : ''}`,
             tone: solved(p) ? ('ok' as const) : ('warn' as const),
+            hot: solved(p),
             open: i === 0 && solved(p),
             kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves, byKey)),
           })),
@@ -377,6 +398,7 @@ export function SearchTree({
       text: u?.name ?? sel,
       sub: `編成 ${mine.length.toLocaleString()} 件`,
       tone: 'root',
+      hot: through.some(solved),
       open: true,
       kids: () => groups,
     }

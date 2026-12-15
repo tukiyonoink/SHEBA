@@ -11,7 +11,7 @@ import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
 import { groupEnd, groupSize, inGroup, isCarry } from './types'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
-import { Tracer, moveInfo, moveLabel } from './trace'
+import { Tracer, moveInfo, moveLabel, waveRatios } from './trace'
 import type { TraceBatch, TraceParty } from './trace'
 
 /** 宝具担当の並びの説明（例: 「A / A+B / —」。宝具を撃たない wave は —） */
@@ -965,7 +965,7 @@ export class Planner {
   search(base: Plan, allowCe: boolean, beamWidth = 4, maxIter = 14): { plan: Plan; res: SimResult }[] {
     const first = this.run(base)
     const tr = this.tracer
-    const rootId = tr ? tr.node({ parent: -1, iter: 0, move: '出発点', progress: first.progress, fail: first.failKind ?? '', success: first.ok }) : -1
+    const rootId = tr ? tr.node({ parent: -1, iter: 0, move: '出発点', progress: first.progress, waves: waveRatios(first, this.input.quest), fail: first.failKind ?? '', success: first.ok }) : -1
     if (first.ok) return [this.minimize(base)]
     let beam: Node[] = [{ plan: base, res: first, stall: 0, tid: rootId }]
     const seen = new Set<string>([planSignature(base)])
@@ -980,7 +980,7 @@ export class Planner {
           const r = this.run(p)
           if (r.ok) {
             successes.push(p)
-            tr?.node({ parent: node.tid ?? -1, iter: iter + 1, move: moveLabel(node.plan, p), info: moveInfo(node.plan, p), progress: r.progress, fail: '', success: true })
+            tr?.node({ parent: node.tid ?? -1, iter: iter + 1, move: moveLabel(node.plan, p), info: moveInfo(node.plan, p), progress: r.progress, waves: waveRatios(r, this.input.quest), fail: '', success: true })
           } else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
             const better = r.progress > node.res.progress + EPS
             // 同じ位置（または少し後ろ）で止まる手も、少しだけ続けて許す。途中で別のスキルを足して初めて効く手がある
@@ -998,7 +998,7 @@ export class Planner {
         for (const n of next.slice(beamWidth)) tr.drop(n.tid ?? -1)
         for (const n of beam) {
           const parent = n.tid ?? -1
-          n.tid = tr.node({ parent, iter: iter + 1, move: moveLabel(n.from!, n.plan), info: moveInfo(n.from!, n.plan), progress: n.res.progress, fail: n.res.failKind ?? '', success: false })
+          n.tid = tr.node({ parent, iter: iter + 1, move: moveLabel(n.from!, n.plan), info: moveInfo(n.from!, n.plan), progress: n.res.progress, waves: waveRatios(n.res, this.input.quest), fail: n.res.failKind ?? '', success: false })
         }
       }
     }

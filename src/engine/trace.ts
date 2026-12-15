@@ -1,6 +1,8 @@
 // 探索木の記録（デバッグ用）。設定の `trace` が ON のときだけ、探索が調べた編成とビームサーチの経過を残す。
 // 編成ごとの結果（足切りの理由、解けたか）と、ビームサーチで残った手の木を、画面で見られる形にする。
-import type { Plan } from './battle'
+import type { Plan, SimResult } from './battle'
+import { isCarry } from './types'
+import type { QuestSpec } from './types'
 
 export type TraceStatus = 'cost' | 'damage' | 'supply' | 'viable'
 
@@ -33,6 +35,8 @@ export interface TraceNode {
   /** 足した手（根は「出発点」） */
   move: string
   info?: MoveInfo
+  /** ウェーブごとの火力の達成度（0〜1。そのウェーブの敵を全部倒せたら 1）。ウェーブごとに 100% になる */
+  waves?: number[]
   /** 進み具合（0〜1。倒せた wave の割合） */
   progress: number
   /** 失敗の種類（成功なら空） */
@@ -103,6 +107,27 @@ export function moveLabel(parent: Plan, child: Plan): string {
   }
   if (child.mc !== parent.mc) return `マスター礼装 ${child.mc?.name ?? ''}`
   return '?'
+}
+
+/**
+ * ウェーブごとの火力の達成度（0〜1）。そのウェーブの敵それぞれについて「与えたダメージ / HP」（倒したら 1）の最小値。
+ * 失敗より前のターンのウェーブは倒せているので 1。最後の Wave を複数ターンで戦うときは、続きのターンまで合算して 1 つのウェーブにする。
+ */
+export function waveRatios(res: SimResult, quest: QuestSpec): number[] {
+  const out: number[] = []
+  let dealt = new Map<string, number>()
+  quest.waves.forEach((enemies, i) => {
+    const carry = isCarry(quest, i)
+    if (!carry) dealt = new Map()
+    for (const np of res.turns[i]?.nps ?? []) for (const x of np.targets) dealt.set(x.name, (dealt.get(x.name) ?? 0) + (x.killed ? Infinity : x.damage))
+    let r = 1
+    for (const e of enemies) if (e.hp > 0) r = Math.min(r, (dealt.get(e.name) ?? 0) / e.hp)
+    const cleared = res.ok || (res.failTurn !== undefined && i + 1 < res.failTurn)
+    const v = cleared ? 1 : Math.min(1, r)
+    if (carry && out.length) out[out.length - 1] = v
+    else out.push(v)
+  })
+  return out
 }
 
 /** 親のプランから子のプランで足された手の、画像用の情報 */

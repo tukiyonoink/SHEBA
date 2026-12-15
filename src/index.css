@@ -331,7 +331,15 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tn-sub { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-caret { position: absolute; right: 8px; top: 50%; margin-top: -10px; font-size: 1.1rem; line-height: 1; color: var(--c1); transition: transform 0.15s; }
 .tn-caret.open { transform: rotate(90deg); }
-.tn-bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--c1) var(--p), color-mix(in srgb, var(--c1) 18%, transparent) var(--p)); }
+.tn-waves { display: flex; gap: 4px; margin-top: 3px; }
+.tn-wave { position: relative; flex: 1; height: 13px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--wc) 16%, transparent); }
+.tn-wave-fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--p); background: color-mix(in srgb, var(--wc) 70%, transparent); }
+.tn-wave-text { position: relative; display: block; text-align: center; font-size: 0.6rem; line-height: 13px; font-weight: 700; color: var(--text); }
+.tn.hot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c1) 35%, transparent), 0 4px 18px color-mix(in srgb, var(--c1) 55%, transparent); z-index: 1; }
+.tn.dim { opacity: 0.5; filter: saturate(0.6); }
+.tn.dim:hover { opacity: 0.85; }
+.tree-edges path.hot { stroke-width: 4; opacity: 1; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.tree-edges path.dim { opacity: 0.22; }
 .tn-move, .tn-faces { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
 .tn-face-wrap { display: inline-flex; align-items: center; gap: 3px; }
 .tn-who { display: inline-flex; }
