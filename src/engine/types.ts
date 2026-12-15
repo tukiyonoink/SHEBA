@@ -119,6 +119,8 @@ export interface SkillSpec {
   /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */
   relevant: boolean
   needsTarget: boolean
+  /** 味方への効果の対象（all = 味方全体、one = 単体）。HP 回復など探索に使わない効果も含む（マスター好感度の「対象にされた」判定用） */
+  allyTarget?: 'all' | 'one'
   /** オーダーチェンジ（前衛と控えの入れ替え）。礼装スキルのみ */
   orderChange?: boolean
 }

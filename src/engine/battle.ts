@@ -629,7 +629,7 @@ export class Battle {
         for (const u of this.units) {
           const i = this.units.indexOf(u)
           if (!this.front.includes(i)) continue
-          if (sk.effects.some((e) => e.kind !== 'damage' && (e.target === 'ptAll' || (e.target === 'ptOne' && use.target === i)))) this.addBp(u, 5)
+          if (sk.allyTarget === 'all' || (sk.allyTarget === 'one' && use.target === i)) this.addBp(u, 5)
         }
       return true
     }

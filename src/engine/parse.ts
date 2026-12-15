@@ -341,6 +341,8 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     relevant: effects.some(isRelevantEffect),
     needsTarget: effects.some((e) => e.target === 'ptOne'),
     ...(skill.functions.some((f) => f.funcType === 'replaceMember') ? { orderChange: true } : {}),
+    // 味方への効果の対象（HP 回復・解除など、探索に使わない効果も含む。マスター好感度の「マスタースキルの対象」用）
+    ...(skill.functions.some((f) => f.funcTargetType === 'ptAll') ? { allyTarget: 'all' as const } : skill.functions.some((f) => f.funcTargetType === 'ptOne') ? { allyTarget: 'one' as const } : {}),
   }
 }
 
