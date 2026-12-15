@@ -1,7 +1,7 @@
 // 探索木（デバッグ用）：探索に使ったサーヴァントを 1 騎選ぶと、その騎を含む編成と、ビームサーチの手の木を見られる。
 // 木は左から右へ広がる。ノードを押すと子を開閉する。ノードの位置は自前で計算し、辺は SVG の曲線で描く（ライブラリなし）。
 // 「T」は通算の経過ターン、ウェーブは敵の波。ビームの手はウェーブごとに色を変える。
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { FAIL_LABEL } from '../engine/trace'
 import type { MoveInfo, TraceNode, TraceParty, TraceSolve } from '../engine/trace'
@@ -27,8 +27,8 @@ interface TNode {
   wave?: number
   sub?: string
   tone: Tone
-  /** ウェーブごとの火力の達成度（0〜1。ウェーブごとに 100%）。あればノードの下に、ウェーブごとの帯で出す */
-  waves?: number[]
+  /** そのノード（手）のウェーブだけの火力の達成度（0〜1。そのウェーブで 100%）。あればノードの下に帯で出す */
+  wavePct?: { wave: number; v: number }
   /** 成功までの道の上にある（強調する） */
   hot?: boolean
   /** 子を作る関数（あれば開閉できる） */
@@ -65,20 +65,6 @@ function PartyFaces({ keys, lookup }: { keys: string[]; lookup: Lookup }) {
   )
 }
 
-/** 宝具担当の並び：ウェーブごとに、撃つ騎の顔（複数なら「+」でつなぐ）。撃たないウェーブは — */
-function OrderFaces({ order, lookup }: { order: string[][]; lookup: Lookup }) {
-  return (
-    <span className="tn-faces">
-      {order.map((o, w) => (
-        <span key={w} className="tn-face-wrap">
-          {w > 0 && <span className="tn-sep">→</span>}
-          {o.length ? o.map((k, i) => <Who key={`${k}${i}`} k={k} lookup={lookup} size={26} />) : <span className="tn-sep">—</span>}
-        </span>
-      ))}
-    </span>
-  )
-}
-
 /** 足した手：[動かす騎の顔] [スキル画像] S1 →[対象の顔]。スキル画像が無ければ S1 だけ */
 function MoveView({ info, lookup }: { info: MoveInfo; lookup: Lookup }) {
   if (info.ce) {
@@ -94,8 +80,14 @@ function MoveView({ info, lookup }: { info: MoveInfo; lookup: Lookup }) {
   return (
     <span className="tn-move">
       {info.actor === 'mc' ? <Face src={info.actorIcon} size={26} /> : info.actor && <Who k={info.actor} lookup={lookup} size={26} />}
-      {info.skillIcon && <img className="tn-skill-ico" src={info.skillIcon} width={24} height={24} loading="lazy" alt="" />}
-      <span className="tn-skill">S{(info.slot ?? 0) + 1}</span>
+      {info.skillIcon ? (
+        <span className="tn-skill-box">
+          <img className="tn-skill-ico" src={info.skillIcon} width={30} height={30} loading="lazy" alt="" />
+          <span className="tn-skill-no">S{(info.slot ?? 0) + 1}</span>
+        </span>
+      ) : (
+        <span className="tn-skill">S{(info.slot ?? 0) + 1}</span>
+      )}
       {info.target && (
         <>
           <span className="tn-sep">→</span>
@@ -132,7 +124,6 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
     if (n.success) for (let c: TraceNode | undefined = n; c && !hot.has(c.id); c = c.parent >= 0 ? nodes[c.parent] : undefined) hot.add(c.id)
   const make = (n: TraceNode): TNode => {
     const children = kids.get(n.id) ?? []
-    const per = n.waves?.map((v, i) => `W${i + 1} ${Math.floor(v * 100)}%`).join('・') ?? ''
     const sub = n.success ? '成功' : n.fail ? (FAIL_LABEL[n.fail] ?? n.fail) : ''
     const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
     // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
@@ -142,12 +133,12 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
     return {
       key: `${keyPrefix}:${n.id}`,
       label: n.info ? <MoveView info={n.info} lookup={lookup} /> : m ? m[2] : n.move,
-      text: `${n.move}\n${sub}${per ? `\n${per}` : ''}${dropped}`,
+      text: `${n.move}\n${sub}${dropped}`,
       badge: turn !== undefined ? `T${turn}・Wave ${wave}` : undefined,
       wave,
       sub: sub + dropped,
       tone: n.success ? 'ok' : 'step',
-      waves: n.success ? n.waves?.map(() => 1) : n.waves,
+      wavePct: wave !== undefined && n.waves ? { wave, v: n.success ? 1 : (n.waves[wave - 1] ?? 0) } : undefined,
       hot: hot.has(n.id),
       kids: children.length ? () => children.map(make) : undefined,
       open: path.has(n.id),
@@ -156,6 +147,10 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
   return make(nodes[0])
 }
 
+/**
+ * 宝具担当の並びを、宝具ノード（ウェーブごとに 1 つ：撃つ騎の顔＋「宝具」）の鎖にして、最後にビームサーチの木をつなぐ。
+ * 先頭のノードに、解けたか・手の数を書く。
+ */
 function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Lookup): TNode {
   const tree = beamTree(s, key, turnWaves, lookup)
   const sub = s.ok
@@ -165,23 +160,43 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Look
     : tree
       ? `解なし（手 ${s.nodes.length}${s.truncated ? '＋省略' : ''}）`
       : '解なし（最大限の支援で届かず）'
-  return {
-    key,
-    badge: '宝具担当',
-    label: s.order ? <OrderFaces order={s.order} lookup={lookup} /> : s.label,
-    text: `宝具担当 ${s.label}`,
-    sub,
-    tone: s.ok ? 'ok' : 'warn',
-    hot: s.ok,
-    kids: tree ? () => [tree] : undefined,
-    open: s.ok && !!tree,
+  const shots = (s.order ?? []).map((o, w) => ({ o, w })).filter((x) => x.o.length)
+  if (!shots.length) {
+    return { key, badge: '宝具担当', label: s.label, text: `宝具担当 ${s.label}`, sub, tone: s.ok ? 'ok' : 'warn', hot: s.ok, kids: tree ? () => [tree] : undefined, open: s.ok && !!tree }
   }
+  const nodes: TNode[] = shots.map(({ o, w }, i) => {
+    const wave = turnWaves[w] ?? w + 1
+    return {
+      key: `${key}:np${w}`,
+      badge: `T${w + 1}・Wave ${wave}`,
+      wave,
+      label: (
+        <span className="tn-move">
+          {o.map((k, j) => (
+            <Who key={`${k}${j}`} k={k} lookup={lookup} size={26} />
+          ))}
+          <span className="tn-skill">宝具</span>
+        </span>
+      ),
+      text: `T${w + 1} ${o.map((k) => lookup.get(k)?.name ?? k).join('+')} 宝具`,
+      sub: i === 0 ? sub : undefined,
+      tone: s.ok ? 'ok' : 'warn',
+      hot: s.ok,
+      open: s.ok,
+    } as TNode
+  })
+  nodes.forEach((n, i) => {
+    const next = nodes[i + 1]
+    if (next) n.kids = () => [next]
+    else if (tree) n.kids = () => [tree]
+  })
+  return nodes[0]
 }
 
 // ---- 配置と描画 ----
-const NODE_W = 236
-const NODE_H = 92
-const GAP_X = 60
+const NODE_W = 172
+const NODE_H = 86
+const GAP_X = 44
 const GAP_Y = 12
 
 interface Laid {
@@ -276,14 +291,12 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
             <span className="tn-label">{n.label}</span>
             {n.sub && <span className="tn-sub">{n.sub}</span>}
             {n.kids && <span className={`tn-caret ${open ? 'open' : ''}`}>›</span>}
-            {n.waves && (
+            {n.wavePct && (
               <span className="tn-waves">
-                {n.waves.map((v, i) => (
-                  <span key={i} className="tn-wave" style={{ '--wc': waveColor(i + 1), '--p': `${Math.floor(v * 100)}%` } as CSSProperties} title={`Wave ${i + 1}：${Math.floor(v * 100)}%`}>
-                    <span className="tn-wave-fill" />
-                    <span className="tn-wave-text">{Math.floor(v * 100)}%</span>
-                  </span>
-                ))}
+                <span className="tn-wave" style={{ '--wc': waveColor(n.wavePct.wave), '--p': `${Math.floor(n.wavePct.v * 100)}%` } as CSSProperties} title={`Wave ${n.wavePct.wave}：${Math.floor(n.wavePct.v * 100)}%`}>
+                  <span className="tn-wave-fill" />
+                  <span className="tn-wave-text">{Math.floor(n.wavePct.v * 100)}%</span>
+                </span>
               </span>
             )}
           </button>
@@ -310,6 +323,49 @@ export function SearchTree({
   const [sel, setSel] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [over, setOver] = useState<Map<string, boolean>>(new Map())
+  const [full, setFull] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const dragged = useRef(false)
+
+  // 全画面表示：Esc で戻る。表示中は後ろのページを動かさない
+  useEffect(() => {
+    if (!full) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false)
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prev
+    }
+  }, [full])
+
+  // マウスの左ボタンのドラッグで移動する（動かしたあとのクリックは、ノードの開閉にしない）
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = scrollRef.current
+    if (!box || e.button !== 0 || e.pointerType !== 'mouse') return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const l0 = box.scrollLeft
+    const t0 = box.scrollTop
+    dragged.current = false
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0
+      const dy = ev.clientY - y0
+      if (!dragged.current && Math.abs(dx) + Math.abs(dy) < 5) return
+      dragged.current = true
+      box.classList.add('dragging')
+      box.scrollLeft = l0 - dx
+      box.scrollTop = t0 - dy
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      box.classList.remove('dragging')
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
   const byKey = useMemo(() => new Map(units.map((u) => [u.key, u])), [units])
   const waveList = useMemo(() => [...new Set(turnWaves)], [turnWaves])
 
@@ -405,7 +461,7 @@ export function SearchTree({
   }, [sel, mine, byKey, limit, turnWaves])
 
   return (
-    <div className="search-tree">
+    <div className={`search-tree ${full ? 'tree-full' : ''}`}>
       <div className="row wrap">
         <label>
           サーヴァント
@@ -428,6 +484,9 @@ export function SearchTree({
         </label>
         {tree && mine.filter((p) => p.status === 'viable').length > limit && <button onClick={() => setLimit((n) => n + PAGE)}>通った編成をさらに表示</button>}
         <span className="muted">記録した編成 {parties.length.toLocaleString()} 件{overflow ? `（上限で ${overflow.toLocaleString()} 件は省略）` : ''}</span>
+        <button className="tree-full-btn" onClick={() => setFull((f) => !f)}>
+          {full ? '元に戻す' : '全画面表示'}
+        </button>
       </div>
       {waveList.length > 0 && (
         <div className="tree-legend">
@@ -440,7 +499,18 @@ export function SearchTree({
         </div>
       )}
       {tree ? (
-        <div className="tree-scroll">
+        <div
+          className="tree-scroll"
+          ref={scrollRef}
+          onPointerDown={onPointerDown}
+          onClickCapture={(e) => {
+            if (dragged.current) {
+              e.stopPropagation()
+              e.preventDefault()
+              dragged.current = false
+            }
+          }}
+        >
           <Canvas key={tree.key} root={tree} over={over} onToggle={(n, open) => setOver((m) => new Map(m).set(n.key, open))} />
         </div>
       ) : (

@@ -316,10 +316,19 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 /* 探索木（デバッグ） */
 .search-tree select { max-width: 100%; }
 .tree-scroll { overflow: auto; max-height: 72vh; margin-top: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 22px 22px, var(--bg); }
+.tree-scroll { cursor: grab; user-select: none; -webkit-user-select: none; }
+.tree-scroll.dragging { cursor: grabbing; }
+.tree-scroll.dragging .tn { pointer-events: none; }
 .tree-canvas { position: relative; }
+.tree-full-btn { margin-left: auto; }
+.search-tree.tree-full { position: fixed; inset: 0; z-index: 100; padding: 12px; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+.search-tree.tree-full .tree-scroll { flex: 1; max-height: none; min-height: 0; }
+.tn-skill-box { position: relative; display: inline-flex; width: 30px; height: 30px; flex: none; }
+.tn-skill-box .tn-skill-ico { width: 30px; height: 30px; }
+.tn-skill-no { position: absolute; left: 0; right: 0; bottom: -1px; text-align: center; font-size: 0.68rem; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
 .tree-edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .tree-edges path { fill: none; stroke-width: 2; stroke-linecap: round; opacity: 0.85; }
-.tn { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 5px 26px 7px 11px; text-align: left; line-height: 1.25; overflow: hidden;
+.tn { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 5px 22px 7px 9px; text-align: left; line-height: 1.25; overflow: hidden;
   border: 2px solid transparent; border-radius: 12px;
   --tn-bg: color-mix(in srgb, var(--c1) 9%, var(--panel));
   background: linear-gradient(var(--tn-bg), var(--tn-bg)) padding-box, linear-gradient(135deg, var(--c1), var(--c2)) border-box;
