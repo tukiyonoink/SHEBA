@@ -128,6 +128,8 @@ export interface Solution {
   sim: SimResult
   metrics: Metrics
   signature: string
+  /** 礼装・マスター礼装の代わりに使えるもの（「礼装なしでも可」「下位互換の△△でも可」）。余裕が大きいときの提案 */
+  ceAlt?: string[]
 }
 
 export interface SearchProgress {
@@ -284,6 +286,23 @@ function makeVirtualCe(pool: CeSpec[]): CeSpec {
     else if (e.kind === 'gainNp') effects.push({ ...e, target: 'self' })
   }
   return { key: 'virtual', equipId: 0, name: 'virtual', atk, cost: 0, mlb: true, effects, relevant: true }
+}
+
+/** 礼装 y が x の上位互換（ATK・各効果が同じか上、コストが同じか低い。完全に同じ性能なら先の 1 つだけ残す） */
+export function ceDominates(y: CeSpec, x: CeSpec): boolean {
+  if (y.atk < x.atk || (y.cost ?? 0) > (x.cost ?? 0)) return false
+  const key = (e: Effect) => (e.kind === 'buff' ? `b:${e.buffType}:${e.target}:${e.cond.self.join(',')}:${e.cond.holder.join(',')}` : `${e.kind}:${(e as { target?: string }).target ?? ''}`)
+  const val = (e: Effect) => (e as { value?: number }).value ?? 0
+  const ym = new Map<string, number>()
+  for (const e of y.effects) ym.set(key(e), Math.max(ym.get(key(e)) ?? 0, val(e)))
+  let strict = y.atk > x.atk || (y.cost ?? 0) < (x.cost ?? 0)
+  for (const e of x.effects) {
+    const v = ym.get(key(e))
+    if (v === undefined || v < val(e)) return false
+    if (v > val(e)) strict = true
+  }
+  if (y.effects.length > x.effects.length) strict = true
+  return strict || y.key < x.key
 }
 
 function* combinations<T>(arr: T[], k: number, start = 0, acc: T[] = []): Generator<T[]> {
@@ -912,7 +931,9 @@ export class Planner {
       const damage = (c: CeSpec) =>
         c.atk / 110 + sum(c, ['upNpdamage'], 16) + sum(c, ['upCommandall', 'upCommandatk', 'upAtk'], 14) + sum(c, ['upDamage'], 20) + sum(c, ['upChagetd'], 30)
       const value = (c: CeSpec) => damage(c) + gauge(c)
-      const specs = support ? this.supportCes : this.cePool.map((c) => c.spec)
+      const specs0 = support ? this.supportCes : this.cePool.map((c) => c.spec)
+      // 下位互換（効果・ATK が劣り、コストも同じか高い）の礼装は候補から外す。コストが低い礼装は下位互換にしない
+      const specs = specs0.filter((x) => !specs0.some((y) => y !== x && ceDominates(y, x)))
       const lim = this.full ? specs.length : 40
       const by = (f: (c: CeSpec) => number) => [...specs].sort((x, y) => f(y) - f(x)).slice(0, lim)
       // 総合・威力（宝具威力・カード威力・攻撃力・ATK）・ゲージ（開始時 NP など）の 3 つの順位を交互に取る
@@ -970,6 +991,41 @@ export class Planner {
       best = nb.r
     }
     return []
+  }
+
+  /**
+   * 成功プランの礼装を外す・下位の礼装に替えても同じ成績（成功・評価項目が同じ）になるかを調べ、提案の文を返す。
+   * 余裕が大きいときの「礼装なしでも可」「下位互換の△△でも可」（候補は所持している礼装だけ）。
+   */
+  ceAlternatives(plan: Plan): string[] {
+    const settings = this.input.settings
+    const base = this.run(plan)
+    if (!base.ok) return []
+    const ref = JSON.stringify(computeMetrics(plan, base, settings))
+    const out: string[] = []
+    plan.ces.forEach((ce, i) => {
+      if (!ce || plan.units[i].isSupport) return
+      const name = plan.units[i].name
+      const test = (c: CeSpec | null) => {
+        const p = cloneplan(plan)
+        p.ces[i] = c
+        const r = this.run(p)
+        return r.ok && JSON.stringify(computeMetrics(p, r, settings)) === ref
+      }
+      if (test(null)) {
+        out.push(`${name}：礼装なしでも可（空いた枠に絆・ドロップ礼装などを付けられます）`)
+        return
+      }
+      const used = new Set(plan.ces.filter((c): c is CeSpec => !!c).map((c) => c.key))
+      const lower = this.cePool
+        .map((c) => c.spec)
+        .filter((c) => c.key !== ce.key && !used.has(c.key) && (c.cost ?? 0) <= (ce.cost ?? 0) && c.atk <= ce.atk)
+        .sort((a, b) => b.atk - a.atk)
+        .slice(0, this.full ? 30 : 8)
+      const ok = lower.filter((c) => test(c)).slice(0, 3)
+      if (ok.length) out.push(`${name}：${ce.name} の代わりに ${ok.map((c) => c.name).join('・')} でも可`)
+    })
+    return out
   }
 
   /**
@@ -1632,6 +1688,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     if (seen.has(sig)) return
     seen.add(sig)
     const sol: Solution = { plan, sim: res, metrics: computeMetrics(plan, res, settings), signature: sig }
+    if (plan.ces.some((c) => c)) {
+      const alt = planner.ceAlternatives(plan)
+      if (alt.length) sol.ceAlt = alt
+    }
     solutions.push(sol)
     yield sol
   }

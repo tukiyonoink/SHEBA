@@ -572,6 +572,17 @@ function PlanView({ sol, note }: { sol: Solution; note?: string }) {
   return (
         <div className="turns">
           {note && <p className="suggest-note">{note}</p>}
+          {sol.ceAlt && sol.ceAlt.length > 0 && (
+            <p className="suggest-note">
+              礼装の余裕：
+              {sol.ceAlt.map((a, i) => (
+                <span key={i}>
+                  <br />
+                  {a}
+                </span>
+              ))}
+            </p>
+          )}
           {sol.sim.turns.map((t) => (
             <div key={t.turn} className="turn">
               <h4>
