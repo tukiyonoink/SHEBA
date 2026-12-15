@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planCost } from '../engine/search'
 import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from '../engine/search'
-import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetState, debugServantNames } from '../debugPreset'
+import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
@@ -52,7 +52,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const workersRef = useRef<Worker[]>([])
   // 探索木（デバッグ）：記録は Worker から少しずつ届くので ref に溜め、画面は版の番号で更新する
   const [trace, setTrace] = useState(false)
-  const [presetSize, setPresetSize] = useState<number>(4)
+  const [presetSize, setPresetSize] = useState<number>(3)
   const [traceView, setTraceView] = useState<{ parties: TraceParty[]; overflow: number; version: number } | null>(null)
   const [traceUnits, setTraceUnits] = useState<TraceUnit[]>([])
   // 通算の経過ターン（1 始まり）→ ウェーブ（1 始まり）。最後の Wave を複数ターンで戦うときは、続きのターンが同じウェーブになる
@@ -253,11 +253,11 @@ export function SearchTab({ state }: { state: AppState }) {
         <div className="row wrap preset-row">
           <b>デバッグ用プリセット</b>
           <label>
-            サーヴァント
+            編成
             <select value={presetSize} disabled={running} onChange={(e) => setPresetSize(Number(e.target.value))}>
               {DEBUG_SIZES.map((n) => (
                 <option key={n} value={n}>
-                  {n} 騎
+                  {debugPresetLabel(n)}
                 </option>
               ))}
             </select>
@@ -270,7 +270,7 @@ export function SearchTab({ state }: { state: AppState }) {
           </button>
         </div>
         <p className="muted">
-          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。礼装・マスター礼装は使わず（絆アップ礼装を積むため）、所持データやサポートも使いません。
+          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。{debugPresetNote(presetSize)}
         </p>
         {progress && (
           <p className="muted">

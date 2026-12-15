@@ -17,11 +17,49 @@ const SERVANTS: { svtId: number; name: string; npLevel: number; level: number; f
   { svtId: 705000, name: 'ロウヒ', npLevel: 5, level: 120, fou: 2000 },
 ]
 
-export const DEBUG_SIZES = [3] as const
-export const debugServantNames = (n: number) => SERVANTS.slice(0, n).map((s) => s.name)
+/** 選べるプリセット（3 = カーマ・リリス・ロウヒ、4 = 水着伊吹童子・キャストリア・サポートキャストリア・オベロン） */
+export const DEBUG_SIZES = [3, 4] as const
+const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
+export const debugServantNames = (n: number) => (n === 4 ? HAWAII4_NAMES : SERVANTS.slice(0, n).map((s) => s.name))
+export const debugPresetLabel = (n: number) => (n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
+export const debugPresetNote = (n: number) =>
+  n === 4
+    ? '礼装は黒の聖杯（完凸・Lv100）だけ、マスター礼装は決戦用カルデア制服 Lv10。バーサーカーのクラススコアは全開放。'
+    : '礼装・マスター礼装は使わず（絆アップ礼装を積むため）、所持データやサポートも使いません。'
+
+/** ハワイ 4 騎編成：水着伊吹童子（バーサーカー）・キャストリア・サポートのキャストリア・オベロン */
+function hawaii4State(state: AppState): AppState {
+  const own = (svtId: number, patch: Partial<ServantEntry> = {}): ServantEntry => ({
+    ...newServantEntry(svtId, false, 1, 5),
+    uid: `debug-${svtId}`,
+    level: 90,
+    fou: 1000,
+    skills: [10, 10, 10],
+    ...patch,
+  })
+  return {
+    ...state,
+    owned: [
+      own(704300, { level: 100, npLevel: 1, fou: 1320, grand: true }),
+      own(504500),
+      own(2800100),
+    ],
+    supports: [{ ...newServantEntry(504500, true), uid: 'debug-sup-504500' }],
+    // 黒の聖杯（完凸・最大レベル）
+    ces: [{ uid: 'debug-ce-9400480', equipId: 9400480, mlb: true, limit: 4, count: 1, level: 100 }],
+    // 決戦用カルデア制服 Lv10
+    mcs: [{ mcId: 210, level: 10 }],
+    // バーサーカーのクラススコア
+    classBoards: [7],
+    quest: DEBUG_QUEST,
+    customWaves: null,
+    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
+  }
+}
 
 /** プリセットの状態。ユーザーの設定は、並列数と制限時間だけ引き継ぐ */
 export function debugPresetState(state: AppState, n: number): AppState {
+  if (n === 4) return hawaii4State(state)
   const owned = SERVANTS.slice(0, n).map((s) => ({
     ...newServantEntry(s.svtId, false, s.npLevel, 5),
     uid: `debug-${s.svtId}`,
