@@ -6,7 +6,10 @@ import type { SearchProgress, Solution, Suggestion } from '../engine/search'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
+import type { TraceParty } from '../engine/trace'
 import { Face, Section } from './common'
+import { SearchTree } from './SearchTree'
+import type { TraceUnit } from './SearchTree'
 
 const CARD_LABEL = { arts: 'Arts', buster: 'Buster', quick: 'Quick' } as const
 
@@ -37,6 +40,12 @@ export function SearchTab({ state }: { state: AppState }) {
   const [sort, setSort] = useState<Sort>(null)
   const [plan, setPlan] = useState<{ sol: Solution; note?: string } | null>(null)
   const workersRef = useRef<Worker[]>([])
+  // 探索木（デバッグ）：記録は Worker から少しずつ届くので ref に溜め、画面は版の番号で更新する
+  const [trace, setTrace] = useState(false)
+  const [traceView, setTraceView] = useState<{ parties: TraceParty[]; overflow: number; version: number } | null>(null)
+  const [traceUnits, setTraceUnits] = useState<TraceUnit[]>([])
+  const traceParties = useRef<TraceParty[]>([])
+  const traceOverflow = useRef<number[]>([])
   const stopWorkers = () => {
     for (const w of workersRef.current) w.terminate()
     workersRef.current = []
@@ -78,13 +87,17 @@ export function SearchTab({ state }: { state: AppState }) {
     setError('')
     setSolutions([])
     setSuggestions([])
+    traceParties.current = []
+    traceOverflow.current = []
+    setTraceView(null)
     setProgress(null)
     setShown(20)
     setRunning(true)
     try {
       const prepared = await prepareSearch(state, setStatus)
-      const input = { ...prepared, settings: { ...prepared.settings, exhaustive } }
+      const input = { ...prepared, settings: { ...prepared.settings, exhaustive, trace } }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
+      setTraceUnits([...input.owned, ...input.supports].map((u) => ({ key: u.key, name: u.name, face: u.face, support: u.isSupport })))
       stopWorkers()
       const count = workerCount(state.settings.workers)
       const workers = Array.from({ length: count }, () => new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' }))
@@ -99,6 +112,7 @@ export function SearchTab({ state }: { state: AppState }) {
         flushTimer = undefined
         setSolutions([...found])
         setSuggestions([...sugg])
+        if (traceParties.current.length) setTraceView((cur) => ({ parties: traceParties.current, overflow: traceOverflow.current.reduce((n, v) => n + (v ?? 0), 0), version: (cur?.version ?? 0) + 1 }))
       }
       const aggregate = (): SearchProgress => {
         const ps = progresses.filter((p): p is SearchProgress => !!p)
@@ -131,6 +145,14 @@ export function SearchTab({ state }: { state: AppState }) {
             seenSugg.add(m.suggestion.signature)
             sugg.push(m.suggestion)
             flushTimer ??= window.setTimeout(flush, 300)
+          } else if (m.type === 'trace') {
+            // Worker ごとに番号が重ならないよう、編成の番号に Worker の番号を足す
+            for (const p of m.batch.parties) {
+              p.id += index * 10_000_000
+              traceParties.current.push(p)
+            }
+            traceOverflow.current[index] = m.batch.overflow
+            flushTimer ??= window.setTimeout(flush, 500)
           } else if (m.type === 'progress') {
             progresses[index] = m.progress
             const agg = aggregate()
@@ -181,6 +203,10 @@ export function SearchTab({ state }: { state: AppState }) {
             全件探索
           </button>
           {running && <button onClick={stop}>中断</button>}
+          <label className="muted" title="探索で調べた編成と、ビームサーチの手の木を記録します。メモリを使うので、普段は OFF にします">
+            <input type="checkbox" checked={trace} disabled={running} onChange={(e) => setTrace(e.target.checked)} />
+            探索木を記録（デバッグ）
+          </label>
           <span className="muted">{status}</span>
         </div>
         {progress && (
@@ -199,6 +225,11 @@ export function SearchTab({ state }: { state: AppState }) {
         )}
         {error && <p className="error">{error}</p>}
       </Section>
+      {traceView && (
+        <Section title="探索木（デバッグ）">
+          <SearchTree parties={traceView.parties} units={traceUnits} overflow={traceView.overflow} version={traceView.version} />
+        </Section>
+      )}
       {(sorted.length > 0 || rankedSuggestions.length > 0) && (
         <div className="svt-split">
           <div className="svt-split-main">

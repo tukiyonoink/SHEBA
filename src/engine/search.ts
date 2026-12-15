@@ -11,6 +11,13 @@ import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
 import { groupEnd, groupSize, inGroup, isCarry } from './types'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
+import { Tracer, moveLabel } from './trace'
+import type { TraceBatch, TraceParty } from './trace'
+
+/** 宝具担当の並びの説明（例: 「A / A+B / —」。宝具を撃たない wave は —） */
+function npLabel(units: UnitSpec[], npOrder: number[][]): string {
+  return npOrder.map((o) => (o.length ? o.map((i) => units[i]?.name ?? '?').join('+') : '—')).join(' / ')
+}
 
 export type Criterion = 'orderChange' | 'time' | 'skills' | 'freeCe' | 'npCount' | 'turns'
 
@@ -39,6 +46,8 @@ export interface SearchSettings extends SimOptions {
    * 全員を許容育成まで強化した状態でも探し、必要な強化だけに絞って提案する。
    */
   exhaustive?: boolean
+  /** 探索木を記録する（デバッグ用。`SearchInput.onTrace` に送る） */
+  trace?: boolean
 }
 
 export interface CePoolEntry {
@@ -57,6 +66,8 @@ export interface SearchInput {
   settings: SearchSettings
   /** 並列探索：全体を count 個に分けた index 番目だけを調べる（省略すると全部） */
   shard?: { index: number; count: number }
+  /** 探索木の記録の送り先（`settings.trace` が ON のとき。Worker の中で付ける） */
+  onTrace?: (batch: TraceBatch) => void
   /** 「少しの強化」の提案に使う、所持サーヴァントの強化版（UnitSpec.key ごと。変更数の少ない順） */
   upgrades?: Record<string, UnitUpgrade[]>
 }
@@ -327,6 +338,10 @@ interface Node {
   res: SimResult
   /** 進み具合が上がらなかった手が連続した回数（毎ターンの NP 獲得など、あとで効く手を許すため少しだけ許す） */
   stall: number
+  /** 探索木の記録での id（記録しないとき・省かれたときは -1） */
+  tid?: number
+  /** 探索木の記録用：この手を足す前のプラン */
+  from?: Plan
 }
 
 /** 進み具合が上がらない手を何手まで続けてよいか */
@@ -411,6 +426,8 @@ function canTarget(plan: Plan, res: SimResult, actor: number | 'mc', target: num
 
 export class Planner {
   sims = 0
+  /** 探索木の記録（デバッグ用。null なら記録しない） */
+  tracer: Tracer | null = null
   /** 解けなかったが惜しかった base（最大限の支援でも届かなかったもの）。強化の提案に使う */
   nears: { base: Plan; progress: number }[] = []
   private input: SearchInput
@@ -933,8 +950,10 @@ export class Planner {
 
   search(base: Plan, allowCe: boolean, beamWidth = 4, maxIter = 14): { plan: Plan; res: SimResult }[] {
     const first = this.run(base)
+    const tr = this.tracer
+    const rootId = tr ? tr.node({ parent: -1, iter: 0, move: '出発点', progress: first.progress, fail: first.failKind ?? '', success: first.ok }) : -1
     if (first.ok) return [this.minimize(base)]
-    let beam: Node[] = [{ plan: base, res: first, stall: 0 }]
+    let beam: Node[] = [{ plan: base, res: first, stall: 0, tid: rootId }]
     const seen = new Set<string>([planSignature(base)])
     const successes: Plan[] = []
     for (let iter = 0; iter < maxIter && beam.length; iter++) {
@@ -945,18 +964,29 @@ export class Planner {
           if (seen.has(sig)) continue
           seen.add(sig)
           const r = this.run(p)
-          if (r.ok) successes.push(p)
-          else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
+          if (r.ok) {
+            successes.push(p)
+            tr?.node({ parent: node.tid ?? -1, iter: iter + 1, move: moveLabel(node.plan, p), progress: r.progress, fail: '', success: true })
+          } else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
             const better = r.progress > node.res.progress + EPS
             // 同じ位置（または少し後ろ）で止まる手も、少しだけ続けて許す。途中で別のスキルを足して初めて効く手がある
             if (better || (r.progress >= node.res.progress - EPS && node.stall < (this.full ? FULL_STALL : MAX_STALL)))
-              next.push({ plan: p, res: r, stall: better ? 0 : node.stall + 1 })
-          }
+              next.push({ plan: p, res: r, stall: better ? 0 : node.stall + 1, tid: node.tid, from: node.plan })
+            else tr?.drop(node.tid ?? -1)
+          } else tr?.drop(node.tid ?? -1)
         }
       }
       if (successes.length) break
       next.sort((a, b) => b.res.progress - a.res.progress || a.stall - b.stall || a.plan.skillUses.length - b.plan.skillUses.length)
       beam = next.slice(0, beamWidth)
+      if (tr) {
+        // 木には、ビームに残った手だけを記録する（幅からあふれた手は、親の「残さなかった数」に数える）
+        for (const n of next.slice(beamWidth)) tr.drop(n.tid ?? -1)
+        for (const n of beam) {
+          const parent = n.tid ?? -1
+          n.tid = tr.node({ parent, iter: iter + 1, move: moveLabel(n.from!, n.plan), progress: n.res.progress, fail: n.res.failKind ?? '', success: false })
+        }
+      }
     }
     const out: { plan: Plan; res: SimResult }[] = []
     const outSig = new Set<string>()
@@ -1311,6 +1341,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
   const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
   const planner = new Planner(input, cePool, input.supportCes)
+  const tracer = settings.trace && input.onTrace ? new Tracer(input.onTrace) : null
+  planner.tracer = tracer
+  const viableRec = new Map<UnitSpec[], TraceParty>()
+  const keysOf = (us: UnitSpec[]) => us.map((u) => u.key)
   const waveCount = input.quest.waves.length
   const maxCost = costLimit(settings)
 
@@ -1375,6 +1409,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const due = () => {
     if (Date.now() - lastYield <= 200) return false
     lastYield = Date.now()
+    tracer?.flush()
     return true
   }
 
@@ -1451,19 +1486,25 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     checked++
     if (unitsCost(party) > maxCost) {
       cuts.cost++
+      tracer?.cut(keysOf(party), 'cost')
       return
     }
     // 1 wave 目を倒せる攻撃役がいなければ、前衛としても控えありの編成の前衛としても使えない
     if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) {
       cuts.damage++
+      tracer?.cut(keysOf(party), 'damage')
       return
     }
     front0.push(party)
     const { assigns, surplus } = withSurplus(party, assignsFor(party, null))
     if (assigns.length) {
       viable.push({ party, assigns, surplus, margin: partyMargin(party) })
+      if (tracer) viableRec.set(party, tracer.party(keysOf(party), 'viable'))
       candidates++
-    } else cuts.supply++
+    } else {
+      cuts.supply++
+      tracer?.cut(keysOf(party), 'supply')
+    }
   }
   const partyGen = function* (): Generator<UnitSpec[]> {
     // サポートを含む編成は数が少なく、有力なことが多いので先に調べる（時間切れで列挙が途中で止まっても、取りこぼしにくい）
@@ -1493,11 +1534,23 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     for (const npOrder of assigns.slice(0, full ? assigns.length : input.quest.carry?.some(Boolean) ? 8 : 4)) {
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
+      const tp = viableRec.get(party)
+      const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder)) : null
       const results = planner.solve(base)
+      if (ts) ts.ok = results.length > 0
+      tracer?.end()
       for (const r of results) yield* record(r.plan, r.res)
       if (due()) yield progress(false)
     }
+    const tp = viableRec.get(party)
+    if (tp) {
+      tracer!.push(tp)
+      viableRec.delete(party)
+    }
   }
+  // 時間切れなどで調べなかった編成も、「通過」として記録する
+  if (tracer) for (const tp of viableRec.values()) tracer.push(tp)
+  viableRec.clear()
 
   // 控えのある編成：前衛 3 騎＋控え 1 騎。
   // - オーダーチェンジ：s ターン目に前衛 1 騎（サポート以外）と控えを入れ替える
@@ -1602,7 +1655,10 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     // 前衛の並びと、自爆の穴埋めが無いときの控えの並びは結果に影響しないので、同じ組は 1 回だけ調べる
     const ranParty = new Set<string>()
     const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution> {
-      if (unitsCost(units) > maxCost) return
+      if (unitsCost(units) > maxCost) {
+        tracer?.cut(keysOf(units), 'cost')
+        return
+      }
       {
         const keys = units.map((u) => u.key)
         const frontKeys = keys.slice(0, FRONT_SIZE).sort()
@@ -1634,19 +1690,31 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         // 1 つの組で解が十分に出たら、他の組に時間を回す
         if (Date.now() - started > deadline || solutions.length >= maxResults || foundHere >= (full ? Infinity : 6)) return
         const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
-        if (!assigns.length) continue
+        const note = arr.swap ? `T${arr.swap.wave + 1} オーダーチェンジ ${units[arr.swap.out].name}⇄${units[arr.swap.inn].name}` : units.some((u) => npLeaveOf(u)) ? '自爆の穴埋め' : undefined
+        if (!assigns.length) {
+          tracer?.cut(keysOf(units), 'supply', note)
+          continue
+        }
         candidates++
-        for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
-          if (Date.now() - started > deadline) return
-          const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
-          const results = planner.solve(base)
+        const tp = tracer?.party(keysOf(units), 'viable', note)
+        try {
+          for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
+            if (Date.now() - started > deadline) return
+            const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
+            const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder)) : null
+            const results = planner.solve(base)
+            if (ts) ts.ok = results.length > 0
+            tracer?.end()
             // 入れ替えが要らなかったプランは通常探索の結果と重なるので捨てる
-          for (const r of results)
-            if (arr.oc ? ocOf(r.plan) : true) {
-              foundHere++
-              yield* record(r.plan, r.res)
-            }
-          if (due()) yield progress(false)
+            for (const r of results)
+              if (arr.oc ? ocOf(r.plan) : true) {
+                foundHere++
+                yield* record(r.plan, r.res)
+              }
+            if (due()) yield progress(false)
+          }
+        } finally {
+          if (tp) tracer!.push(tp)
         }
       }
     }
@@ -1715,8 +1783,11 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   // 少しの強化の提案（本探索のあと、制限時間の最大 5 割まで）
   if (input.upgrades || !solutions.length) {
     phase = 'suggest'
+    tracer?.flush()
+    planner.tracer = null
     yield progress(false)
     yield* suggest(input, planner, solutions, Date.now() - started + T * 0.5, started)
   }
+  tracer?.flush()
   yield progress(true)
 }
