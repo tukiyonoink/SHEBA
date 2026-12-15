@@ -95,7 +95,7 @@ export function SettingsTab({
               checked={s.overkillOnKillingHit}
               onChange={(e) => set({ overkillOnKillingHit: e.target.checked })}
             />
-            撃破したヒットもオーバーキル扱いにする（オフの方が安全側）
+            撃破したヒットもオーバーキル扱いにする（ゲームの判定。オフにすると NP 回収を少なめに見る安全側）
           </label>
           <label title="ダメージの乱数。最低（0.9）なら確実に倒せる編成だけが出ます。平均（1.0）や最高（1.1）にすると、運が良ければ倒せる編成も出ます。">
             乱数

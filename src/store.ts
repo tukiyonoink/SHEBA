@@ -43,6 +43,8 @@ export interface Settings {
   allowPunch: boolean
   allowCrit: boolean
   overkillOnKillingHit: boolean
+  /** オーバーキル判定の既定を「とどめの hit も数える」に変えたことの印（一度だけ保存済みの設定を直す） */
+  overkillRule?: number
   /** ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う。必要なカードが配られる前提 */
   allowBrave: boolean
   /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許す。必要なカードが配られる前提 */
@@ -98,7 +100,8 @@ export interface AppState {
 export const DEFAULT_SETTINGS: Settings = {
   allowPunch: false,
   allowCrit: false,
-  overkillOnKillingHit: false,
+  overkillOnKillingHit: true,
+  overkillRule: 2,
   allowBrave: false,
   allowCardWave: false,
   randomRate: 0.9,
@@ -150,7 +153,7 @@ function migrate(s: AppState): AppState {
   return {
     ...s,
     // 後から増えた評価項目は先頭に足す
-    settings: { ...s.settings, criteria: [...DEFAULT_SETTINGS.criteria.filter((c) => !s.settings.criteria.includes(c)), ...s.settings.criteria] },
+    settings: { ...s.settings, ...(s.settings.overkillRule === 2 ? {} : { overkillOnKillingHit: true, overkillRule: 2 }), criteria: [...DEFAULT_SETTINGS.criteria.filter((c) => !s.settings.criteria.includes(c)), ...s.settings.criteria] },
     ces: s.ces.map((c) => ({ ...c, uid: c.uid ?? newCeUid(c.equipId), limit: c.limit ?? (c.mlb ? 4 : 0) })),
   }
 }
