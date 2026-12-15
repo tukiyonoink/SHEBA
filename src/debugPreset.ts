@@ -21,13 +21,13 @@ const SERVANTS: { svtId: number; name: string; npLevel: number; level: number; f
 export const DEBUG_SIZES = [3, 4, 5, 6, 7] as const
 const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
 const HAWAII5_NAMES = ['アーラシュ（宝具5・エアリアル・ドライブ・フォウ1180）', 'アルジュナ〔オルタ〕（宝具2・黒の聖杯・フォウ1000）', 'オベロン', '光のコヤンスカヤ', '光のコヤンスカヤ（サポート）']
-const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル', 'オベロン']
+const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル（Lv120・フォウ3000）', 'オベロン']
 const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
 export const debugServantNames = (n: number) => (n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : SERVANTS.slice(0, n).map((s) => s.name))
 export const debugPresetLabel = (n: number) => (n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
   n === 7
-    ? '全員 Lv は聖杯なしの最大。スキルの「-」は Lv1。礼装は名探偵フォウムズ・エアリアル・ドライブ（どちらも完凸 Lv100）、マスター礼装は決戦用カルデア制服 Lv10。エレシュキガルは宝具を使わない支援役（好感度ゲージの宝具は未対応）。'
+    ? '全員 Lv は聖杯なしの最大。スキルの「-」は Lv1。礼装は名探偵フォウムズ・エアリアル・ドライブ・黒の聖杯（完凸 Lv100）、マスター礼装は決戦用カルデア制服 Lv10、クラススコアはエクストラⅡ。エレシュキガルは Lv120・フォウ3000で、宝具を使わない支援役（好感度ゲージの宝具は未対応）。'
     : n === 5
     ? '礼装はエアリアル・ドライブ（完凸・Lv100）と黒の聖杯（完凸・Lv100）、マスター礼装は決戦用カルデア制服 Lv10。スキルは全員 10/10/10、Lv90（クラススコアは未設定）。'
     : n === 6
@@ -81,16 +81,17 @@ function santa4State(state: AppState): AppState {
     owned: [
       own(703100, 4, { npLevel: 5, fou: 1000, skills: [1, 10, 10] }), // 水着邪ンヌ（ジャンヌ・ダルク〔オルタ〕バーサーカー）
       own(402200, 4, { npLevel: 5, fou: 1680, skills: [1, 10, 10], appends: [0, 10, 0, 0, 0] }), // サンタオルタ
-      own(3300200, 5, { npLevel: 1, skills: [10, 10, 10], appends: [0, 10, 0, 0, 0] }), // スペース・エレシュキガル
+      own(3300200, 5, { npLevel: 1, level: 120, fou: 3000, skills: [10, 10, 10], appends: [0, 10, 0, 0, 0] }), // スペース・エレシュキガル（絆 Lv5 は入力項目なし）
       own(2800100, 5, { npLevel: 1, skills: [10, 10, 10] }), // オベロン
     ],
     supports: [],
     ces: [
       { uid: 'debug-ce-9403990', equipId: 9403990, mlb: true, limit: 4, count: 1, level: 100 }, // 名探偵フォウムズ
       { uid: 'debug-ce-9402750', equipId: 9402750, mlb: true, limit: 4, count: 1, level: 100 }, // エアリアル・ドライブ
+      { uid: 'debug-ce-9400480', equipId: 9400480, mlb: true, limit: 4, count: 1, level: 100 }, // 黒の聖杯
     ],
     mcs: [{ mcId: 210, level: 10 }], // 決戦用カルデア制服 Lv10
-    classBoards: [],
+    classBoards: [9], // エクストラⅡ（ビースト Eresh を含む）
     quest: DEBUG_QUEST,
     customWaves: null,
     settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
