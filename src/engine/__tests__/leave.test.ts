@@ -240,3 +240,51 @@ describe('自爆する騎を使う編成の探索', () => {
     for (const x of sig(all)) expect(sig(parts).has(x)).toBe(true)
   })
 })
+
+describe('スキルで外れる騎（退避は一番後ろ・任意効果・数ターン後・攻撃後）', () => {
+  const plan = (units: UnitSpec[], npOrder: number[][], skillUses: SkillUse[] = []): Plan => ({ units, ces: units.map(() => null), mc: null, npOrder, skillUses })
+  const lv = (mode: 'death' | 'retreat', timing: 'turnEnd' | 'afterAttack' | 'afterNp', o: { turns?: number; target?: 'self' | 'ptOne'; optional?: boolean } = {}): Effect => ({
+    kind: 'leave', target: o.target ?? 'self', mode, timing, turns: o.turns ?? 1, targetTraits: [], ...(o.optional ? { optional: true } : {}),
+  })
+  const withSkill = (u: UnitSpec, e: Effect, needsTarget = false): UnitSpec => ({ ...u, skills: [{ ...skill('s', [e], 1), needsTarget }] })
+  const q = quest([[1000], [1000], [1000], [1000]])
+
+  it('退避した騎は編成の一番後ろに回る（後衛の先頭が前衛に出る）', () => {
+    const A = withSkill(unit('A', { npMul: 4500 }), lv('retreat', 'turnEnd'))
+    const X = withSkill(unit('X', { npMul: 4500 }), lv('retreat', 'turnEnd'))
+    const units = [A, X, unit('Y'), unit('B', { npMul: 4500 }), unit('C', { npMul: 4500 })]
+    const r = simulate(plan(units, [[1], [1], [1]], [{ turn: 1, actor: 0, slot: 0 }, { turn: 2, actor: 1, slot: 0 }]), quest([[1000], [1000], [1000]]), rel, opts)
+    expect(r.turns[1].frontStart).toEqual([3, 1, 2]) // A が退避 → 後衛の先頭 B
+    expect(r.turns[2].frontStart).toEqual([3, 4, 2]) // X が退避 → 次は A ではなく C
+  })
+
+  it('任意効果（水着リリス S3）は、選ばなければ何も起きない。選ぶと宝具のあとに外れる', () => {
+    const L = withSkill(unit('L', { npMul: 4500 }), lv('death', 'afterNp', { turns: 3, optional: true }))
+    const units = [L, unit('X'), unit('Y'), unit('B', { npMul: 4500 })]
+    const no = simulate(plan(units, [[0], [0]], [{ turn: 1, actor: 0, slot: 0 }, { turn: 2, actor: 0, slot: 0 }]), quest([[1000]]), rel, opts)
+    expect(no.ok).toBe(true)
+    expect(no.leaves).toBe(0)
+    const yes = simulate(plan(units, [[0], [3]], [{ turn: 1, actor: 0, slot: 0, choose: true }]), quest([[1000], [1000]]), rel, opts)
+    expect(yes.ok).toBe(true)
+    expect(yes.leaves).toBe(1)
+    expect(yes.turns[1].frontStart).toEqual([3, 1, 2])
+  })
+
+  it('対象を選ぶスキル（アスカラポス S3）は、数ターン後に対象が外れる', () => {
+    const S = withSkill(unit('S'), lv('death', 'turnEnd', { turns: 3, target: 'ptOne' }), true)
+    const units = [S, unit('X', { npMul: 4500 }), unit('Y'), unit('B', { npMul: 4500 })]
+    const r = simulate(plan(units, [[1], [1], [1], [3]], [{ turn: 1, actor: 0, slot: 0, target: 1 }]), q, rel, opts)
+    expect(r.turns[2].frontStart).toContain(1) // 3 ターン目の最初はまだいる
+    expect(r.turns[3].frontStart).not.toContain(1)
+    expect(r.leaves).toBe(1)
+  })
+
+  it('攻撃後に外れるスキル（マンドリカルド）は、攻撃しなければ外れない', () => {
+    const M = withSkill(unit('M', { npMul: 4500 }), lv('death', 'afterAttack'))
+    const units = [M, unit('X', { npMul: 4500 }), unit('Y'), unit('B')]
+    const idle = simulate(plan(units, [[1], [1]], [{ turn: 1, actor: 0, slot: 0 }]), quest([[1000], [1000]]), rel, opts)
+    expect(idle.leaves).toBe(0)
+    const atk = simulate(plan(units, [[0], [1]], [{ turn: 1, actor: 0, slot: 0 }]), quest([[1000], [1000]]), rel, opts)
+    expect(atk.leaves).toBe(1)
+  })
+})

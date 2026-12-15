@@ -19,7 +19,7 @@ type Grouped = Solution & { altMcs: { name: string; icon?: string }[] }
 
 const usesKey = (s: Solution) =>
   s.plan.skillUses
-    .map((u) => `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}:${u.swapIn ?? ''}`)
+    .map((u) => `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}:${u.swapIn ?? ''}:${u.choose ? 'c' : ''}`)
     .sort()
     .join(',')
 

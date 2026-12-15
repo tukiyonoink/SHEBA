@@ -96,9 +96,11 @@ export interface LeaveEffect {
   mode: 'death' | 'retreat' | 'stun' | 'lossNp'
   /** lossNp で失う量（10000 = 100%） */
   value?: number
-  timing: 'immediate' | 'turnEnd' | 'afterAttack'
+  timing: 'immediate' | 'turnEnd' | 'afterAttack' | 'afterNp'
   turns: number
   targetTraits: number[]
+  /** 使うときに発動するかを選べる（水着リリス S3 の「宝具のあとに自分が即死」）。選ばなければ何も起きない */
+  optional?: boolean
 }
 
 export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect

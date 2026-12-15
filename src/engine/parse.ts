@@ -142,7 +142,7 @@ function relationOverrides(buff: NiceFunction['buffs'][number]): RelationOverrid
  * 中身は別のスキルとして定義されていて、同梱データには入らないので、Atlas で確認した ID を持つ。
  * 新しい自爆持ちが出たらここに足す。
  */
-const LEAVE_BUFFS: Record<number, { mode: 'death' | 'retreat' | 'stun' | 'lossNp'; value?: number; timing: 'turnEnd' | 'afterAttack'; turns?: number }> = {
+const LEAVE_BUFFS: Record<number, { mode: 'death' | 'retreat' | 'stun' | 'lossNp'; value?: number; timing: 'turnEnd' | 'afterAttack' | 'afterNp'; turns?: number; optional?: boolean }> = {
   930003: { mode: 'death', timing: 'turnEnd' }, // アンリマユ
   966262: { mode: 'death', timing: 'turnEnd' }, // ハベトロット：ターン終了時に即死
   966446: { mode: 'death', timing: 'turnEnd' }, // クー・フーリン：世界樹への生贄
@@ -151,6 +151,7 @@ const LEAVE_BUFFS: Record<number, { mode: 'death' | 'retreat' | 'stun' | 'lossNp
   970404: { mode: 'death', timing: 'afterAttack' },
   // 終わりのエリザベート：HP を 1 にして自焼。敵を全滅させたターンは HP1 で耐えないので、使ったターンの終わりに倒れる扱い
   970809: { mode: 'death', timing: 'turnEnd', turns: 1 },
+  970937: { mode: 'death', timing: 'afterNp', turns: 3, optional: true }, // 水着リリス S3：3 ターン以内の宝具のあとに自分が即死（選択）
   970409: { mode: 'retreat', timing: 'turnEnd', turns: 1 }, // 水着クロエ：ターン終了時に控えへ退避
   966456: { mode: 'lossNp', value: 2000, timing: 'turnEnd', turns: 1 }, // オベロン「朝のひばり」：対象が NP を 20% 失う
   966458: { mode: 'stun', timing: 'turnEnd', turns: 1 }, // オベロン「夢のおわり」：対象が次のターン行動不能
@@ -203,6 +204,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
         timing: leave.timing,
         turns: leave.turns ?? (typeof sval.Turn === 'number' && sval.Turn > 0 ? sval.Turn : 1),
         targetTraits: [],
+        ...(leave.optional ? { optional: true } : {}),
       }
       return [eff]
     }

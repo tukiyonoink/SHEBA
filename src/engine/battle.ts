@@ -34,6 +34,8 @@ export interface SkillUse {
   target?: number
   /** オーダーチェンジで前衛に出す控え */
   swapIn?: number
+  /** 任意効果（水着リリス S3 の宝具後の即死など）を発動する */
+  choose?: boolean
 }
 
 export interface Plan {
@@ -382,7 +384,10 @@ export class Battle {
   /** ターンの終わりに前衛から外れる予定（自爆・退避） */
   pendingLeaves: { unit: number; mode: LeaveEffect['mode']; value?: number; due: number }[] = []
   /** 攻撃したら（宝具を撃ったら）そのターンの終わりに外れる状態 */
-  armedLeaves: { unit: number; mode: LeaveEffect['mode']; turn: number }[] = []
+  armedLeaves: { unit: number; mode: LeaveEffect['mode']; turn: number; until?: number }[] = []
+  /** 控えの並び（先頭から前衛に出る。退避した騎は一番後ろに回る） */
+  bench: number[] = []
+  choosing = false
   /** スキルで付いたフィールドの特性（until のターンの終わりまで） */
   fieldTemp: { trait: number; until: number }[] = []
   /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
@@ -408,6 +413,7 @@ export class Battle {
       }
     })
     this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
+    this.bench = this.units.slice(FRONT_SIZE).map((_, i) => FRONT_SIZE + i)
     this.mcReady = (plan.mc?.skills ?? []).map(() => 1)
     // 戦闘開始時の効果（パッシブ → 礼装）
     this.units.forEach((u, i) => {
@@ -476,10 +482,12 @@ export class Battle {
       return
     }
     if (e.kind === 'leave') {
+      if (e.optional && !this.choosing) return
       for (const i of allyTargets()) {
         if (!traitOk(this.units[i].traits, e.targetTraits, this.units[i].buffs)) continue
         if (e.timing === 'immediate') this.leave(i, e.mode)
         else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
+        else if (e.timing === 'afterNp') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t, until: t + e.turns - 1 })
         else this.pendingLeaves.push({ unit: i, mode: e.mode, value: e.value, due: t + e.turns - 1 })
       }
       return
@@ -542,13 +550,9 @@ export class Battle {
 
   /** 控えの先頭（前衛・戦闘不能以外。サポートも控えにいれば入る）。自爆の穴埋めと退避の入れ替え先 */
   private nextSub(): number | undefined {
-    for (let i = FRONT_SIZE; i < this.units.length; i++) {
-      const u = this.units[i]
-      if (!u.dead && !this.front.includes(i)) return i
-    }
-    for (let i = 0; i < FRONT_SIZE && i < this.units.length; i++) {
-      const u = this.units[i]
-      if (!u.dead && !this.front.includes(i)) return i
+    while (this.bench.length) {
+      const i = this.bench.shift()!
+      if (!this.units[i].dead && !this.front.includes(i)) return i
     }
     return undefined
   }
@@ -562,6 +566,7 @@ export class Battle {
       const sub = this.nextSub()
       if (sub === undefined) return false // フィールドが 1 騎だけなど、退避できない
       this.front[pos] = sub
+      this.bench.push(i) // 退避した騎は編成の一番後ろに回る
     } else {
       this.units[i].dead = true
       this.front.splice(pos, 1)
@@ -577,6 +582,9 @@ export class Battle {
     if (!this.front.includes(out) || this.front.includes(inn) || !this.units[inn]) return false
     if (this.units[inn].spec.isSupport) return false
     this.front[this.front.indexOf(out)] = inn
+    const bi = this.bench.indexOf(inn)
+    if (bi >= 0) this.bench[bi] = out
+    else this.bench.push(out)
     return true
   }
 
@@ -600,7 +608,9 @@ export class Battle {
     const u = this.units[use.actor]
     const sk = u?.spec.skills[use.slot]
     if (!sk || u.cdReady[use.slot] > t) return false
+    this.choosing = !!use.choose
     for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
+    this.choosing = false
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
     return true
   }
@@ -622,9 +632,9 @@ export class Battle {
     const gaugeBefore = u.gauge
     u.gauge = 0
     const effects = u.spec.np.effectsByOc[oc - 1] ?? []
-    for (const a of this.armedLeaves)
-      if (a.unit === actor && a.turn === t) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
-    this.armedLeaves = this.armedLeaves.filter((a) => !(a.unit === actor && a.turn === t))
+    const armedNow = (a: { unit: number; turn: number; until?: number }) => a.unit === actor && t >= a.turn && t <= (a.until ?? a.turn)
+    for (const a of this.armedLeaves) if (armedNow(a)) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
+    this.armedLeaves = this.armedLeaves.filter((a) => !armedNow(a))
     const rec: NpRecord = { actor, oc, gaugeBefore, targets: [], refund: 0, gaugeAfter: 0 }
     let stTarget: EnemyState | undefined
     for (const e of effects) {
