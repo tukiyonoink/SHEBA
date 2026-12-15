@@ -9,6 +9,7 @@ import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
 import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
+import { NP_GAIN_DEFAULTS, calcNpGain } from './formula'
 import { groupEnd, groupSize, inGroup, isCarry } from './types'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
 import { Tracer, moveInfo, moveLabel, waveRatios } from './trace'
@@ -1301,6 +1302,55 @@ function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
 const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1
 
 /**
+ * 宝具 1 回で、敵 1 体に当たったときの NP 獲得の上限（10000 = 100%）。
+ * 全 hit オーバーキル、味方の NP 獲得量アップ・カード性能アップ（スキル・パッシブ・マスター礼装・礼装の最良）を全部乗せ、
+ * 敵のカード耐性ダウンも全部乗せ、敵の NP 獲得補正は出現する敵の最大で、計算式（calcNpGain）に通す。
+ */
+function npRefundBound(party: UnitSpec[], u: UnitSpec, input: SearchInput, withCe: boolean): number {
+  const waves = input.quest.waves.length
+  const total = (types: string[], enemySide: boolean) => {
+    let sum = 0
+    const add = (e: Effect, times: number) => {
+      if (e.kind === 'buff' && types.includes(e.buffType) && (e.target === 'enemy' || e.target === 'enemyAll') === enemySide) sum += Math.abs(e.value) * times
+    }
+    for (const s of party) {
+      for (const e of s.passives) add(e, 1)
+      for (const sk of s.skills) if (sk.relevant) for (const e of sk.effects) add(e, castsWithin(sk.cooldown, waves))
+    }
+    let mcBest = 0
+    for (const mc of input.mcs) {
+      let t = 0
+      for (const sk of mc.skills) for (const e of sk.effects) if (e.kind === 'buff' && types.includes(e.buffType) && (e.target === 'enemy' || e.target === 'enemyAll') === enemySide) t += Math.abs(e.value) * castsWithin(sk.cooldown, waves)
+      mcBest = Math.max(mcBest, t)
+    }
+    let ceBest = 0
+    if (withCe)
+      for (const c of [...input.ces.map((x) => x.spec), ...input.supportCes]) {
+        let t = 0
+        for (const e of c.effects) if (e.kind === 'buff' && types.includes(e.buffType) && (e.target === 'enemy' || e.target === 'enemyAll') === enemySide) t += Math.abs(e.value)
+        ceBest = Math.max(ceBest, t)
+      }
+    return sum + mcBest + ceBest
+  }
+  const drop = Math.min(total(['upDropnp'], false), 4000)
+  const cardUp = Math.min(total(['upCommandall', 'upCommandnp'], false), 4000)
+  const resistDown = total(['downDefencecommandall', 'downDefenceCommandnp'], true)
+  const tdRate = Math.max(1000, ...input.quest.waves.flat().map((e) => e.tdRate ?? 1000))
+  const perHit = calcNpGain({
+    ...NP_GAIN_DEFAULTS,
+    attackerNpCharge: u.np.npGain,
+    defenderNpRate: tdRate,
+    isNp: true,
+    card: u.np.card,
+    cardBuff: 1000 + cardUp,
+    cardResist: 1000 - resistDown,
+    npGainBuff: 1000 + drop,
+    isOverkill: true,
+  })
+  return perHit * Math.max(1, u.np.hits.length)
+}
+
+/**
  * NP ゲージの上限チェック：Buster 宝具には NP 獲得が無いので、撃つ回数 × 100% を、
  * 開始時のゲージ・礼装・全スキル・マスター礼装・他の騎の宝具で賄えない担当は成り立たない。
  * 返すのは 供給/必要 の最小値（1 未満なら不成立。Buster 担当がいなければ Infinity）。
@@ -1343,10 +1393,9 @@ function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, 
       u.np.card === 'buster'
         ? [...u.passives, ...u.skills.flatMap((sk) => sk.effects)].reduce((m, e) => (e.kind === 'buff' && e.buffType === 'attackAfterNpBuster' && e.rate >= 1000 ? m + e.value : m), 0) * hitCount
         : 0
-    // 宝具で当たった敵ぶんの NP 獲得（宝具自身の獲得率 × 敵の数 × NP 獲得量アップ × 100。実測で 1 体あたり npGain の 60 倍前後なので、オーバーキル・カード性能アップ・敵の補正を見込んで多めに見る）
+    // 宝具で当たった敵ぶんの NP 獲得の上限：全 hit がオーバーキル・NP 獲得量アップとカード性能アップを最大・敵の補正を最大として、実際の計算式で出す
     const targets = u.np.aoe ? hitCount : 1
-    const npGainUp = 1 + Math.max(0, ...party.map((s) => s.skills.reduce((m, sk) => (sk.relevant ? m + sk.effects.reduce((t, e) => (e.kind === 'buff' && e.buffType === 'upDropnp' && e.target !== 'enemy' ? Math.max(t, e.value) : t), 0) : m), 0))) / 1000
-    const byRate = u.np.card === 'buster' ? 0 : Math.round(u.np.npGain * targets * npGainUp * 100)
+    const byRate = u.np.card === 'buster' ? 0 : npRefundBound(party, u, input, only === undefined) * targets
     const refund = Math.max(u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500, byRate) + selfNp + busterNp
     // 宝具を撃たない wave（通常カード 3 枚）の NP 獲得も見込む（上限なので多めに：1 wave 60%）
     let supply = ceGain + refund * (n - 1) + cardWaves * 6000
