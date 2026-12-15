@@ -111,6 +111,14 @@ export function SettingsTab({
             探索の制限時間（秒）
             <NumberInput value={s.timeLimitSec} min={5} max={3600} width={72} onChange={(v) => set({ timeLimitSec: v })} />
           </label>
+          <label title="解が見つからなかったとき、続けて追加探索（許容育成まで上げて、必要な強化だけを探す）を自動で行います。オフでも、探索のあとに出る「追加探索」ボタンで行えます。">
+            <input type="checkbox" checked={s.autoExtra ?? false} onChange={(e) => set({ autoExtra: e.target.checked })} />
+            解が無いとき、自動で追加探索する
+          </label>
+          <label title="追加探索で、乱数を平均（1.0）にした場合も探します。オフなら、乱数は上の設定（既定は最低乱数）だけで考えます。">
+            <input type="checkbox" checked={s.extraTryMaxRate ?? false} onChange={(e) => set({ extraTryMaxRate: e.target.checked })} />
+            追加探索で、乱数 1.0 の場合も試す
+          </label>
           <label title="全件探索の制限時間。既定は 10 分。時間内に調べ切れなかったときは「時間切れ」と出ます。">
             全件探索の制限時間（分）
             <NumberInput value={s.exhaustiveLimitMin ?? 10} min={1} max={1440} width={72} onChange={(v) => set({ exhaustiveLimitMin: v })} />

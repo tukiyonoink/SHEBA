@@ -32,7 +32,7 @@ const base = (owned: UnitSpec[], hp: number, rate: number, upgrades?: SearchInpu
   settings: {
     allowPunch: false, allowCrit: false, overkillOnKillingHit: false, randomRate: rate,
     maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: 4000, maxResults: 10,
-    criteria: ['orderChange', 'time', 'skills', 'freeCe'], allowOrderChange: false,
+    criteria: ['orderChange', 'time', 'skills', 'freeCe'], allowOrderChange: false, autoExtra: true, extraTryMaxRate: true,
   },
 })
 const run = (i: SearchInput) => {
@@ -67,4 +67,31 @@ describe('少しの強化の提案', () => {
     expect(sols).toHaveLength(0)
     expect(sugg.some((s) => s.changes.some((c) => c.includes('乱数')))).toBe(true)
   })
+
+  it('既定では、解が無くても自動の提案は出ない（惜しい編成だけ出る）', () => {
+    const weak = mk(3500).map((u, k) => ({ ...u, svtId: k + 1 }))
+    const strong = mk(4500)
+    const i = base(weak, hp, 0.9, { A: [{ label: '宝具 Lv5', unit: strong[0] }] })
+    const noAuto: SearchInput = { ...i, settings: { ...i.settings, autoExtra: false, extraTryMaxRate: false } }
+    const out: unknown[] = []
+    for (const r of searchParties(noAuto)) out.push(r)
+    expect(out.some((r) => typeof r === 'object' && r !== null && 'changes' in r)).toBe(false)
+    const near = out.find((r) => typeof r === 'object' && r !== null && 'near' in r) as { near: { progress: number; failKind?: string; sim: { ok: boolean } } } | undefined
+    expect(near).toBeDefined()
+    expect(near!.near.sim.ok).toBe(false)
+    expect(near!.near.progress).toBeLessThan(1)
+    expect(near!.near.failKind).toBeDefined()
+  })
+
+  it('追加探索だけを行うと、見つかった解より良くなる強化が出る', () => {
+    const weak = mk(3500)
+    const strong = mk(4500)
+    const i = base(weak, hp, 0.9, { A: [{ label: '宝具 Lv5', unit: strong[0] }] })
+    const extra: SearchInput = { ...i, settings: { ...i.settings, extraOnly: true, autoExtra: false } }
+    const sugg: Suggestion[] = []
+    for (const r of searchParties(extra)) if ('changes' in r) sugg.push(r)
+    expect(sugg.length).toBeGreaterThan(0)
+    expect(sugg[0].changes[0]).toContain('宝具 Lv5')
+  })
 })
+

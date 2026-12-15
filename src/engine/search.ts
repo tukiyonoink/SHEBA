@@ -50,6 +50,12 @@ export interface SearchSettings extends SimOptions {
   exhaustive?: boolean
   /** 探索木を記録する（デバッグ用。`SearchInput.onTrace` に送る） */
   trace?: boolean
+  /** 解が見つからなかったとき、自動で追加探索（許容育成まで上げて探す）を行う。既定 OFF（ボタンで行える） */
+  autoExtra?: boolean
+  /** 追加探索で、乱数 1.0（最高乱数ではなく平均）の場合も探す。既定 OFF */
+  extraTryMaxRate?: boolean
+  /** 追加探索だけを行う（本探索はしない。「追加探索」ボタン用） */
+  extraOnly?: boolean
 }
 
 export interface CePoolEntry {
@@ -72,6 +78,8 @@ export interface SearchInput {
   onTrace?: (batch: TraceBatch) => void
   /** 「少しの強化」の提案に使う、所持サーヴァントの強化版（UnitSpec.key ごと。変更数の少ない順） */
   upgrades?: Record<string, UnitUpgrade[]>
+  /** 追加探索：すでに見つかっている最良の解（これより良い編成を探す） */
+  knownBest?: Metrics
 }
 
 export interface UnitUpgrade {
@@ -86,6 +94,20 @@ export interface Suggestion {
   changes: string[]
   solution: Solution
   signature: string
+}
+
+/** 解が見つからなかったときの惜しい編成（全スキルを使った最良の形でも届かなかったもの） */
+export interface NearMiss {
+  near: {
+    plan: Plan
+    sim: SimResult
+    metrics: Metrics
+    /** 進み具合（0〜1。1 に近いほど惜しい） */
+    progress: number
+    failTurn?: number
+    failKind?: SimResult['failKind']
+    signature: string
+  }
 }
 
 export interface Metrics {
@@ -1307,6 +1329,7 @@ function* suggest(
   solutions: Solution[],
   deadline: number,
   started: number,
+  extraOnly = false,
 ): Generator<Suggestion> {
   const ups = input.upgrades
   const { settings } = input
@@ -1356,7 +1379,10 @@ function* suggest(
       owned: upOwned,
       upgrades: undefined,
       onTrace: undefined,
-      settings: { ...settings, trace: false, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.25), maxResults: 12 },
+      // 追加探索ボタンのときは、時間を使い切る。本探索のあとの自動の提案は短くする
+      settings: extraOnly
+        ? { ...settings, trace: false, extraOnly: false, maxResults: 12 }
+        : { ...settings, trace: false, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.25), exhaustiveLimitMs: Math.max(1000, (settings.exhaustiveLimitMs ?? 600_000) * 0.25), maxResults: 12 },
     }
     const upFound: Solution[] = []
     const upSeen = new Set<string>()
@@ -1367,7 +1393,7 @@ function* suggest(
       }
     }
     upFound.sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))
-    const bestOrig = solutions.length ? [...solutions].sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))[0] : null
+    const bestOrig = solutions.length ? [...solutions].sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))[0] : input.knownBest ? { metrics: input.knownBest } : null
     const partySeen = new Set<string>()
     for (const sol of upFound) {
       if (given >= (settings.exhaustive ? 60 : 12)) break
@@ -1409,12 +1435,12 @@ function* suggest(
   }
   // 乱数を平均にすれば倒せるか（編成が見つからなかったとき）
   const rate = settings.randomRate ?? 0.9
-  if (!solutions.length && rate < 1 && !out()) {
+  if (settings.extraTryMaxRate && !solutions.length && !input.knownBest && rate < 1 && !out()) {
     const alt: SearchInput = {
       ...input,
       upgrades: undefined,
       onTrace: undefined,
-      settings: { ...settings, trace: false, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), maxResults: 3 },
+      settings: { ...settings, trace: false, extraOnly: false, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), exhaustiveLimitMs: Math.max(1000, (settings.exhaustiveLimitMs ?? 600_000) * 0.15), maxResults: 3 },
     }
     const found: Solution[] = []
     for (const r of searchParties(alt)) if ('plan' in r && !('changes' in r)) found.push(r)
@@ -1426,7 +1452,57 @@ function* suggest(
   }
 }
 
-export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion, void, unknown> {
+/** 惜しい編成：集めた「惜しかった編成」から、全スキルを使った場合の最良の形を作り、進み具合の高い順に上位を返す */
+function* nearMisses(input: SearchInput, planner: Planner, limit: number, extraBases: Plan[] = [], assignsOf?: (units: UnitSpec[]) => NpAssign[]): Generator<NearMiss> {
+  const { settings } = input
+  const nears = [...planner.nears].sort((a, b) => b.progress - a.progress)
+  const seen = new Set<string>()
+  const list: NearMiss['near'][] = []
+  // 足切りで落とした編成は、宝具担当の並びがまだ無いので、制約をゆるめた並びをいくつか試す
+  const expanded: Plan[] = []
+  for (const b of extraBases) {
+    const alts = assignsOf ? assignsOf(b.units).slice(0, 6) : []
+    if (!alts.length) expanded.push(b)
+    for (const a of alts) expanded.push({ ...b, npOrder: a, ...(a.cards ? { cards: a.cards } : {}) })
+  }
+  for (const base of [...nears.slice(0, 80).map((n) => n.base), ...expanded]) {
+    const key = base.units.map((u) => u.key).join(',') + '#' + base.npOrder.map((o) => o.join('.')).join('/')
+    if (seen.has(key)) continue
+    seen.add(key)
+    const mcs: (McSpec | null)[] = base.mc ? [base.mc] : input.mcs.length ? input.mcs : [null]
+    let best: { plan: Plan; res: SimResult } | null = null
+    for (const mc of mcs) {
+      for (const [lazy, focus] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+        const plan = planner.maxPlan(base, mc, lazy, focus)
+        const res = planner.run(plan)
+        if (!best || res.progress > best.res.progress) best = { plan, res }
+      }
+    }
+    if (!best || best.res.ok) continue
+    list.push({ plan: best.plan, sim: best.res, metrics: computeMetrics(best.plan, best.res, settings), progress: best.res.progress, failTurn: best.res.failTurn, failKind: best.res.failKind, signature: planSignature(best.plan) })
+  }
+  list.sort((a, b) => b.progress - a.progress)
+  for (const near of list.slice(0, limit)) yield { near }
+}
+
+/** 追加探索だけを行う（「追加探索」ボタン）：許容育成まで上げた状態で探し、必要な強化だけに絞って提案する */
+function* extraSearch(input: SearchInput): Generator<SearchProgress | Suggestion, void, unknown> {
+  const started = Date.now()
+  const { settings } = input
+  const T = settings.exhaustive ? (settings.exhaustiveLimitMs ?? 600_000) : settings.timeLimitMs
+  const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
+  const planner = new Planner(input, cePool, input.supportCes)
+  const prog = (done: boolean): SearchProgress => ({ phase: 'suggest', checkedParties: 0, totalParties: 0, candidates: 0, found: 0, elapsedMs: Date.now() - started, done })
+  yield prog(false)
+  yield* suggest(input, planner, [], T, started, true)
+  yield prog(true)
+}
+
+export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion | NearMiss, void, unknown> {
+  if (input.settings.extraOnly) {
+    yield* extraSearch(input)
+    return
+  }
   const started = Date.now()
   const { settings } = input
   const full = !!settings.exhaustive
@@ -1582,6 +1658,24 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     return Number.isFinite(worst) ? worst : 0
   }
   const ceGain = virtualCe.effects.reduce((n, e) => n + (e.kind === 'gainNp' ? e.value : 0), 0)
+  // 足切りで落とした編成のうち、攻撃役の余裕（全スキル・最強礼装の与ダメージ/HP の最小値）が大きいもの：解が無いときの惜しい編成の候補
+  const cutNear: { score: number; party: UnitSpec[] }[] = []
+  const noteCut = (party: UnitSpec[]) => {
+    let bi = -1
+    let score = 0
+    party.forEach((u, i) => {
+      const m = attackerMargin.get(u)
+      if (m !== undefined && m > score) {
+        score = m
+        bi = i
+      }
+    })
+    if (bi < 0 || score < 0.3) return
+    if (cutNear.length >= 40 && score <= cutNear[cutNear.length - 1].score) return
+    cutNear.push({ score, party })
+    cutNear.sort((a, b) => b.score - a.score)
+    if (cutNear.length > 40) cutNear.pop()
+  }
   const consider = (party: UnitSpec[]) => {
     checked++
     if (unitsCost(party) > maxCost) {
@@ -1593,6 +1687,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) {
       cuts.damage++
       tracer?.cut(keysOf(party), 'damage')
+      noteCut(party)
       return
     }
     front0.push(party)
@@ -1604,6 +1699,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     } else {
       cuts.supply++
       tracer?.cut(keysOf(party), 'supply')
+      noteCut(party)
     }
   }
   const partyGen = function* (): Generator<UnitSpec[]> {
@@ -1880,8 +1976,33 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       }
     }
   }
-  // 少しの強化の提案（本探索のあと、制限時間の最大 5 割まで）
-  if (input.upgrades || !solutions.length) {
+  // 解が無かったとき：惜しい編成（全スキルを使った最良の形で、どこまで届いたか）
+  if (!solutions.length) {
+    const cutBases: Plan[] = cutNear.map(({ party }) => {
+      let bi = 0
+      party.forEach((u, i) => {
+        if ((attackerMargin.get(u) ?? 0) > (attackerMargin.get(party[bi]) ?? 0)) bi = i
+      })
+      return { units: party, ces: party.map(() => null), mc: null, npOrder: Array.from({ length: waveCount }, () => [bi]), skillUses: [] }
+    })
+    // 足切りの前に攻撃役が見つからなかった（誰も届かない）ときのために、一番惜しい攻撃役と、スキルの強い支援役 2 騎の組も候補に足す
+    const byMargin = allUnits.filter((u) => u.np.damaging).sort((x, y) => (attackerMargin.get(y) ?? 0) - (attackerMargin.get(x) ?? 0)).slice(0, 6)
+    const helpers = [...allUnits].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x))
+    for (const atk of byMargin) {
+      const party: UnitSpec[] = [atk]
+      for (const h of helpers) {
+        if (party.length >= 3) break
+        if (party.includes(h) || h.svtId === atk.svtId || party.some((u) => u.svtId === h.svtId)) continue
+        if (h.isSupport && party.some((u) => u.isSupport)) continue
+        party.push(h)
+      }
+      if (party.length === 3 && unitsCost(party) <= maxCost) cutBases.push({ units: party, ces: party.map(() => null), mc: null, npOrder: Array.from({ length: waveCount }, () => [0]), skillUses: [] })
+    }
+    yield* nearMisses(input, planner, 5, cutBases, (units) => npAssignments(units, input, null, () => true, (u) => u.np.damaging, 12))
+  }
+  // 追加探索（許容育成まで上げて探す）：解が無く、設定で自動にしているときだけ、本探索のあとに続けて行う（制限時間の最大 5 割まで）。
+  // それ以外は「追加探索」ボタン（extraOnly）で行う
+  if (settings.autoExtra && !solutions.length) {
     phase = 'suggest'
     tracer?.flush()
     planner.tracer = null

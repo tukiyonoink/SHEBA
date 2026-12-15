@@ -37,7 +37,7 @@ const sizes = (process.env.N ?? '3,4,5,6,7').split(',').map(Number)
       const settings = { ...input.settings, exhaustive, trace: true, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000 }
       for (const r of searchParties({ ...input, settings, onTrace: (b) => parties.push(...b.parties) })) {
         if ('plan' in r) sols++
-        else if (!('changes' in r)) last = r
+        else if (!('changes' in r) && !('near' in r)) last = r
       }
       if (process.env.DUMP) console.log(JSON.stringify(parties.map((p) => [p.id, p.units, p.status, p.note])))
       const st = (s: string) => parties.filter((p) => p.status === s).length

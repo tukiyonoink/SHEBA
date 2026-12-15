@@ -58,6 +58,10 @@ export interface Settings {
   timeLimitSec: number
   /** 全件探索の制限時間（分。既定 10） */
   exhaustiveLimitMin: number
+  /** 解が無いとき、自動で追加探索（許容育成まで上げて探す）を行う */
+  autoExtra?: boolean
+  /** 追加探索で、乱数 1.0 の場合も探す */
+  extraTryMaxRate?: boolean
   /** 並列に動かす Worker の数（0 = 自動） */
   workers: number
   maxResults: number
@@ -105,6 +109,8 @@ export const DEFAULT_SETTINGS: Settings = {
   punchSeconds: 2,
   timeLimitSec: 30,
   exhaustiveLimitMin: 10,
+  autoExtra: false,
+  extraTryMaxRate: false,
   workers: 0,
   maxResults: 100,
   criteria: ['turns', 'orderChange', 'time', 'skills', 'freeCe', 'npCount'],

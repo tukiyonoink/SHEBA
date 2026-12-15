@@ -1,9 +1,9 @@
 // 探索は重いので Web Worker で実行し、見つかった結果を順次メインスレッドに送る。
 import { searchParties } from './engine/search'
-import type { SearchInput, SearchProgress, Solution, Suggestion } from './engine/search'
+import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from './engine/search'
 import type { TraceBatch } from './engine/trace'
 
-export type WorkerMessage = { type: 'progress'; progress: SearchProgress } | { type: 'solution'; solution: Solution } | { type: 'suggestion'; suggestion: Suggestion } | { type: 'trace'; batch: TraceBatch } | { type: 'error'; message: string }
+export type WorkerMessage = { type: 'progress'; progress: SearchProgress } | { type: 'solution'; solution: Solution } | { type: 'suggestion'; suggestion: Suggestion } | { type: 'near'; near: NearMiss['near'] } | { type: 'trace'; batch: TraceBatch } | { type: 'error'; message: string }
 
 self.onmessage = (ev: MessageEvent<SearchInput>) => {
   try {
@@ -12,6 +12,7 @@ self.onmessage = (ev: MessageEvent<SearchInput>) => {
     if (input.settings.trace) input.onTrace = (batch) => postMessage({ type: 'trace', batch } satisfies WorkerMessage)
     for (const r of searchParties(input)) {
       if ('changes' in r) postMessage({ type: 'suggestion', suggestion: r } satisfies WorkerMessage)
+      else if ('near' in r) postMessage({ type: 'near', near: r.near } satisfies WorkerMessage)
       else if ('plan' in r) postMessage({ type: 'solution', solution: r } satisfies WorkerMessage)
       else postMessage({ type: 'progress', progress: r } satisfies WorkerMessage)
     }

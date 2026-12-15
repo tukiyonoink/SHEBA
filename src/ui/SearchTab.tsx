@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planCost } from '../engine/search'
-import type { SearchProgress, Solution, Suggestion } from '../engine/search'
+import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from '../engine/search'
 import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
@@ -31,11 +31,18 @@ function workerCount(setting: number | undefined): number {
   return phone ? Math.max(1, Math.min(3, hc - 1)) : Math.max(1, Math.min(hc - 4, 16))
 }
 
+const NEAR_FAIL: Record<string, string> = { gauge: 'NP が足りず', damage: '火力が足りず', cooldown: 'スキルの CT が足りず', invalid: '行動できず' }
+
 export function SearchTab({ state }: { state: AppState }) {
   const [status, setStatus] = useState('')
   const [progress, setProgress] = useState<SearchProgress | null>(null)
   const [solutions, setSolutions] = useState<Solution[]>([])
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [nears, setNears] = useState<NearMiss['near'][]>([])
+  const lastExhaustive = useRef(false)
+  const lastPreset = useRef(false)
+  const solutionsRef = useRef<Solution[]>([])
+  const sortedRef = useRef<Solution[]>([])
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
@@ -82,6 +89,10 @@ export function SearchTab({ state }: { state: AppState }) {
   const front = useMemo(() => paretoFront(sorted, state.settings.criteria), [sorted, state.settings.criteria])
   const listed = showAll ? sorted : front
   const bests = useMemo(() => bestPerCriterion(sorted, state.settings.criteria), [sorted, state.settings.criteria])
+  useEffect(() => {
+    solutionsRef.current = solutions
+    sortedRef.current = sorted
+  }, [solutions, sorted])
   const onSort = (key: SortKey) => setSort((cur) => (cur?.key === key ? (cur.reverse ? null : { key, reverse: true }) : { key, reverse: false }))
 
   // 提案：変更の少ない順 → 良い順
@@ -93,10 +104,15 @@ export function SearchTab({ state }: { state: AppState }) {
     [suggestions, state.settings.criteria],
   )
 
-  const start = async (exhaustive: boolean, presetSize?: number) => {
+  const start = async (exhaustive: boolean, presetSize?: number, extra = false) => {
     setError('')
-    setSolutions([])
+    if (!extra) {
+      setSolutions([])
+      setNears([])
+    }
     setSuggestions([])
+    lastExhaustive.current = exhaustive
+    lastPreset.current = !!presetSize
     traceParties.current = []
     traceOverflow.current = []
     setTraceView(null)
@@ -106,7 +122,11 @@ export function SearchTab({ state }: { state: AppState }) {
     try {
       // デバッグ用プリセット：ステージとサーヴァントを固定し、探索木は必ず記録する
       const prepared = await prepareSearch(presetSize ? debugPresetState(state, presetSize) : state, setStatus)
-      const input = { ...prepared, settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize } }
+      const input: SearchInput = {
+        ...prepared,
+        settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize, ...(extra ? { extraOnly: true, autoExtra: false } : {}) },
+        ...(extra && sortedRef.current[0] ? { knownBest: sortedRef.current[0].metrics } : {}),
+      }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
       {
         let w = 0
@@ -117,8 +137,9 @@ export function SearchTab({ state }: { state: AppState }) {
       const count = workerCount(state.settings.workers)
       const workers = Array.from({ length: count }, () => new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' }))
       workersRef.current = workers
-      const found: Solution[] = []
-      const seen = new Set<string>()
+      const found: Solution[] = extra ? [...solutionsRef.current] : []
+      const seen = new Set<string>(found.map((x) => x.signature))
+      const nearList: NearMiss['near'][] = []
       const sugg: Suggestion[] = []
       const seenSugg = new Set<string>()
       const progresses: (SearchProgress | undefined)[] = Array(count).fill(undefined)
@@ -127,6 +148,7 @@ export function SearchTab({ state }: { state: AppState }) {
         flushTimer = undefined
         setSolutions([...found])
         setSuggestions([...sugg])
+        if (nearList.length) setNears([...nearList].sort((x, y) => y.progress - x.progress).slice(0, 5))
         if (traceParties.current.length) setTraceView((cur) => ({ parties: traceParties.current, overflow: traceOverflow.current.reduce((n, v) => n + (v ?? 0), 0), version: (cur?.version ?? 0) + 1 }))
       }
       const aggregate = (): SearchProgress => {
@@ -155,6 +177,9 @@ export function SearchTab({ state }: { state: AppState }) {
             seen.add(m.solution.signature)
             found.push(m.solution)
             flushTimer ??= window.setTimeout(flush, 300)
+          } else if (m.type === 'near') {
+            if (!nearList.some((x) => x.signature === m.near.signature)) nearList.push(m.near)
+            flushTimer ??= window.setTimeout(flush, 300)
           } else if (m.type === 'suggestion') {
             if (seenSugg.has(m.suggestion.signature)) return
             seenSugg.add(m.suggestion.signature)
@@ -176,7 +201,7 @@ export function SearchTab({ state }: { state: AppState }) {
               flush()
               setRunning(false)
               const cut = progresses.some((p) => p?.timedOut)
-              setStatus(`${exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
+              setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
           } else if (m.type === 'error') {
@@ -187,7 +212,7 @@ export function SearchTab({ state }: { state: AppState }) {
         }
         worker.postMessage({ ...input, shard: { index, count } })
       })
-      setStatus(`${exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
+      setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setRunning(false)
@@ -268,7 +293,20 @@ export function SearchTab({ state }: { state: AppState }) {
           <SearchTree parties={traceView.parties} units={traceUnits} overflow={traceView.overflow} version={traceView.version} turnWaves={traceWaves} />
         </Section>
       )}
-      {(sorted.length > 0 || rankedSuggestions.length > 0) && (
+      {!running && progress?.done && !lastPreset.current && (
+        <Section title="追加探索">
+          <div className="row">
+            <button onClick={() => start(lastExhaustive.current, undefined, true)} title="今の育成のままでは足りない分を、宝具 Lv・スキル Lv・フォウ・アペンド・レベルを上げた場合として探し、必要な強化だけを出します">
+              追加探索
+            </button>
+            <span className="muted">
+              {sorted.length ? '育成を足して、見つかった解より良い編成を探します。' : '育成を足せば解ける編成を探します。'}
+              結果は「少しの強化の提案」に出ます。
+            </span>
+          </div>
+        </Section>
+      )}
+      {(sorted.length > 0 || rankedSuggestions.length > 0 || nears.length > 0) && (
         <div className="svt-split">
           <div className="svt-split-main">
             {sorted.length > 0 && (
@@ -290,6 +328,39 @@ export function SearchTab({ state }: { state: AppState }) {
                   ))}
                 </ResultTable>
                 {shown < listed.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+              </Section>
+            )}
+            {sorted.length === 0 && nears.length > 0 && (
+              <Section title="惜しい編成（解なし）">
+                <p className="muted">
+                  今の育成では解が見つかりませんでした。全スキルを使った最良の形で、どこまで届いたかの上位です。
+                </p>
+                {nears.every((n) => n.progress < 0.001) && (
+                  <p className="muted">
+                    どの編成も、全スキルを使っても 1 ターン目から届きませんでした
+                    {progress?.cuts ? `（足切り：火力不足 ${progress.cuts.damage.toLocaleString()}・NP 不足 ${progress.cuts.supply.toLocaleString()}）` : ''}
+                    。サーヴァント・礼装を増やすか、「追加探索」で育成を足した場合を試してください。
+                  </p>
+                )}
+                <ul className="muted">
+                  {nears.filter((n) => n.progress >= 0.001).map((n, i) => (
+                    <li key={n.signature}>
+                      #{i + 1}：{n.failTurn ? `T${n.failTurn} で` : ''}
+                      {n.failKind ? (NEAR_FAIL[n.failKind] ?? n.failKind) : '届かず'}（進み {Math.round(n.progress * 100)}%）
+                    </li>
+                  ))}
+                </ul>
+                <ResultTable>
+                  {nears.filter((n) => n.progress >= 0.001).map((n, i) => (
+                    <SolutionCard
+                      key={`near:${n.signature}`}
+                      sol={{ ...n, altMcs: [] }}
+                      rank={i + 1}
+                      active={plan?.sol.signature === n.signature}
+                      onPlan={() => setPlan((cur) => (cur?.sol.signature === n.signature ? null : { sol: n }))}
+                    />
+                  ))}
+                </ResultTable>
               </Section>
             )}
             {sorted.length > 0 && (

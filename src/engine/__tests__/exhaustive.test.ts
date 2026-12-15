@@ -43,7 +43,7 @@ const run = (i: SearchInput) => {
   for (const r of searchParties(i)) {
     if ('changes' in r) sugg.push(r)
     else if ('plan' in r) sols.push(r)
-    else last = r
+    else if (!('near' in r)) last = r
   }
   return { sols, sugg, last }
 }
