@@ -102,6 +102,8 @@ export interface NpRecord {
   targets: { name: string; hp: number; damage: number; killed: boolean }[]
   refund: number
   gaugeAfter: number
+  /** 好感度ゲージを持つ騎の、宝具を撃った時点のゲージと好感度レベル */
+  favor?: { points: number; level: number }
   /** デバッグ用：宝具を撃った時点で、最初の敵に対して効いているバフ（自分側・敵側。条件を満たすものだけ） */
   buffs?: { side: 'self' | 'enemy'; type: string; value: number }[]
   /** ブレイブチェインのときの通常カードと Extra Attack（宝具の前後の攻撃） */
@@ -669,6 +671,7 @@ export class Battle {
     for (const a of this.armedLeaves) if (armedNow(a)) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
     this.armedLeaves = this.armedLeaves.filter((a) => !armedNow(a))
     const rec: NpRecord = { actor, oc, gaugeBefore, targets: [], refund: 0, gaugeAfter: 0 }
+    if (u.spec.bp) rec.favor = { points: u.bp, level: this.bpLevel(u) }
     let stTarget: EnemyState | undefined
     for (const e of effects) {
       if (e.kind !== 'damage') {
