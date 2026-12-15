@@ -18,14 +18,50 @@ const SERVANTS: { svtId: number; name: string; npLevel: number; level: number; f
 ]
 
 /** 選べるプリセット（3 = カーマ・リリス・ロウヒ、4 = 水着伊吹童子・キャストリア・サポートキャストリア・オベロン） */
-export const DEBUG_SIZES = [3, 4] as const
+export const DEBUG_SIZES = [3, 4, 6] as const
 const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
-export const debugServantNames = (n: number) => (n === 4 ? HAWAII4_NAMES : SERVANTS.slice(0, n).map((s) => s.name))
-export const debugPresetLabel = (n: number) => (n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
+const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
+export const debugServantNames = (n: number) => (n === 6 ? HAWAII6_NAMES : n === 4 ? HAWAII4_NAMES : SERVANTS.slice(0, n).map((s) => s.name))
+export const debugPresetLabel = (n: number) => (n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
-  n === 4
+  n === 6
+    ? '全員フォウ 1000。礼装は黒の聖杯（ATK 600）・クランクイン（凸済・ATK 1106）・ヘブンズ・フィール（ATK 500）、マスター礼装は極地用カルデア制服 Lv10。スキルの「-」は未開放（Lv0）。'
+    : n === 4
     ? '礼装は黒の聖杯（完凸・Lv100）だけ、マスター礼装は決戦用カルデア制服 Lv10。バーサーカーのクラススコアは全開放。'
     : '礼装・マスター礼装は使わず（絆アップ礼装を積むため）、所持データやサポートも使いません。'
+
+/** ハワイ 6 騎編成（前衛：ハベトロット・アーラシュ・水着クロエ、控え：カーミラ・ノクナレア・オベロン）。レベルは既定、フォウは全員 1000 */
+function hawaii6State(state: AppState): AppState {
+  const own = (svtId: number, npLevel: number, skills: ServantEntry['skills'], appends: ServantEntry['appends']): ServantEntry => ({
+    ...newServantEntry(svtId, false, npLevel, 4),
+    uid: `debug-${svtId}`,
+    fou: 1000,
+    skills,
+    appends,
+  })
+  return {
+    ...state,
+    owned: [
+      own(404200, 5, [0, 10, 0], [0, 10, 0, 0, 0]), // ハベトロット（ライダー）
+      own(201300, 5, [0, 0, 10], [0, 10, 0, 0, 0]), // アーラシュ
+      own(1101600, 1, [10, 0, 10], [0, 0, 0, 0, 0]), // 水着クロエ（アヴェンジャー）
+      own(403600, 1, [0, 0, 0], [0, 0, 0, 0, 0]), // カーミラ（ライダー）
+      own(2501200, 1, [10, 10, 0], [0, 0, 0, 0, 0]), // ノクナレア
+      own(2800100, 1, [10, 10, 10], [0, 0, 0, 0, 0]), // オベロン
+    ],
+    supports: [],
+    ces: [
+      { uid: 'debug-ce-9400480', equipId: 9400480, mlb: false, limit: 0, count: 1, level: 1 }, // 黒の聖杯 ATK 600
+      { uid: 'debug-ce-9406050', equipId: 9406050, mlb: true, limit: 4, count: 1, level: 41 }, // クランクイン ATK 1106
+      { uid: 'debug-ce-9400350', equipId: 9400350, mlb: false, limit: 0, count: 1, level: 1 }, // ヘブンズ・フィール ATK 500
+    ],
+    mcs: [{ mcId: 110, level: 10 }],
+    classBoards: [],
+    quest: DEBUG_QUEST,
+    customWaves: null,
+    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
+  }
+}
 
 /** ハワイ 4 騎編成：水着伊吹童子（バーサーカー）・キャストリア・サポートのキャストリア・オベロン */
 function hawaii4State(state: AppState): AppState {
@@ -59,6 +95,7 @@ function hawaii4State(state: AppState): AppState {
 
 /** プリセットの状態。ユーザーの設定は、並列数と制限時間だけ引き継ぐ */
 export function debugPresetState(state: AppState, n: number): AppState {
+  if (n === 6) return hawaii6State(state)
   if (n === 4) return hawaii4State(state)
   const owned = SERVANTS.slice(0, n).map((s) => ({
     ...newServantEntry(s.svtId, false, s.npLevel, 5),
