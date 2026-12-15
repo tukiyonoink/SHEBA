@@ -131,7 +131,7 @@ describe('オーダーチェンジのシミュレーション', () => {
     expect(simulate(useAfter, quest([[1000], [1000], [1000]]), rel, opts).ok).toBe(false)
   })
 
-  it('サポートは入れ替えられず、前衛でない騎・控えでない騎も指定できない', () => {
+  it('サポートは控えに下げられるが前衛には出せず、前衛でない騎・控えでない騎も指定できない', () => {
     const sup = unit('S', { support: true })
     const mk = (use: SkillUse, units = [A(), sup, Y(), D()]): Plan => ({
       units,
@@ -141,7 +141,8 @@ describe('オーダーチェンジのシミュレーション', () => {
       skillUses: [use],
     })
     const q = quest([[1000], [1000]])
-    expect(simulate(mk(swap(2, 1)), q, rel, opts).failKind).toBe('cooldown') // サポートを下げる
+    expect(simulate(mk(swap(2, 1)), q, rel, opts).failKind).not.toBe('cooldown') // サポートを下げるのは可
+    expect(simulate(mk({ ...swap(2, 0), target: 0, swapIn: 3 }, [A(), Y(), D(), sup]), q, rel, opts).failKind).toBe('cooldown') // サポートを前衛に出す
     expect(simulate(mk({ ...swap(2, 0), swapIn: 1 }), q, rel, opts).failKind).toBe('cooldown') // 前衛どうし
     expect(simulate(mk({ ...swap(2, 3), swapIn: 0 }), q, rel, opts).failKind).toBe('cooldown') // 控えを下げる
     expect(simulate({ ...mk(swap(2, 0)), npOrder: [[0], [3]] }, q, rel, opts).ok).toBe(true)

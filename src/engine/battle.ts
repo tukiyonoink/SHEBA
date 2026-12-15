@@ -556,11 +556,11 @@ export class Battle {
     return true
   }
 
-  /** オーダーチェンジ：前衛 1 騎と控え 1 騎を入れ替える。サポートは入れ替えない（保守的な前提） */
+  /** オーダーチェンジ：前衛 1 騎と控え 1 騎を入れ替える。控えに下げるのはサポートでもよい（入れ替えて前衛に出すのはサポート以外） */
   private orderChange(out: number | undefined, inn: number | undefined): boolean {
     if (out === undefined || inn === undefined) return false
     if (!this.front.includes(out) || this.front.includes(inn) || !this.units[inn]) return false
-    if (this.units[out].spec.isSupport || this.units[inn].spec.isSupport) return false
+    if (this.units[inn].spec.isSupport) return false
     this.front[this.front.indexOf(out)] = inn
     return true
   }

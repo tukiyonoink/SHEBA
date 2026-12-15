@@ -1343,7 +1343,11 @@ function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, 
       u.np.card === 'buster'
         ? [...u.passives, ...u.skills.flatMap((sk) => sk.effects)].reduce((m, e) => (e.kind === 'buff' && e.buffType === 'attackAfterNpBuster' && e.rate >= 1000 ? m + e.value : m), 0) * hitCount
         : 0
-    const refund = (u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500) + selfNp + busterNp
+    // 宝具で当たった敵ぶんの NP 獲得（宝具自身の獲得率 × 敵の数 × NP 獲得量アップ × 100。実測で 1 体あたり npGain の 60 倍前後なので、オーバーキル・カード性能アップ・敵の補正を見込んで多めに見る）
+    const targets = u.np.aoe ? hitCount : 1
+    const npGainUp = 1 + Math.max(0, ...party.map((s) => s.skills.reduce((m, sk) => (sk.relevant ? m + sk.effects.reduce((t, e) => (e.kind === 'buff' && e.buffType === 'upDropnp' && e.target !== 'enemy' ? Math.max(t, e.value) : t), 0) : m), 0))) / 1000
+    const byRate = u.np.card === 'buster' ? 0 : Math.round(u.np.npGain * targets * npGainUp * 100)
+    const refund = Math.max(u.np.card === 'buster' ? 0 : u.np.card === 'arts' ? 3000 : 1500, byRate) + selfNp + busterNp
     // 宝具を撃たない wave（通常カード 3 枚）の NP 獲得も見込む（上限なので多めに：1 wave 60%）
     let supply = ceGain + refund * (n - 1) + cardWaves * 6000
     for (const e of u.passives) supply += gainOf(e, a, a)
@@ -1951,9 +1955,9 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
       if (ocEnabled)
         for (let out = 0; out < FRONT_SIZE; out++) {
-          if (front[out].isSupport || (!full && front[out] === primary)) continue
+          if (!full && front[out] === primary) continue
           for (let inn = FRONT_SIZE; inn < units.length; inn++) {
-            if (units[inn].isSupport) continue // サポートはオーダーチェンジで入れ替えない
+            if (units[inn].isSupport) continue // サポートは前衛に出さない（下げるのは可）
             // 入れ替えて出す騎は、役に立つスキルを持つか、宝具を撃てる騎に限る
             if (!canAttack(units[inn]) && !units[inn].skills.some((sk) => sk.relevant)) continue
             for (let swapTurn = 1; swapTurn <= waveCount; swapTurn++)
