@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
-import type { ServantEntry } from '../store'
+import { SPACE_ERESH_ID, type ServantEntry } from '../store'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput } from './common'
 import { appmediaSearchUrl } from './links'
@@ -123,6 +123,12 @@ export function ServantFields({
           ATKフォウ
           <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />
         </label>
+        {e.svtId === SPACE_ERESH_ID && (
+          <label title="絆レベル。5 以上で、戦闘開始時のマスター好感度が +5 される（宝具の威力に効く。スターティングメンバーなら更に +5）">
+            絆
+            <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
+          </label>
+        )}
         <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
           <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
           グランド

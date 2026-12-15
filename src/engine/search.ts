@@ -194,6 +194,7 @@ function upperBoundRatio(
   const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
   b.ctx.turn = wave + 1
   b.loadWave(wave)
+  b.setMaxBp()
   party.forEach((u, i) => {
     for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, npActor, false)
   })
@@ -253,6 +254,7 @@ function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: Se
   const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
   b.ctx.turn = wave + 1
   b.loadWave(wave)
+  b.setMaxBp()
   party.forEach((u, i) => {
     for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, npActor, false)
   })

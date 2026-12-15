@@ -81,7 +81,7 @@ function santa4State(state: AppState): AppState {
     owned: [
       own(703100, 4, { npLevel: 5, fou: 1000, skills: [1, 10, 10] }), // 水着邪ンヌ（ジャンヌ・ダルク〔オルタ〕バーサーカー）
       own(402200, 4, { npLevel: 5, fou: 1680, skills: [1, 10, 10], appends: [0, 10, 0, 0, 0] }), // サンタオルタ
-      own(3300200, 5, { npLevel: 1, level: 120, fou: 3000, skills: [10, 10, 10], appends: [0, 10, 0, 0, 0] }), // スペース・エレシュキガル（絆 Lv5 は入力項目なし）
+      own(3300200, 5, { npLevel: 1, level: 120, fou: 3000, bond: 5, skills: [10, 10, 10], appends: [0, 10, 0, 0, 0] }), // スペース・エレシュキガル（絆 Lv5 は入力項目なし）
       own(2800100, 5, { npLevel: 1, skills: [10, 10, 10] }), // オベロン
     ],
     supports: [],

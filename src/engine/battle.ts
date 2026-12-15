@@ -77,6 +77,8 @@ interface UnitState {
   dead: boolean
   /** この番号のターンまで行動不能（宝具を撃てない） */
   stunUntil: number
+  /** マスター好感度ゲージ（スペース・エレシュキガルだけ。0〜90。レベル = 1 + 10 ごと） */
+  bp: number
 }
 
 interface EnemyState {
@@ -393,6 +395,8 @@ export class Battle {
   /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
   holes: number[] = []
   leaves = 0
+  /** 最後にスキルが使われたターン（好感度の「他より先にスキルを使用」の判定） */
+  private lastSkillTurn = 0
 
   constructor(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions) {
     this.plan = plan
@@ -410,6 +414,8 @@ export class Battle {
         cdReady: spec.skills.map(() => 1),
         dead: false,
         stunUntil: 0,
+        // 絆 5 以上で +5、スターティングメンバー（前衛）で +5。サポートはゲージが増えない
+        bp: spec.bp && !spec.isSupport ? (spec.bp.bond >= 5 ? 5 : 0) + (i < FRONT_SIZE ? 5 : 0) : 0,
       }
     })
     this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
@@ -422,6 +428,20 @@ export class Battle {
     this.units.forEach((u, i) => {
       if (u.ce) for (const e of u.ce.effects) this.applyEffect(e, i, i, true)
     })
+  }
+
+  /** 好感度ゲージを持つ騎の好感度レベル（サポートは 0。それ以外は 1〜10） */
+  private bpLevel(u: UnitState): number {
+    return u.spec.isSupport ? 0 : Math.min(10, 1 + Math.floor(u.bp / 10))
+  }
+
+  private addBp(u: UnitState, v: number) {
+    if (u.spec.bp && !u.spec.isSupport) u.bp = Math.min(90, u.bp + v)
+  }
+
+  /** 上限の見積もり用：好感度を最大にする */
+  setMaxBp() {
+    for (const u of this.units) if (u.spec.bp && !u.spec.isSupport) u.bp = 90
   }
 
   loadWave(w: number) {
@@ -601,6 +621,14 @@ export class Battle {
         for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
       }
       this.mcReady[use.slot] = t + Math.max(sk.cooldown, 1)
+      this.lastSkillTurn = t
+      // マスタースキルの対象になると好感度 +5
+      if (!sk.orderChange)
+        for (const u of this.units) {
+          const i = this.units.indexOf(u)
+          if (!this.front.includes(i)) continue
+          if (sk.effects.some((e) => e.kind !== 'damage' && (e.target === 'ptAll' || (e.target === 'ptOne' && use.target === i)))) this.addBp(u, 5)
+        }
       return true
     }
     if (!this.front.includes(use.actor)) return false
@@ -612,6 +640,9 @@ export class Battle {
     for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
     this.choosing = false
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
+    // 好感度：スキル使用 +3、そのターンの最初のスキルなら +2
+    this.addBp(u, 3 + (this.lastSkillTurn !== t ? 2 : 0))
+    this.lastSkillTurn = t
     return true
   }
 
@@ -631,6 +662,8 @@ export class Battle {
     const oc = clamp(Math.floor(u.gauge / GAUGE_FULL) + chainPos + ocUp, 1, 5)
     const gaugeBefore = u.gauge
     u.gauge = 0
+    // 好感度：有効なコマンドカード +3、オーバーチャージ 2 段階目から 1 段階ごとに +5
+    this.addBp(u, 3 + 5 * (oc - 1))
     const effects = u.spec.np.effectsByOc[oc - 1] ?? []
     const armedNow = (a: { unit: number; turn: number; until?: number }) => a.unit === actor && t >= a.turn && t <= (a.until ?? a.turn)
     for (const a of this.armedLeaves) if (armedNow(a)) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
@@ -650,7 +683,7 @@ export class Battle {
       stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
       const targets = e.target === 'enemyAll' ? this.aliveEnemies() : stTarget ? [stTarget] : []
       for (const en of targets) {
-        const superCorr = e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
+        const superCorr = e.bpPhase ? e.bpPhase.base + e.bpPhase.per * this.bpLevel(u) : e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
         const atk = computeAttack(
           u,
           en,
@@ -765,6 +798,8 @@ export class Battle {
     const same = c1 === c2 && c2 === npCard
     const crit = !!this.ctx.opts.allowCrit
     const flatAdd = same && npCard === 'buster' ? Math.floor(u.atk * 0.2) : 0
+    // 好感度：通常カード 2 枚の選択 +3×2、ブレイブチェイン +6
+    this.addBp(u, 12)
     for (const e of u.spec.braveEffects ?? []) this.applyEffect(e, actor, actor, false)
     const cards: CardAttackRecord[] = []
     const slots = ['first', 'second'] as const

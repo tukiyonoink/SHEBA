@@ -235,6 +235,18 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   if (ft === 'shortenSkill') {
     return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0) }]
   }
+  if (ft === 'damageNpBattlePointPhase') {
+    return [
+      {
+        kind: 'damage',
+        target: target === 'enemyAll' ? 'enemyAll' : 'enemy',
+        funcType: ft,
+        multiplier: num(sval.Value, 0),
+        pierce: false,
+        bpPhase: { base: num(sval.Value2, 1000), per: num(sval.Correction, 0) },
+      },
+    ]
+  }
   if (ft.startsWith('damageNp')) {
     const eff: Effect = {
       kind: 'damage',
@@ -342,6 +354,8 @@ export interface ServantBuild {
   npSeconds?: number
   /** グランドサーヴァントとして出す（グランドボードの効果が付く） */
   grand?: boolean
+  /** 絆レベル（マスター好感度ゲージを持つ騎だけ使う） */
+  bond?: number
 }
 
 export interface ClassBoardInput {
@@ -433,6 +447,7 @@ export function buildUnit(
     quick: svt.hitsDistribution['3'] ?? [100],
   }
   const allEffects = [...skills.flatMap((s) => s.effects)]
+  const hasBp = effectsByOc.some((l) => l.some((e) => e.kind === 'damage' && !!e.bpPhase))
 
   return {
     key,
@@ -463,6 +478,7 @@ export function buildUnit(
     npSeconds: build.npSeconds ?? DEFAULT_NP_SECONDS,
     exHits: svt.hitsDistribution['4'] ?? [100],
     ...(braveEffects.length ? { braveEffects } : {}),
+    ...(hasBp ? { bp: { bond: build.bond ?? 0 } } : {}),
     hasCardFix: allEffects.some((e) => e.kind === 'buff' && /fixCommandcard/i.test(e.buffType)),
   }
 }

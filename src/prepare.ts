@@ -120,6 +120,7 @@ function toBuild(e: ServantEntry, state: AppState, collectionNo: number | undefi
     appendLevels: e.appends,
     fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
     grand: !!e.grand,
+    bond: e.bond,
     // 手入力 → 同梱の表 → 設定の既定値の順
     npSeconds: e.npSeconds ?? npSecondsOf(collectionNo) ?? state.settings.defaultNpSeconds,
   }

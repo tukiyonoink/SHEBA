@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Criterion } from './engine/search'
 import type { EnemySpec } from './engine/types'
 
+/** マスター好感度ゲージを持つサーヴァント（スペース・エレシュキガル）。絆レベルの入力欄を出す */
+export const SPACE_ERESH_ID = 3300200
+
 export interface ServantEntry {
   uid: string
   svtId: number
@@ -14,6 +17,8 @@ export interface ServantEntry {
   fou: number
   /** グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）。未設定は false */
   grand?: boolean
+  /** 絆レベル（スペース・エレシュキガルのマスター好感度だけに使う。未設定は 0） */
+  bond?: number
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */

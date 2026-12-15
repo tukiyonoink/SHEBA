@@ -71,6 +71,8 @@ export interface DamageEffect {
   multiplier: number // 宝具倍率（1000 = 100%）
   superTrait?: number
   superCorrection?: number // 1000 = 1.0倍
+  /** マスター好感度に応じて威力が上がる宝具（スペース・エレシュキガル）：倍率 × (base + per × 好感度レベル) / 1000 */
+  bpPhase?: { base: number; per: number }
   pierce: boolean
 }
 
@@ -161,6 +163,8 @@ export interface UnitSpec {
   exHits?: number[]
   /** ブレイブチェイン成立時に自分へ付く効果（魔力放出など。グランドボード由来） */
   braveEffects?: BuffEffect[]
+  /** マスター好感度ゲージを持つ（スペース・エレシュキガル）。bond = 絆レベル（5 以上で開始時 +5） */
+  bp?: { bond: number }
 }
 
 export interface CeSpec {
