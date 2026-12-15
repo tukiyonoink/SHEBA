@@ -180,6 +180,12 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   if (ft === 'moveToLastSubmember') {
     return [{ kind: 'leave', target: 'self', mode: 'retreat', timing: 'immediate', turns: 1, targetTraits }]
   }
+  if (ft === 'addFieldChangeToField') {
+    // フィールド変化（ロウヒ S1「暗闇」など）：期間中、フィールドに特性が付き、「〇〇のフィールドで」の効果が働く
+    const traits = Array.isArray(sval.FieldIndividuality) ? sval.FieldIndividuality : []
+    if (!traits.length) return []
+    return [{ kind: 'buff', target: 'self', buffType: 'fieldChange', value: 0, turn: num(sval.Turn, -1), count: -1, rate, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [], fieldTraits: traits }]
+  }
   if (ft === 'addState' || ft === 'addStateShort') {
     const buff = f.buffs[0]
     if (!buff) return []
@@ -204,7 +210,8 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
       {
         kind: 'buff',
         target,
-        buffType: buff.type === 'buffRate' && boostsNpDamage(buff) ? 'boostNpdamage' : buff.type,
+        // 魅了（donotAct の名前が「魅了」のもの。スタンも type は donotAct）は敵に特性 3012 を付ける効果として扱う
+        buffType: buff.type === 'buffRate' && boostsNpDamage(buff) ? 'boostNpdamage' : buff.type === 'donotAct' && buff.name === '魅了' ? 'charm' : buff.type,
         value: num(sval.Value, 0),
         turn: num(sval.Turn, -1),
         count: num(sval.Count, -1),
@@ -234,7 +241,8 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
       pierce: ft === 'damageNpPierce',
     }
     // 特攻：対象特性を持つ敵へ Correction 倍。複雑な条件の特攻は保守的に無視する
-    if (ft === 'damageNpIndividual' && typeof sval.Target === 'number' && typeof sval.Correction === 'number') {
+    // damageNpStateIndividualFix は「その状態（バフ）の特性を持つ敵」への特攻（魅了 3012 など。シミュレータが付けた特性だけ見る）
+    if ((ft === 'damageNpIndividual' || ft === 'damageNpStateIndividualFix') && typeof sval.Target === 'number' && typeof sval.Correction === 'number') {
       eff.superTrait = sval.Target
       eff.superCorrection = sval.Correction
     }

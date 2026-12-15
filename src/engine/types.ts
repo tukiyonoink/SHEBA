@@ -49,6 +49,8 @@ export interface BuffEffect {
   targetTraits: number[]
   /** buffType が overwriteClassRelation のときの上書き内容 */
   relations?: RelationOverride[]
+  /** buffType が fieldChange のとき、フィールドに付く特性（ロウヒ S1 の暗闇 2884 など。turn 間だけ） */
+  fieldTraits?: number[]
 }
 
 export interface GaugeEffect {

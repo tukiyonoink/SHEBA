@@ -78,7 +78,12 @@ interface EnemyState {
   hp: number
   traits: Set<number>
   buffs: ActiveBuff[]
+  /** バフで一時的に付いた特性（魅了 3012 など）。until のターンの終わりに外れる */
+  tempTraits: { trait: number; until: number }[]
 }
+
+/** 魅了（buffCharm）の特性 ID */
+const CHARM_TRAIT = 3012
 
 export interface NpRecord {
   actor: number
@@ -361,6 +366,8 @@ export class Battle {
   pendingLeaves: { unit: number; mode: LeaveEffect['mode']; value?: number; due: number }[] = []
   /** 攻撃したら（宝具を撃ったら）そのターンの終わりに外れる状態 */
   armedLeaves: { unit: number; mode: LeaveEffect['mode']; turn: number }[] = []
+  /** スキルで付いたフィールドの特性（until のターンの終わりまで） */
+  fieldTemp: { trait: number; until: number }[] = []
   /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
   holes: number[] = []
   leaves = 0
@@ -398,7 +405,7 @@ export class Battle {
     const all = this.quest.waves[w] ?? []
     const states = all.map((spec) => {
       const traits = new Set(spec.traits)
-      return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits) }
+      return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits), tempTraits: [] }
     })
     this.fieldSize = Math.max(3, this.quest.fieldSizes?.[w] ?? 3)
     this.enemies = states.slice(0, this.fieldSize)
@@ -467,6 +474,26 @@ export class Battle {
     if (b.buffType === 'addIndividuality') {
       // 特性の付与（蛇女房の「1 回使った」目印など）
       for (const i of allyTargets()) this.units[i].traits.add(b.value)
+      return
+    }
+    if (b.buffType === 'fieldChange') {
+      if (b.rate < 1000) return
+      for (const tr of b.fieldTraits ?? []) {
+        this.ctx.field.add(tr)
+        this.fieldTemp.push({ trait: tr, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
+      }
+      return
+    }
+    if (b.buffType === 'charm') {
+      // 魅了：成功率（魅了耐性ダウンを足す。敵の耐性は 0 として）が 100% 以上なら敵に特性 3012 が付く
+      const targets =
+        b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      for (const en of targets) {
+        const down = en.buffs.reduce((s, x) => (x.buffType === 'downTolerance' && x.cond.op.includes(CHARM_TRAIT) && x.until >= t && x.count !== 0 ? s + x.value : s), 0)
+        if (b.rate + down < 1000) continue
+        en.traits.add(CHARM_TRAIT)
+        en.tempTraits.push({ trait: CHARM_TRAIT, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
+      }
       return
     }
     // 確率付与（Rate < 100%）は安定しないので使わない
@@ -851,6 +878,16 @@ export class Battle {
       const u = this.units[i]
       u.buffs = u.buffs.filter((b) => b.until >= next && b.count !== 0)
     }
+    // 期限の切れた一時的な特性（魅了・フィールド変化）を外す
+    for (const en of [...this.enemies, ...this.reserve]) {
+      for (const x of en.tempTraits) if (x.until < next && !en.spec.traits.includes(x.trait)) en.traits.delete(x.trait)
+      en.tempTraits = en.tempTraits.filter((x) => x.until >= next)
+    }
+    this.fieldTemp = this.fieldTemp.filter((x) => {
+      if (x.until >= next) return true
+      if (!this.quest.fieldTraits.includes(x.trait) && !this.fieldTemp.some((y) => y !== x && y.trait === x.trait && y.until >= next)) this.ctx.field.delete(x.trait)
+      return false
+    })
     this.ctx.turn = next
   }
 }
