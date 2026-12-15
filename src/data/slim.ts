@@ -138,7 +138,7 @@ export function isPlayableServant(s: { collectionNo: number; type: string }) {
   return s.collectionNo > 0 && (s.type === 'normal' || s.type === 'heroine')
 }
 
-export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = false): BasicServant {
+export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = false, flags: { fp?: boolean; junrei?: boolean } = {}): BasicServant {
   const out: BasicServant = {
     id: s.id,
     collectionNo: s.collectionNo,
@@ -151,6 +151,8 @@ export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = fal
     type: s.type,
   }
   if (pool) out.pool = true
+  if (flags.fp) out.fp = true
+  if (flags.junrei) out.junrei = true
   if (nice) {
     const cardMap: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
     const np = [...nice.noblePhantasms]

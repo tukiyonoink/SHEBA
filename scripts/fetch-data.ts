@@ -39,22 +39,41 @@ async function fetchJson<T>(path: string): Promise<T> {
  * 普通の召喚（恒常・フレンドポイント）で出るサーヴァントの図鑑番号。Atlas に入手方法が無いので Chaldea のデータを使う。
  * 取れなくてもデータ生成は止めない（★1〜3 の既定登録が働かないだけ）
  */
-async function summonPool(): Promise<Set<number>> {
+async function summonPool(): Promise<{ pool: Set<number>; fp: Set<number> }> {
   const BASE = 'https://data.chaldea.center/'
   try {
     const ver = await fetchJson<{ files: Record<string, { key: string; filename: string }> }>(`${BASE}version.json`)
     const files = Object.values(ver.files).filter((f) => f.key === 'wiki.servants')
     const pool = new Set<number>()
+    const fp = new Set<number>()
     for (const f of files) {
       const list = await fetchJson<{ collectionNo: number; obtains?: string[] }[]>(BASE + f.filename)
       for (const x of list) {
         const o = x.obtains ?? []
         if (!o.includes('story') && (o.includes('permanent') || o.includes('friendPoint'))) pool.add(x.collectionNo)
+        if (!o.includes('story') && o.includes('friendPoint')) fp.add(x.collectionNo)
       }
     }
-    return pool
+    return { pool, fp }
   } catch (e) {
     console.warn('summon pool: skipped', e)
+    return { pool: new Set(), fp: new Set() }
+  }
+}
+
+/** 「巡霊の祝祭」（第 1〜14 弾…）の関連サーヴァント（サーヴァント ID）。経験値 2 倍のキャンペーンの対象から集める。取れなくても生成は続ける */
+async function junreiServants(): Promise<Set<number>> {
+  try {
+    const events = await fetchJson<{ id: number; name: string; type: string }[]>(`/export/${REGION}/basic_event.json`)
+    const camp = events.filter((e) => e.type === 'combineCampaign' && /^「巡霊の祝祭.*関連サーヴァント 獲得経験値2倍/.test(e.name))
+    const out = new Set<number>()
+    for (const c of camp) {
+      const ev = await fetchJson<{ campaigns: { target: string; targetIds: number[] }[] }>(`/nice/${REGION}/event/${c.id}`)
+      for (const x of ev.campaigns) if (x.target === 'combineExp') for (const id of x.targetIds) out.add(id)
+    }
+    return out
+  } catch (e) {
+    console.warn('junrei: skipped', e)
     return new Set()
   }
 }
@@ -78,9 +97,10 @@ async function main() {
   const playable = basics.filter(isPlayableServant)
   const ids = new Set(playable.map((b) => b.id))
   const niceById = new Map(servants.map((s) => [s.id, s]))
-  const pool = await summonPool()
-  console.log(`summon pool: ${pool.size}`)
-  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo))))
+  const { pool, fp } = await summonPool()
+  const junrei = await junreiServants()
+  console.log(`summon pool: ${pool.size} (フレポ ${fp.size}) / 巡霊の祝祭: ${junrei.size}`)
+  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) })))
   for (const s of servants) {
     if (!ids.has(s.id)) continue
     total += await save(`servants/${s.id}.json`, slimServant(s))

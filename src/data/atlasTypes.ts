@@ -107,6 +107,10 @@ export interface BasicServant {
   deck?: string
   /** 普通の召喚（恒常・フレンドポイント）で出る（ストーリー限定・期間限定・配布は含まない） */
   pool?: boolean
+  /** フレンドポイント召喚で出る（ストーリー限定は除く） */
+  fp?: boolean
+  /** 「巡霊の祝祭」の関連サーヴァント */
+  junrei?: boolean
 }
 
 export interface NiceEquip {

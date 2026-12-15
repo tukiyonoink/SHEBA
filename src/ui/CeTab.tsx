@@ -4,6 +4,7 @@ import { getEquips } from '../data/atlas'
 import type { EquipSummary } from '../data/atlas'
 import { buildCe, ceAtk, ceLevelCaps, isRelevantEffect } from '../engine/parse'
 import type { Effect } from '../engine/types'
+import { favoritesOf, toggleFavorite } from '../store'
 import type { AppState, CeEntry } from '../store'
 import { ceLevel, newDefaultCe, normalizeCes, withLevel, withLimit } from '../ceEntries'
 import { LimitStars } from './LimitStars'
@@ -83,6 +84,8 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
   const [q, setQ] = useState('')
   const [usefulOnly, setUsefulOnly] = useState(true)
   const [onlySelected, setOnlySelected] = useState(false)
+  const [favEdit, setFavEdit] = useState(false)
+  const favIds = favoritesOf(state, 'ces')
   const [rarities, setRarities] = useState<number[]>([])
   const [tags, setTags] = useState<Tag[]>([])
   // 絆礼装・イベント礼装の枠は数が多いので最初は閉じておき、開いたものだけ覚える
@@ -122,6 +125,9 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       byRarity.set(c.equip.rarity, g)
     }
     const out: Group[] = []
+    // お気に入りは一番上に別枠で並べる（下のレアリティの枠にも残す）
+    const favs = list.filter((c) => favIds.includes(c.equip.id))
+    if (favs.length) out.push({ key: 'fav', label: 'お気に入り', list: favs, foldable: false })
     for (const [r, g] of [...byRarity.entries()].sort((a, b) => b[0] - a[0])) {
       const label = '★'.repeat(r)
       if (g.main.length) out.push({ key: `r${r}`, label, list: g.main, foldable: false })
@@ -132,7 +138,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
     const owns = (c: CeInfo) => (c.equip.bondOwner !== undefined && ownedSvts.has(c.equip.bondOwner) ? 1 : 0)
     if (bond.length) out.push({ key: 'bond', label: BOND, list: [...bond].sort((a, b) => owns(b) - owns(a)), foldable: true })
     return out
-  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts])
+  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts, favIds])
 
   const toggleOpen = (key: string) =>
     setOpened((s) => {
@@ -204,12 +210,16 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                 <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
                 登録済みのみ
               </label>
+              <label title="オンのあいだ、アイコンをタップすると登録ではなくお気に入り（★）の付け外しになります">
+                <input type="checkbox" checked={favEdit} onChange={(e) => setFavEdit(e.target.checked)} />
+                お気に入りを編集（★）
+              </label>
             </div>
             {groups.map(({ key, label, list, foldable, sub }) => {
               // 名前で探しているときは閉じた枠も開く
               const isClosed = foldable && !opened.has(key) && !q.trim()
               return (
-                <div key={key} className={`rarity-group ${key === 'bond' ? 'bond-group' : ''} ${sub ? 'sub-group' : ''}`}>
+                <div key={key} className={`rarity-group ${key === 'bond' ? 'bond-group' : ''} ${sub ? 'sub-group' : ''} ${key === 'fav' ? 'fav-group' : ''}`}>
                   <h3>
                     {foldable ? (
                       <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(key)}>
@@ -222,11 +232,13 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                     {' '}
                     {list.filter((c) => registered.has(c.equip.id)).length} / {list.length}
                   </small>
+                  {key !== 'fav' && (
                   <ClearButton
                     ids={list.filter((c) => registered.has(c.equip.id)).map((c) => c.equip.id)}
                     label={label}
                     onClear={clear}
                   />
+                  )}
                 </h3>
                   {!isClosed && (
                 <div className="svt-grid">
@@ -235,9 +247,10 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                       key={c.equip.id}
                       className={`svt-tile ${registered.has(c.equip.id) ? 'on' : ''}`}
                       title={`No.${c.equip.collectionNo} ${c.equip.name}`}
-                      onClick={() => toggle(c.equip.id)}
+                      onClick={() => (favEdit ? update((s) => toggleFavorite(s, 'ces', c.equip.id)) : toggle(c.equip.id))}
                     >
                       <Face src={c.equip.face} size={52} />
+                      {favIds.includes(c.equip.id) && <span className="fav-mark">★</span>}
                     </button>
                   ))}
                 </div>
@@ -262,6 +275,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
               const ea = infos.get(a.equipId)?.equip
               const eb = infos.get(b.equipId)?.equip
               return (
+                Number(favIds.includes(b.equipId)) - Number(favIds.includes(a.equipId)) ||
                 (eb?.rarity ?? 0) - (ea?.rarity ?? 0) ||
                 (eb?.collectionNo ?? 0) - (ea?.collectionNo ?? 0) ||
                 b.limit - a.limit ||

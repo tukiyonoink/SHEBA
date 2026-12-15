@@ -1,24 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { getEquips } from '../data/atlas'
+import { CePickerModal } from './CePickerModal'
 import { Face, useAsync } from './common'
 
 /**
  * サポートに持たせる概念礼装の指定（完凸・最大レベルとして扱う）。
- * 「探索におまかせ」（未設定）・「なし」（0）・名前で検索して選ぶ、の 3 通り。
+ * 「おまかせ」（未設定。探索が選ぶ）・「なし」（0）・ポップアップで礼装を選ぶ、の 3 通り。
  */
-export function SupportCePicker({ ceId, onChange }: { ceId: number | undefined; onChange: (id: number | undefined) => void }) {
+export function SupportCePicker({
+  ceId,
+  favorites,
+  onChange,
+}: {
+  ceId: number | undefined
+  favorites: number[]
+  onChange: (id: number | undefined) => void
+}) {
   const { data } = useAsync(getEquips, [])
-  const [q, setQ] = useState('')
-  const byId = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data])
-  const current = ceId ? byId.get(ceId) : undefined
-  const hits = useMemo(() => {
-    const t = q.trim()
-    if (!t || !data) return []
-    return data
-      .filter((e) => e.name.includes(t) || String(e.collectionNo) === t)
-      .sort((a, b) => b.rarity - a.rarity || a.collectionNo - b.collectionNo)
-      .slice(0, 24)
-  }, [q, data])
+  const [open, setOpen] = useState(false)
+  const current = ceId ? data?.find((e) => e.id === ceId) : undefined
   return (
     <div className="support-ce">
       <div className="row wrap">
@@ -29,30 +29,27 @@ export function SupportCePicker({ ceId, onChange }: { ceId: number | undefined; 
         <button className={`mini ${ceId === 0 ? 'active' : ''}`} onClick={() => onChange(0)}>
           なし
         </button>
-        {current && (
-          <span className="field">
-            <Face src={current.face} size={28} />
-            {current.name}
-          </span>
-        )}
+        <button className={`mini ce-chip-btn ${ceId ? 'active' : ''}`} onClick={() => setOpen(true)}>
+          {current ? (
+            <>
+              <Face src={current.face} size={28} />
+              {current.name}
+            </>
+          ) : (
+            '礼装を選ぶ…'
+          )}
+        </button>
       </div>
-      <input placeholder="礼装の名前または図鑑番号で検索（完凸 Lv最大で計算します）" value={q} onChange={(e) => setQ(e.target.value)} />
-      {hits.length > 0 && (
-        <div className="svt-grid">
-          {hits.map((e) => (
-            <button
-              key={e.id}
-              className={`svt-tile ${ceId === e.id ? 'selected' : ''}`}
-              title={e.name}
-              onClick={() => {
-                onChange(e.id)
-                setQ('')
-              }}
-            >
-              <Face src={e.face} size={52} />
-            </button>
-          ))}
-        </div>
+      {open && (
+        <CePickerModal
+          current={ceId || undefined}
+          favorites={favorites}
+          onPick={(id) => {
+            onChange(id)
+            setOpen(false)
+          }}
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   )

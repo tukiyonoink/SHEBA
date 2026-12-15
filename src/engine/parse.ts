@@ -319,13 +319,96 @@ function skillEffectsMaxRange(skill: NiceSkill, level: number): Effect[] {
 }
 
 /** 同じ num を持つスキルのうち、強化後（priority 最大）のものを選ぶ */
-function latestSkills(skills: NiceSkill[]): NiceSkill[] {
+/** 形態変化などで、優先度の最も高いスキルが「通常の姿」でないサーヴァントの既定（サーヴァント ID → スキル番号 → スキル ID）。マシュは聖剣装填前の姿 */
+const DEFAULT_FORM_SKILLS: Record<number, Record<number, number>> = {
+  800100: { 1: 2476450, 2: 2550, 3: 133550 },
+}
+
+/** スキル番号ごとの既定のスキル（優先度が最も高いもの。`override` = スキル番号 → 選んだスキル ID） */
+function latestSkills(skills: NiceSkill[], svtId?: number, override?: Record<number, number>): NiceSkill[] {
   const byNum = new Map<number, NiceSkill>()
   for (const s of skills) {
     const cur = byNum.get(s.num)
     if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byNum.set(s.num, s)
   }
+  const preset = svtId === undefined ? undefined : DEFAULT_FORM_SKILLS[svtId]
+  for (const num of byNum.keys()) {
+    const want = override?.[num] ?? preset?.[num]
+    const pick = want === undefined ? undefined : skills.find((s) => s.id === want && s.num === num)
+    if (pick) byNum.set(num, pick)
+  }
   return [...byNum.values()].sort((a, b) => a.num - b.num)
+}
+
+export interface VariantOption {
+  id: number
+  label: string
+}
+
+/**
+ * 形態変化・スキルの差し替えがあるサーヴァントの、スキル番号ごとの選択肢（名前の違うスキル。優先度の低い順）。
+ * 戦闘中の形態変化は扱わないので、どの姿のスキルで計算するかを選ぶ。選択肢が 1 つしかない番号は含めない
+ */
+export function skillVariants(svt: NiceSkillHolder): { num: number; options: VariantOption[]; defaultId: number }[] {
+  const out: { num: number; options: VariantOption[]; defaultId: number }[] = []
+  const defaults = new Map(latestSkills(svt.skills, svt.id).map((s) => [s.num, s.id]))
+  const nums = [...new Set(svt.skills.map((s) => s.num))].sort((a, b) => a - b)
+  for (const num of nums) {
+    const byName = new Map<string, NiceSkill>()
+    for (const s of svt.skills.filter((x) => x.num === num)) {
+      const cur = byName.get(s.name)
+      if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byName.set(s.name, s)
+    }
+    if (byName.size < 2) continue
+    const options = [...byName.values()].sort((a, b) => a.priority - b.priority || a.id - b.id).map((s) => ({ id: s.id, label: s.name }))
+    out.push({ num, options, defaultId: defaults.get(num) ?? options[options.length - 1].id })
+  }
+  return out
+}
+
+type NiceSkillHolder = { id: number; skills: NiceSkill[] }
+
+const CARD_LABEL: Record<string, string> = { '1': 'Arts', '2': 'Buster', '3': 'Quick' }
+
+/** 宝具の既定（優先度が最も高い宝具） */
+function defaultNp(svt: NiceServant) {
+  return [...svt.noblePhantasms]
+    .filter((np) => CARD_ID_TO_TYPE[np.card])
+    .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
+}
+
+/**
+ * 宝具を切り替えられるサーヴァントの選択肢（宝具タイプ変更・形態変化など）。
+ * 番号（num）とカードの組ごとに、優先度の最も高い宝具を 1 つ取る。名前が「？？？」の宝具（未実装の枠）は除く。
+ * 選択肢が 1 つしかなければ空
+ */
+export function npVariants(svt: NiceServant): { options: VariantOption[]; defaultId: number } | null {
+  const def = defaultNp(svt)
+  if (!def) return null
+  const groups = new Map<string, NiceServant['noblePhantasms'][number]>()
+  for (const np of svt.noblePhantasms) {
+    if (!CARD_ID_TO_TYPE[np.card] || np.name.includes('？？？')) continue
+    const k = `${np.num}:${np.card}`
+    const cur = groups.get(k)
+    if (!cur || np.priority > cur.priority || (np.priority === cur.priority && np.id > cur.id)) groups.set(k, np)
+  }
+  const list = [...groups.values()]
+  // 同じカード・同じ名前（強化前後など）は 1 つにまとめる
+  const byLabel = new Map<string, (typeof list)[number]>()
+  for (const np of list) {
+    const k = `${np.card}:${np.name}`
+    const cur = byLabel.get(k)
+    if (!cur || np.priority > cur.priority || (np.priority === cur.priority && np.id > cur.id)) byLabel.set(k, np)
+  }
+  const uniq = [...byLabel.values()]
+  if (uniq.length < 2) return null
+  const names = new Set(uniq.map((n) => n.name))
+  const options = uniq
+    .sort((a, b) => a.num - b.num || a.card.localeCompare(b.card))
+    .map((n) => ({ id: n.id, label: names.size > 1 ? `${n.name}（${CARD_LABEL[n.card]}）` : CARD_LABEL[n.card] }))
+  // 既定の宝具と同じカード・名前の選択肢を既定にする
+  const d = uniq.find((n) => n.card === def.card && n.name === def.name)
+  return { options, defaultId: d?.id ?? def.id }
 }
 
 export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number): SkillSpec {
@@ -358,6 +441,10 @@ export interface ServantBuild {
   grand?: boolean
   /** 絆レベル（マスター好感度ゲージを持つ騎だけ使う） */
   bond?: number
+  /** 使う宝具（NiceNoblePhantasm の ID。宝具タイプ変更・形態変化。未設定は既定の宝具） */
+  npId?: number
+  /** スキル番号ごとに使うスキル（スキル ID。形態変化。未設定は既定のスキル） */
+  skillIds?: Record<number, number>
 }
 
 export interface ClassBoardInput {
@@ -387,9 +474,7 @@ export function buildUnit(
   classBoards: ClassBoardInput[],
   face?: string,
 ): UnitSpec {
-  const npChoice = [...svt.noblePhantasms]
-    .filter((np) => CARD_ID_TO_TYPE[np.card])
-    .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
+  const npChoice = (build.npId !== undefined ? svt.noblePhantasms.find((np) => np.id === build.npId && CARD_ID_TO_TYPE[np.card]) : undefined) ?? defaultNp(svt)
   const npLevel = Math.min(Math.max(build.npLevel, 1), 5)
   const effectsByOc: Effect[][] = []
   if (npChoice) {
@@ -405,7 +490,7 @@ export function buildUnit(
   }
   const dmg = effectsByOc[0]?.find((e) => e.kind === 'damage')
 
-  const skills = latestSkills(svt.skills).map((s, i) => {
+  const skills = latestSkills(svt.skills, svt.id, build.skillIds).map((s, i) => {
     const lv = build.skillLevels[i] ?? 10
     // レベル 0 は未開放（使えない）
     if (lv <= 0) return { ...toSkillSpec('svt', i, s, 1), cooldown: 99, effects: [], relevant: false, needsTarget: false, orderChange: undefined }

@@ -362,3 +362,16 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tree-chip { padding: 1px 10px; border-radius: 999px; border: 2px solid transparent; font-size: 0.75rem; font-weight: 600; color: var(--c1);
   background: linear-gradient(color-mix(in srgb, var(--c1) 12%, var(--panel)), color-mix(in srgb, var(--c1) 12%, var(--panel))) padding-box, linear-gradient(135deg, var(--c1), var(--c2)) border-box; }
 .preset-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+/* お気に入り・一括選択・礼装のポップアップ */
+.svt-tile .fav-mark { position: absolute; right: 1px; top: 0; color: #f5b301; font-size: 0.85rem; line-height: 1; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
+.fav-group h3 { color: #b8860b; }
+.fav-edit { margin-left: 8px; }
+.bulk-btn { margin-left: 6px; padding: 1px 8px; font-size: 0.75rem; font-weight: normal; vertical-align: middle; }
+.bulk-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.fav-btn { font-size: 1.1rem; padding: 0 8px; line-height: 1.4; }
+.fav-btn.on { color: #f5b301; }
+.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.modal { background: var(--panel); color: var(--text); border-radius: 12px; max-width: 760px; width: 100%; max-height: 88vh; overflow: auto; padding: 14px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ce-chip-btn { display: inline-flex; align-items: center; gap: 6px; }

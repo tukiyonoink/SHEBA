@@ -4,6 +4,7 @@ import { SPACE_ERESH_ID, type ServantEntry } from '../store'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput } from './common'
 import { appmediaSearchUrl } from './links'
+import { VariantSelect } from './VariantSelect'
 import { WheelNumber } from './WheelNumber'
 
 /** レアリティごとの最終再臨時のレベル上限 */
@@ -24,6 +25,7 @@ export function ServantFields({
   onDelete,
   label,
   otherGrand,
+  showVariants,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -34,6 +36,8 @@ export function ServantFields({
   label?: ReactNode
   /** 別にグランドに指定されているサーヴァントの名前（あれば警告する） */
   otherGrand?: string
+  /** 宝具・スキルの選択（形態変化・宝具タイプ変更）を出す。詳細パネルだけ（一覧では出さない） */
+  showVariants?: boolean
 }) {
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
@@ -96,6 +100,7 @@ export function ServantFields({
           <WheelNumber value={e.npLevel} min={1} max={5} title="宝具レベル" onChange={(v) => onPatch({ npLevel: v })} />
         </span>
       </div>
+      {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
       <div className="svt-card-row">
         <span className="field" title="アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます">
           アペンド

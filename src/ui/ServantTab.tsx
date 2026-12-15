@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { AppState, ServantEntry } from '../store'
-import { newServantEntry } from '../store'
+import { favoritesOf, newServantEntry, toggleFavorite } from '../store'
 import { Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
 import { ServantInfo } from './ServantInfo'
@@ -45,15 +45,17 @@ export function ServantTab({
     return m
   }, [list])
   // 登録済み一覧もレアリティ順（同じレアリティ内は図鑑番号順）に並べる
-  const sortedList = useMemo(
-    () =>
-      (mode === 'supports' ? [...list] : [...list].sort((a, b) => {
+  const favs = favoritesOf(state, mode)
+  const sortedList = useMemo(() => {
+    const base =
+      mode === 'supports' ? [...list] : [...list].sort((a, b) => {
         const ba = byId.get(a.svtId)
         const bb = byId.get(b.svtId)
         return (bb?.rarity ?? 0) - (ba?.rarity ?? 0) || (ba?.collectionNo ?? 0) - (bb?.collectionNo ?? 0)
-      })),
-    [list, byId, mode],
-  )
+      })
+    // お気に入りを先頭に（それ以外の並びは保つ）
+    return [...base.filter((e) => favs.includes(e.svtId)), ...base.filter((e) => !favs.includes(e.svtId))]
+  }, [list, byId, mode, favs])
   const isSupport = mode === 'supports'
   /** 詳細パネルに出しているサーヴァント */
   const [focusId, setFocusId] = useState<number | null>(null)
@@ -81,6 +83,31 @@ export function ServantTab({
 
   const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, [mode]: fn(s[mode]) }))
   const patch = (uid: string, p: Partial<ServantEntry>) => setList((l) => l.map((e) => (e.uid === uid ? { ...e, ...p } : e)))
+
+  /** フレポ・巡霊の祝祭のボタン：まだ登録していないものをまとめて登録する */
+  const selectMany = (bs: BasicServant[]) => {
+    const have = new Set(list.map((e) => e.svtId))
+    const add = bs.filter((b) => !have.has(b.id))
+    if (!add.length) return
+    const entries = add.map((b) => newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity))
+    setList((l) => [...entries, ...l])
+    showToast({
+      text: `${add.length} 騎を登録しました`,
+      action: '元に戻す',
+      run: () => {
+        const ids = new Set(add.map((b) => b.id))
+        setList((l) => l.filter((x) => !ids.has(x.svtId) || !entries.some((e) => e.uid === x.uid)))
+      },
+    })
+  }
+  const clearMany = (ids: number[]) => {
+    const removed = list.filter((x) => ids.includes(x.svtId))
+    setList((l) => l.filter((x) => !ids.includes(x.svtId)))
+    if (focusId !== null && ids.includes(focusId)) setFocusId(null)
+    if (removed.length)
+      showToast({ text: `${removed.length} 件を解除しました`, action: '元に戻す', run: () => setList((l) => [...removed, ...l]) })
+  }
+  const favorite = (b: BasicServant) => update((s) => toggleFavorite(s, mode, b.id))
 
   const unregister = (b: BasicServant) => {
     const removed = list.filter((x) => x.svtId === b.id)
@@ -118,8 +145,9 @@ export function ServantTab({
     // たたんでいたら、表示中のアイコンのタップは開くだけ
     else if (!wasFolded) unregister(b)
   }
-  const fields = (e: ServantEntry, label?: string, edit?: { onPatch: (p: Partial<ServantEntry>) => void; onDelete: () => void }) => (
+  const fields = (e: ServantEntry, label?: string, edit?: { onPatch: (p: Partial<ServantEntry>) => void; onDelete: () => void }, showVariants = false) => (
     <ServantFields
+      showVariants={showVariants}
       key={e.uid}
       entry={e}
       servant={byId.get(e.svtId)}
@@ -166,8 +194,11 @@ export function ServantTab({
               onToggle={tap}
               focused={focusId ?? undefined}
               badges={badges}
-              onClear={(ids) => setList((l) => l.filter((x) => !ids.includes(x.svtId)))}
-              pinned={isSupport ? COMMON_SUPPORTS : undefined}
+              onClear={clearMany}
+              onSelectMany={selectMany}
+              favorites={favs}
+              onFavorite={favorite}
+              pinned={COMMON_SUPPORTS}
               pinnedTitle="よく使うサポート"
             />
             <p className="muted notes">
@@ -179,10 +210,17 @@ export function ServantTab({
         <aside className={`svt-detail ${folded || !focus || (focusEntries.length === 0 && !focusDraft) ? 'folded' : ''}`} aria-label="サーヴァントの詳細">
           {!focus && <p className="muted">アイコンをタップすると、ここにレベル・スキル・宝具などの入力欄が出ます。</p>}
           {focus && focusEntries.length === 0 && !focusDraft && <p className="muted">{focus.name} は登録されていません。</p>}
+          {focus && (focusEntries.length > 0 || focusDraft) && (
+            <div className="row">
+              <button className={`fav-btn ${favs.includes(focus.id) ? 'on' : ''}`} title="お気に入り（一覧の一番上に並べます）" onClick={() => favorite(focus)}>
+                {favs.includes(focus.id) ? '★ お気に入り' : '☆ お気に入り'}
+              </button>
+            </div>
+          )}
           {focusDraft && (
             <>
-              {fields(focusDraft, '（未登録）', { onPatch: (p) => setDraft({ ...focusDraft, ...p }), onDelete: () => setDraft(null) })}
-              <SupportCePicker ceId={focusDraft.ceId} onChange={(ceId) => setDraft({ ...focusDraft, ceId })} />
+              {fields(focusDraft, '（未登録）', { onPatch: (p) => setDraft({ ...focusDraft, ...p }), onDelete: () => setDraft(null) }, true)}
+              <SupportCePicker ceId={focusDraft.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => setDraft({ ...focusDraft, ceId })} />
               <div className="row">
                 <button
                   className="primary"
@@ -206,8 +244,8 @@ export function ServantTab({
           )}
           {focusEntries.map((e, i) => (
             <div key={e.uid}>
-              {fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined)}
-              {isSupport && <SupportCePicker ceId={e.ceId} onChange={(ceId) => patch(e.uid, { ceId })} />}
+              {fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined, undefined, true)}
+              {isSupport && <SupportCePicker ceId={e.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => patch(e.uid, { ceId })} />}
             </div>
           ))}
           {focus && focusEntries.length > 0 && <ServantInfo key={focus.id} svtId={focus.id} entry={focusEntries[0]} />}
@@ -224,7 +262,7 @@ export function ServantTab({
               <div key={e.uid} className="svt-entry">
                 {header}
                 {fields(e)}
-                {isSupport && <SupportCePicker ceId={e.ceId} onChange={(ceId) => patch(e.uid, { ceId })} />}
+                {isSupport && <SupportCePicker ceId={e.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => patch(e.uid, { ceId })} />}
               </div>
             )
           })}

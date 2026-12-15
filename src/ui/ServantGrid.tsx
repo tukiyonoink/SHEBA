@@ -93,6 +93,9 @@ export function ServantGrid({
   pinned,
   pinnedTitle,
   focused,
+  favorites,
+  onFavorite,
+  onSelectMany,
 }: {
   /** 登録済みのサーヴァント ID と登録数 */
   selected: Map<number, number>
@@ -108,6 +111,12 @@ export function ServantGrid({
   pinnedTitle?: string
   /** 詳細を表示中のサーヴァント（枠を強調する） */
   focused?: number
+  /** お気に入りのサーヴァント（サーヴァント ID）。一番上に別枠で並べる */
+  favorites?: number[]
+  /** お気に入りを付ける・外す（「お気に入りを編集」をオンにしてタップしたとき） */
+  onFavorite?: (s: BasicServant) => void
+  /** 一括登録（フレポ・巡霊の祝祭のボタン） */
+  onSelectMany?: (list: BasicServant[]) => void
 }) {
   const { data, error, loading } = useBasicServants()
   const [rarities, setRarities] = useState<number[]>([])
@@ -118,6 +127,7 @@ export function ServantGrid({
   const [attrs, setAttrs] = useState<string[]>([])
   const [q, setQ] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
+  const [favEdit, setFavEdit] = useState(false)
   // 長押しの判定。発火したら直後の click を無視する
   const press = useRef<{ timer?: number; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false })
   const cancelPress = () => {
@@ -148,6 +158,12 @@ export function ServantGrid({
     const byNo = new Map(data.map((s) => [s.collectionNo, s]))
     return pinned.map((no) => byNo.get(no)).filter((s): s is BasicServant => !!s)
   }, [data, pinned])
+
+  const favList = useMemo(() => {
+    if (!data || !favorites?.length) return []
+    const byId = new Map(data.map((s) => [s.id, s]))
+    return favorites.map((id) => byId.get(id)).filter((s): s is BasicServant => !!s).sort((a, b) => b.rarity - a.rarity || a.collectionNo - b.collectionNo)
+  }, [data, favorites])
 
   if (loading) return <p className="muted">サーヴァント一覧を読み込み中…</p>
   if (error) return <p className="error">読み込み失敗: {error}</p>
@@ -204,10 +220,12 @@ export function ServantGrid({
             press.current.fired = false
             return
           }
-          onToggle(s, count > 0)
+          if (favEdit && onFavorite) onFavorite(s)
+          else onToggle(s, count > 0)
         }}
       >
         <Face src={s.face} size={52} />
+        {favorites?.includes(s.id) && <span className="fav-mark">★</span>}
         {badge && <span className="np-badge">{badge}</span>}
         {count > 1 && <span className="count">×{count}</span>}
       </button>
@@ -216,6 +234,12 @@ export function ServantGrid({
 
   return (
     <div className="svt-grid-wrap">
+      {favList.length > 0 && (
+        <div className="rarity-group pinned-group fav-group">
+          <h3>お気に入り</h3>
+          <div className="svt-grid">{favList.map(tile)}</div>
+        </div>
+      )}
       {pinnedList.length > 0 && (
         <div className="rarity-group pinned-group">
           <h3>{pinnedTitle ?? 'よく使う'}</h3>
@@ -289,6 +313,12 @@ export function ServantGrid({
       </details>
       <div className="row wrap">
         <input placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
+        {onFavorite && (
+          <label className="fav-edit" title="オンのあいだ、アイコンをタップすると登録ではなくお気に入り（★）の付け外しになります">
+            <input type="checkbox" checked={favEdit} onChange={(e) => setFavEdit(e.target.checked)} />
+            お気に入りを編集（★）
+          </label>
+        )}
         <label>
           <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
           登録済みのみ
@@ -316,6 +346,16 @@ export function ServantGrid({
               {' '}
               {list.filter((s) => selected.has(s.id)).length} / {list.length}
             </small>
+            {onSelectMany && onClear && (rarity <= 3 || rarity === 4) && (
+              <BulkButton
+                label={rarity === 4 ? '巡霊の祝祭' : 'フレポ'}
+                title={rarity === 4 ? '「巡霊の祝祭」の関連サーヴァント（★4）を一括で登録・解除' : 'フレンドポイント召喚で出るサーヴァントを一括で登録・解除'}
+                list={list.filter((s) => (rarity === 4 ? s.junrei : s.fp))}
+                selected={selected}
+                onSelectMany={onSelectMany}
+                onClear={onClear}
+              />
+            )}
             {onClear && (
               <ClearButton
                 ids={list.filter((s) => selected.has(s.id)).map((s) => s.id)}
@@ -363,6 +403,36 @@ export function ClearButton({ ids, label, onClear }: { ids: number[]; label: str
       }}
     >
       クリア
+    </button>
+  )
+}
+
+/** レアリティ見出しの横の一括ボタン（フレポ・巡霊の祝祭）。全員登録済みなら解除、そうでなければ未登録を一括登録する */
+export function BulkButton({
+  label,
+  title,
+  list,
+  selected,
+  onSelectMany,
+  onClear,
+}: {
+  label: string
+  title: string
+  list: BasicServant[]
+  selected: Map<number, number>
+  onSelectMany: (list: BasicServant[]) => void
+  onClear: (ids: number[]) => void
+}) {
+  if (!list.length) return null
+  const missing = list.filter((s) => !selected.has(s.id))
+  const all = missing.length === 0
+  return (
+    <button
+      className={`bulk-btn ${all ? 'on' : ''}`}
+      title={`${title}（${all ? 'すべて登録済み。タップで一括解除' : `未登録 ${missing.length} 騎。タップで一括登録`}）`}
+      onClick={() => (all ? onClear(list.map((s) => s.id)) : onSelectMany(missing))}
+    >
+      {label} {list.length - missing.length}/{list.length} {all ? '解除' : '選択'}
     </button>
   )
 }

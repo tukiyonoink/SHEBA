@@ -21,6 +21,10 @@ export interface ServantEntry {
   bond?: number
   /** サポートの概念礼装（図鑑の礼装 ID。0 = なし、未設定 = 探索が選ぶ。完凸 Lv 最大として扱う） */
   ceId?: number
+  /** 使う宝具の ID（宝具タイプ変更・形態変化のあるサーヴァントだけ。未設定は既定） */
+  npId?: number
+  /** スキル番号（1〜3）ごとに使うスキルの ID（形態変化のあるサーヴァントだけ。未設定は既定） */
+  skillIds?: Record<number, number>
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */
@@ -102,6 +106,8 @@ export interface AppState {
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
   seededSvts?: number[]
   seededMcs?: number[]
+  /** お気に入り（サーヴァントは図鑑の ID、礼装は礼装の ID）。一覧の一番上に並べる */
+  favorites?: { owned: number[]; supports: number[]; ces: number[] }
   /** 以前の既定のサポート候補（未編集のもの）を一度だけ外した */
   supportsCleared?: boolean
 }
@@ -155,6 +161,15 @@ export function newServantEntry(svtId: number, support: boolean, npLevel = 1, ra
 
 const isUntouchedSupport = (e: ServantEntry) =>
   e.level === 90 && e.npLevel === 1 && e.fou === 1000 && e.skills.every((v) => v === 10) && e.appends.every((v) => v === 0) && !e.grand && e.ceId === undefined && e.npSeconds === undefined
+
+export type FavKind = 'owned' | 'supports' | 'ces'
+export const favoritesOf = (s: AppState, kind: FavKind): number[] => s.favorites?.[kind] ?? []
+/** お気に入りを付ける・外す */
+export function toggleFavorite(s: AppState, kind: FavKind, id: number): AppState {
+  const cur = favoritesOf(s, kind)
+  const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+  return { ...s, favorites: { owned: [], supports: [], ces: [], ...s.favorites, [kind]: next } }
+}
 
 export function newCeUid(equipId: number): string {
   return `ce-${equipId}-${Math.random().toString(36).slice(2, 8)}`
