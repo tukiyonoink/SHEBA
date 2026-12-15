@@ -211,7 +211,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
         kind: 'buff',
         target,
         // 魅了（donotAct の名前が「魅了」のもの。スタンも type は donotAct）は敵に特性 3012 を付ける効果として扱う
-        buffType: buff.type === 'buffRate' && boostsNpDamage(buff) ? 'boostNpdamage' : buff.type === 'donotAct' && buff.name === '魅了' ? 'charm' : buff.type,
+        buffType: buff.type === 'buffRate' && boostsNpDamage(buff) ? 'boostNpdamage' : buff.type === 'donotAct' && buff.name === '魅了' ? 'charm' : buff.type === 'selfturnendFunction' && buff.name === '混乱' ? 'confuse' : buff.type,
         value: num(sval.Value, 0),
         turn: num(sval.Turn, -1),
         count: num(sval.Count, -1),

@@ -84,6 +84,8 @@ interface EnemyState {
 
 /** 魅了（buffCharm）の特性 ID */
 const CHARM_TRAIT = 3012
+/** 混乱（buffConfusion）の特性 ID（水着リリス S1 の「混乱」。中の自己ターン終了時スキルは扱わない） */
+const CONFUSION_TRAIT = 3052
 
 export interface NpRecord {
   actor: number
@@ -484,15 +486,16 @@ export class Battle {
       }
       return
     }
-    if (b.buffType === 'charm') {
+    if (b.buffType === 'charm' || b.buffType === 'confuse') {
       // 魅了：成功率（魅了耐性ダウンを足す。敵の耐性は 0 として）が 100% 以上なら敵に特性 3012 が付く
       const targets =
         b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
       for (const en of targets) {
         const down = en.buffs.reduce((s, x) => (x.buffType === 'downTolerance' && x.cond.op.includes(CHARM_TRAIT) && x.until >= t && x.count !== 0 ? s + x.value : s), 0)
-        if (b.rate + down < 1000) continue
-        en.traits.add(CHARM_TRAIT)
-        en.tempTraits.push({ trait: CHARM_TRAIT, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
+        if (b.rate + (b.buffType === 'charm' ? down : 0) < 1000) continue
+        const trait = b.buffType === 'charm' ? CHARM_TRAIT : CONFUSION_TRAIT
+        en.traits.add(trait)
+        en.tempTraits.push({ trait, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
       }
       return
     }
