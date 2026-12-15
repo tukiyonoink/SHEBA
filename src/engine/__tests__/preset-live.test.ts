@@ -48,6 +48,8 @@ const sizes = (process.env.N ?? '3,4,5,6,7').split(',').map(Number)
       )
       // 全件探索の 3 騎：カーマ S2 の手番違い（T1/T2/T3）は、最も遅い T3 に揃えて 1 つになる
       if (n === 3 && exhaustive) expect(sols).toBe(1)
+      // 6 騎：クロエ S2（退避）・ハベトロット S3（自爆）で前衛を入れ替える手順。スキルでの退場も探索に入れたので解が出る
+      if (n === 6) expect(sols).toBeGreaterThan(0)
     }, 900_000)
   }
 })

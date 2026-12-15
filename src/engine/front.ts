@@ -40,6 +40,31 @@ export function npLeaveOf(u: UnitSpec): NpLeave | null {
   return null
 }
 
+export interface SkillLeave {
+  slot: number
+  mode: 'death' | 'retreat'
+}
+
+/** 使うと、そのターンの終わりに自分が外れるスキル（クロエ S2 の退避・ハベトロット S3 の自爆など） */
+export function skillLeavesOf(u: UnitSpec): SkillLeave[] {
+  const out: SkillLeave[] = []
+  u.skills.forEach((sk, slot) => {
+    for (const e of sk.effects) {
+      if (e.kind !== 'leave' || e.target !== 'self' || e.timing !== 'turnEnd' || e.turns > 1) continue
+      if (e.mode === 'death' || e.mode === 'retreat') {
+        out.push({ slot, mode: e.mode })
+        break
+      }
+    }
+  })
+  return out
+}
+
+/** 宝具・スキルのどちらかで外れる手段があるか */
+export function leaverOf(u: UnitSpec): boolean {
+  return !!npLeaveOf(u) || skillLeavesOf(u).length > 0
+}
+
 function nextSub(units: UnitSpec[], st: FrontState): number | undefined {
   for (let i = FRONT_SIZE; i < units.length; i++) if (!st.dead[i] && !st.front.includes(i)) return i
   for (let i = 0; i < Math.min(FRONT_SIZE, units.length); i++)
@@ -61,7 +86,7 @@ export function applySwap(st: FrontState, out: number, inn: number): FrontState 
 }
 
 /** 1 wave 分の宝具（perm の順）を撃ったあとの状態。ターンの終わりに控えが空いた枠へ入る */
-export function stepNps(units: UnitSpec[], st: FrontState, perm: number[]): FrontState {
+export function stepNps(units: UnitSpec[], st: FrontState, perm: number[], skillLeavers: { unit: number; mode: 'death' | 'retreat' }[] = []): FrontState {
   const n = cloneState(st)
   const holes: number[] = []
   for (const a of perm) {
@@ -82,6 +107,21 @@ export function stepNps(units: UnitSpec[], st: FrontState, perm: number[]): Fron
       holes.push(pos)
     }
     if (!n.gone.includes(victim)) n.gone.push(victim)
+  }
+  // ターン終了時に外れる予定のスキル（使った順）。宝具の自爆のあとに処理する（battle.ts の endTurn と同じ）
+  for (const { unit, mode } of skillLeavers) {
+    const pos = n.front.indexOf(unit)
+    if (pos < 0) continue
+    if (mode === 'retreat') {
+      const sub = nextSub(units, n)
+      if (sub === undefined) continue
+      n.front[pos] = sub
+    } else {
+      n.dead[unit] = true
+      n.front.splice(pos, 1)
+      holes.push(pos)
+    }
+    if (!n.gone.includes(unit)) n.gone.push(unit)
   }
   holes.sort((x, y) => x - y)
   for (const pos of holes) {

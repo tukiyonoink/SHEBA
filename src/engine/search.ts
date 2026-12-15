@@ -7,7 +7,7 @@
 //    編成も探す（CT が 13 ターン以上なので 1 回だけ。サポートは入れ替えない）
 import { Battle, FRONT_SIZE, GAUGE_FULL, simulate } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
-import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
+import { applySwap, initialFront, leaverOf, skillLeavesOf, stepNps } from './front'
 import type { FrontState } from './front'
 import { NP_GAIN_DEFAULTS, calcNpGain } from './formula'
 import { groupEnd, groupSize, inGroup, isCarry } from './types'
@@ -636,7 +636,14 @@ export class Planner {
       const start = [...st.front]
       const cur = oc && oc.turn - 1 === w ? applySwap(st, oc.target!, oc.swapIn!) : st
       out.push({ start, after: [...cur.front] })
-      st = stepNps(plan.units, cur, plan.npOrder[w] ?? [])
+      // そのターンのスキルで、ターンの終わりに外れる騎
+      const leavers: { unit: number; mode: 'death' | 'retreat' }[] = []
+      for (const u of plan.skillUses) {
+        if (u.turn !== w + 1 || u.actor === 'mc') continue
+        const lv = skillLeavesOf(plan.units[u.actor]).find((x) => x.slot === u.slot)
+        if (lv) leavers.push({ unit: u.actor, mode: lv.mode })
+      }
+      st = stepNps(plan.units, cur, plan.npOrder[w] ?? [], leavers)
     }
     return out
   }
@@ -663,6 +670,7 @@ export class Planner {
     const tl = this.timeline(p)
     const oc = ocOf(p)
     const last = new Map<string, number>()
+    for (const u of p.skillUses) last.set(`${u.actor}:${u.slot}`, Math.max(u.turn, last.get(`${u.actor}:${u.slot}`) ?? 0))
     const ready = (key: string, cd: number, t: number) => {
       const l = last.get(key)
       return l === undefined || t - l >= Math.max(cd, 1)
@@ -776,6 +784,9 @@ export class Planner {
     const primary = [...shots.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
     // 宝具を撃つ騎が複数いるときは、後のターンの担当に NP・火力を回す作り方も試す
     const focusUseful = shots.size > 1
+    // スキルで退場する手を先に決めた編成は、最大限の支援（先に全部使う作り方）が前衛の入れ替わりに合わず低く出やすいので、見込みの足切りをゆるめる
+    const leaving = base.skillUses.some((u) => u.actor !== 'mc' && skillLeavesOf(base.units[u.actor]).some((l) => l.slot === u.slot))
+    const scr = leaving ? 0.45 : focusUseful ? 0.75 : 0.85
     let near = 0
     let bestP: Plan | null = null
     const track = (pl: Plan, pr: number) => {
@@ -809,7 +820,7 @@ export class Planner {
           }
         }
       }
-      if (!possible && !this.full && screen < (focusUseful ? 0.75 : 0.85)) {
+      if (!possible && !this.full && screen < scr) {
         if (screen >= 0.8 && this.nears.length < (this.full ? 4000 : 400)) this.nears.push({ base, progress: screen })
         return []
       }
@@ -889,8 +900,8 @@ export class Planner {
     }
     const s0 = this.sims
     let res =
-      this.full || near >= (focusUseful ? 0.75 : 0.85)
-        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, this.full, this.full ? FULL_BEAM : 4, this.full ? FULL_ITER : 8)
+      this.full || near >= scr
+        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, this.full || leaving, this.full ? FULL_BEAM : leaving ? 16 : 4, this.full ? FULL_ITER : leaving ? 20 : 8)
         : []
     if (!res.length && focusUseful && bestP && (this.full || near >= 0.7)) res = this.repair(bestP, this.full ? 16 : 8)
     { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
@@ -1199,6 +1210,8 @@ function npAssignments(
   limit = 200,
   /** 宝具を撃たずに通常カード 3 枚＋Extra Attack で、その騎がその wave を倒せる見込みがあるか（無ければ宝具なしの wave にしない） */
   cardOk?: (actor: number, wave: number, st: FrontState) => boolean,
+  /** そのターンのスキルで、ターンの終わりに外れる騎（クロエ S2・ハベトロット S3 など） */
+  sleaves: { wave: number; unit: number; mode: 'death' | 'retreat' }[] = [],
 ): NpAssign[] {
   const waves = input.quest.waves
   const out: NpAssign[] = []
@@ -1213,6 +1226,9 @@ function npAssignments(
       return
     }
     const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
+    const lv = sleaves.filter((x) => x.wave === w)
+    if (lv.some((x) => !cur.front.includes(x.unit))) return
+    const stepW = (s0: FrontState, perm: number[]) => stepNps(party, s0, perm, lv)
     const dmg = cur.front.filter((i) => party[i].np.damaging && possible(party[i], w))
     const gEnd = groupEnd(input.quest, w)
     if (gEnd > w) {
@@ -1223,7 +1239,7 @@ function npAssignments(
           for (let x = w; x <= gEnd; x++) {
             acc.push(perm)
             cardsAcc.push(null)
-            s = stepNps(party, s, perm)
+            s = stepW(s, perm)
           }
           rec(gEnd + 1, s, acc)
           for (let x = w; x <= gEnd; x++) {
@@ -1241,7 +1257,7 @@ function npAssignments(
         if (k === 1 && !ubOk(perm[0], w, cur)) continue
         acc.push(perm)
         cardsAcc.push(null)
-        rec(w + 1, stepNps(party, cur, perm), acc)
+        rec(w + 1, stepW(cur, perm), acc)
         acc.pop()
         cardsAcc.pop()
       }
@@ -1252,7 +1268,7 @@ function npAssignments(
         if (!cardOk(a, w, cur)) continue
         acc.push([])
         cardsAcc.push(a)
-        rec(w + 1, stepNps(party, cur, []), acc)
+        rec(w + 1, stepW(cur, []), acc)
         acc.pop()
         cardsAcc.pop()
       }
@@ -1669,7 +1685,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   // 役に立たない騎（攻撃役にも支援役にもならない）は外し、強そうな順に並べる（時間切れでも有力な編成から調べられるように）
   const score = (u: UnitSpec) => (canAttack(u) ? 1000 + (attackerMargin.get(u) ?? 0) * 100 : 0) + relevantSkillScore(u) * 10 + (u.np.damaging ? 1 : 0)
-  const useful = (u: UnitSpec) => canAttack(u) || u.skills.some((s) => s.relevant) || !!npLeaveOf(u)
+  const useful = (u: UnitSpec) => canAttack(u) || u.skills.some((s) => s.relevant) || !!leaverOf(u)
   const byScore = (a: UnitSpec, b: UnitSpec) => score(b) - score(a)
   // 役に立たない騎でも、編成の頭数合わせ（3 騎そろえる）には要る。コストの安い順に 2 騎だけ残す
   const fillers = input.owned.filter((u) => !useful(u)).sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0)).slice(0, 2)
@@ -1678,7 +1694,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   const ocMcs = settings.allowOrderChange ? input.mcs.filter((m) => m.skills.some((s) => s.orderChange)) : []
   const ocEnabled = ocMcs.length > 0 && waveCount >= 2
-  const hasSuicide = [...owned, ...supports].some((u) => npLeaveOf(u)) && owned.length >= 3
+  const hasSuicide = [...owned, ...supports].some((u) => leaverOf(u)) && owned.length >= 3
   const quadEnabled = ocEnabled || hasSuicide
   const enumLimit = T * (quadEnabled ? ENUM_SHARE : 0.4)
   const regularLimit = T * (quadEnabled ? REGULAR_SHARE : 1)
@@ -1743,7 +1759,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
     return v
   }
-  const assignsFor = (units: UnitSpec[], swap: { wave: number; out: number; inn: number } | null) =>
+  const assignsFor = (units: UnitSpec[], swap: { wave: number; out: number; inn: number } | null, sleaves: { wave: number; unit: number; mode: 'death' | 'retreat' }[] = []) =>
     npAssignments(
       units,
       input,
@@ -1752,6 +1768,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       possible,
       full ? Infinity : 200,
       settings.allowCardWave ? (actor, wave, st) => cardFor(units, st, actor, wave) : undefined,
+      sleaves,
     )
 
   const record = function* (plan0: Plan, res0: SimResult): Generator<Solution> {
@@ -1894,7 +1911,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     const attackers = owned.filter(canAttack).slice(0, full ? owned.length : 8)
     const helpers = [...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? owned.length : 45)
     // 自爆する騎は支援役の点数が低くても、自爆の穴埋めで編成が成り立つので必ず入れる
-    const suiciders = owned.filter((u) => npLeaveOf(u)).slice(0, full ? owned.length : 12)
+    const suiciders = owned.filter((u) => leaverOf(u)).slice(0, full ? owned.length : 12)
     const pool = [...new Set([...helpers, ...attackers, ...suiciders])]
     interface Quad {
       units: UnitSpec[]
@@ -1910,7 +1927,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       seenQuad.add(key)
       if (!mine(key)) return
       if (unitsCost(units) > maxCost) return
-      if (!ocEnabled && !units.some((u) => npLeaveOf(u))) return
+      if (!ocEnabled && !units.some((u) => leaverOf(u))) return
       // 各攻撃役が全 wave の宝具を撃つとして、NP の供給が足りる最大の余裕
       let surplus = 0
       units.forEach((u, i) => {
@@ -1931,7 +1948,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           }
       }
       // 攻撃役が wave 数より少なく、自爆する騎がいるなら、控えに足す騎が残りの wave を撃つ編成がありうる（5〜6 騎）。NP の確認は後に回す
-      if (surplus < 1 && waveCount > units.filter(canAttack).length && units.some((u) => npLeaveOf(u))) surplus = 1
+      if (surplus < 1 && waveCount > units.filter(canAttack).length && units.some((u) => leaverOf(u))) surplus = 1
       if (surplus >= 1) quads.push({ units, surplus, est: 0, raw: 0 })
     }
     // 見積もり：攻撃役 a が 1 騎の支援 h を受けたときの wave ごとの与ダメージ比。4 騎の有望さを足し算せず掛け算で近似する
@@ -1994,14 +2011,25 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         const keys = units.map((u) => u.key)
         const frontKeys = keys.slice(0, FRONT_SIZE).sort()
         const benchKeys = keys.slice(FRONT_SIZE)
-        if (!units.some((u) => npLeaveOf(u))) benchKeys.sort()
+        if (!units.some((u) => leaverOf(u))) benchKeys.sort()
         const canon = `${frontKeys.join(',')}/${benchKeys.join(',')}/${primary.key}`
         if (ranParty.has(canon)) return
         ranParty.add(canon)
       }
       const front = units.slice(0, FRONT_SIZE)
-      const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec }[] = []
-      if (units.some((u) => npLeaveOf(u))) arrangements.push({ swap: null })
+      const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec; sleaves?: { wave: number; unit: number; slot: number; mode: 'death' | 'retreat' }[] }[] = []
+      if (units.some((u) => leaverOf(u))) arrangements.push({ swap: null })
+      // スキルで自分を外す騎（クロエ S2・ハベトロット S3 など）：どのターンに使うかの組み合わせ（最後のターンは maxPlan が自分で足す）
+      if (waveCount >= 2) {
+        let scheds: { wave: number; unit: number; slot: number; mode: 'death' | 'retreat' }[][] = [[]]
+        units.forEach((u, unit) => {
+          const opts = skillLeavesOf(u).flatMap((l) => Array.from({ length: waveCount - 1 }, (_, wave) => ({ wave, unit, slot: l.slot, mode: l.mode })))
+          if (!opts.length) return
+          scheds = [...scheds, ...scheds.flatMap((sc) => opts.map((o) => [...sc, o]))]
+        })
+        scheds = scheds.filter((sc) => sc.length).sort((x, y) => x.length - y.length)
+        for (const sc of scheds.slice(0, full ? scheds.length : 24)) arrangements.push({ swap: null, sleaves: sc })
+      }
       if (ocEnabled)
         for (let out = 0; out < FRONT_SIZE; out++) {
           if (!full && front[out] === primary) continue
@@ -2020,8 +2048,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       for (const arr of arrangements) {
         // 1 つの組で解が十分に出たら、他の組に時間を回す
         if (Date.now() - started > deadline || solutions.length >= maxResults || foundHere >= (full ? Infinity : 6)) return
-        const { assigns } = withSurplus(units, assignsFor(units, arr.swap))
-        const note = arr.swap ? `T${arr.swap.wave + 1} オーダーチェンジ ${units[arr.swap.out].name}⇄${units[arr.swap.inn].name}` : units.some((u) => npLeaveOf(u)) ? '自爆の穴埋め' : undefined
+        const { assigns } = withSurplus(units, assignsFor(units, arr.swap, arr.sleaves ?? []))
+        const note = arr.sleaves ? `スキルで退場 ${arr.sleaves.map((l) => `T${l.wave + 1} ${units[l.unit].name}S${l.slot + 1}`).join('・')}` : arr.swap ? `T${arr.swap.wave + 1} オーダーチェンジ ${units[arr.swap.out].name}⇄${units[arr.swap.inn].name}` : units.some((u) => leaverOf(u)) ? '自爆の穴埋め' : undefined
         if (!assigns.length) {
           tracer?.cut(keysOf(units), 'supply', note)
           continue
@@ -2031,7 +2059,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         try {
           for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
             if (Date.now() - started > deadline) return
-            const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
+            const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: [...(arr.oc ? [arr.oc] : []), ...(arr.sleaves ?? []).map((l) => ({ turn: l.wave + 1, actor: l.unit, slot: l.slot }))], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
             const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder), npOrder.map((o) => o.map((i) => units[i]?.key ?? '')), (npOrder.cards ?? []).map((c) => (c === null || c === undefined ? '' : (units[c]?.key ?? '')))) : null
             const results = planner.solve(base)
             if (ts) ts.ok = results.length > 0
@@ -2072,14 +2100,14 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     // 5〜6 騎（控えが 2〜3 騎）：有望な 4 騎に、自爆する騎や支援役を控えとして足す。控えの並びは自爆の穴埋めの順
     if (solutions.length < maxResults && owned.length >= 4) {
       const extras = [
-        ...owned.filter((u) => npLeaveOf(u)).slice(0, full ? owned.length : 8),
+        ...owned.filter((u) => leaverOf(u)).slice(0, full ? owned.length : 8),
         ...[...owned].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? owned.length : 8),
         // サポートも控えに置ける（自爆の穴埋めで入る）
         ...[...supports].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x)).slice(0, full ? supports.length : 4),
       ].filter((u, i, a) => a.indexOf(u) === i)
       const seenParty = new Set<string>()
       // 自爆する騎を含む組を先に（自爆の穴埋めで控えを足す編成が主な対象）
-      const tops = [...quads.filter((q) => q.units.some((u) => npLeaveOf(u))).slice(0, 100000), ...quads.slice(0, full ? quads.length : 20)]
+      const tops = [...quads.filter((q) => q.units.some((u) => leaverOf(u))).slice(0, 100000), ...quads.slice(0, full ? quads.length : 20)]
       checked = 0
       total = tops.length
       extended: for (const quad of tops) {
