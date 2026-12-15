@@ -109,10 +109,54 @@ const WAVE_HUES = [212, 28, 150, 285, 345, 55]
 const waveColor = (w: number) => `hsl(${WAVE_HUES[(w - 1) % WAVE_HUES.length]} 72% 52%)`
 const waveColor2 = (w: number) => `hsl(${(WAVE_HUES[(w - 1) % WAVE_HUES.length] + 40) % 360} 78% 58%)`
 
-/** ビームサーチの木を TNode にする。成功があれば成功までの道を、なければ一番進んだ手までの道を、最初から開く */
+/** あるターンの攻撃ノード（宝具を撃つ騎の顔＋「宝具」、宝具を撃たないターンは殴る騎の顔＋「カード」）。無ければ null */
+function attackNode(s: TraceSolve, turn: number, key: string, turnWaves: number[], lookup: Lookup): TNode | null {
+  const np = s.order?.[turn - 1] ?? []
+  const card = s.cards?.[turn - 1] ?? ''
+  if (!np.length && !card) return null
+  const who = np.length ? np : [card]
+  const wave = turnWaves[turn - 1] ?? turn
+  return {
+    key: `${key}:atk${turn}`,
+    badge: `T${turn}・Wave ${wave}`,
+    wave,
+    label: (
+      <span className="tn-move">
+        {who.map((k, j) => (
+          <Who key={`${k}${j}`} k={k} lookup={lookup} size={26} />
+        ))}
+        <span className="tn-skill">{np.length ? '宝具' : 'カード'}</span>
+      </span>
+    ),
+    text: `T${turn} ${who.map((k) => lookup.get(k)?.name ?? k).join('+')} ${np.length ? '宝具' : 'カード'}`,
+    tone: 'step',
+  } as TNode
+}
+
+/** ターン from〜to の攻撃ノードを鎖にして、最後に kids をつなぐ。攻撃が無ければ kids をそのまま返す */
+function attackChain(s: TraceSolve, from: number, to: number, key: string, turnWaves: number[], lookup: Lookup, hot: boolean, open: boolean, kids?: () => TNode[]): TNode[] {
+  const chain: TNode[] = []
+  for (let t = from; t <= to; t++) {
+    const a = attackNode(s, t, key, turnWaves, lookup)
+    if (a) chain.push({ ...a, hot, open })
+  }
+  if (!chain.length) return kids ? kids() : []
+  chain.forEach((n, i) => {
+    const next = chain[i + 1]
+    if (next) n.kids = () => [next]
+    else if (kids) n.kids = kids
+  })
+  return [chain[0]]
+}
+
+/**
+ * ビームサーチの木を TNode にする。成功があれば成功までの道を、なければ一番進んだ手までの道を、最初から開く。
+ * 各ターンのスキルを使い終えたところに、そのターンの攻撃（宝具・カード）ノードを挟む。
+ */
 function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], lookup: Lookup): TNode | null {
   const nodes = solve.nodes
   if (!nodes.length) return null
+  const lastTurn = solve.order?.length ?? 0
   const kids = new Map<number, TraceNode[]>()
   for (const n of nodes) if (n.parent >= 0) (kids.get(n.parent) ?? kids.set(n.parent, []).get(n.parent)!).push(n)
   const target = nodes.find((n) => n.success) ?? nodes.reduce((b, n) => (n.progress > b.progress ? n : b), nodes[0])
@@ -122,14 +166,40 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
   const hot = new Set<number>()
   for (const n of nodes)
     if (n.success) for (let c: TraceNode | undefined = n; c && !hot.has(c.id); c = c.parent >= 0 ? nodes[c.parent] : undefined) hot.add(c.id)
+  const turnOf = (n: TraceNode): number | undefined => {
+    const m = /^T(\d+) /.exec(n.move)
+    return n.info?.turn ?? (m ? Number(m[1]) : undefined)
+  }
   const make = (n: TraceNode): TNode => {
     const children = kids.get(n.id) ?? []
     const sub = n.success ? '成功' : n.fail ? (FAIL_LABEL[n.fail] ?? n.fail) : ''
     const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
     // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
     const m = /^T(\d+) (.*)$/.exec(n.move)
-    const turn = n.info?.turn ?? (m ? Number(m[1]) : undefined)
+    const turn = turnOf(n)
     const wave = turn !== undefined ? (turnWaves[turn - 1] ?? turn) : undefined
+    const cur = turn ?? 1 // 今いるターン（出発点は 1 ターン目の前）
+    // 子を「どのターンの手か」でまとめる。次のターンの手の前には、このターンの攻撃を挟む
+    const groups = new Map<number, TraceNode[]>()
+    for (const c of children) {
+      const t = turnOf(c) ?? cur
+      ;(groups.get(t) ?? groups.set(t, []).get(t)!).push(c)
+    }
+    const makeKids = (): TNode[] => {
+      const out: TNode[] = []
+      for (const [t, cs] of groups) {
+        const gHot = cs.some((c) => hot.has(c.id))
+        const gOpen = cs.some((c) => path.has(c.id))
+        if (t <= cur) out.push(...cs.map(make))
+        else out.push(...attackChain(solve, cur, t - 1, `${keyPrefix}:${n.id}>${t}`, turnWaves, lookup, gHot, gOpen, () => cs.map(make)))
+      }
+      return out
+    }
+    let kidsFn: (() => TNode[]) | undefined = children.length ? makeKids : undefined
+    // 成功した手の後ろは、残りのターンの攻撃までつなぐ
+    if (n.success && !children.length && lastTurn >= cur) {
+      kidsFn = () => attackChain(solve, cur, lastTurn, `${keyPrefix}:${n.id}`, turnWaves, lookup, true, true)
+    }
     return {
       key: `${keyPrefix}:${n.id}`,
       label: n.info ? <MoveView info={n.info} lookup={lookup} /> : m ? m[2] : n.move,
@@ -140,17 +210,14 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
       tone: n.success ? 'ok' : 'step',
       wavePct: wave !== undefined && n.waves ? { wave, v: n.success ? 1 : (n.waves[wave - 1] ?? 0) } : undefined,
       hot: hot.has(n.id),
-      kids: children.length ? () => children.map(make) : undefined,
+      kids: kidsFn,
       open: path.has(n.id),
     }
   }
   return make(nodes[0])
 }
 
-/**
- * 宝具担当の並びを、宝具ノード（ウェーブごとに 1 つ：撃つ騎の顔＋「宝具」）の鎖にして、最後にビームサーチの木をつなぐ。
- * 先頭のノードに、解けたか・手の数を書く。
- */
+/** 宝具担当の並び 1 つ分の根。ビームの木があればそれを、無ければ（最大限の支援で解決）ターンごとの攻撃の鎖をつなぐ */
 function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Lookup): TNode {
   const tree = beamTree(s, key, turnWaves, lookup)
   const sub = s.ok
@@ -160,37 +227,8 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Look
     : tree
       ? `解なし（手 ${s.nodes.length}${s.truncated ? '＋省略' : ''}）`
       : '解なし（最大限の支援で届かず）'
-  const shots = (s.order ?? []).map((o, w) => ({ o, w })).filter((x) => x.o.length)
-  if (!shots.length) {
-    return { key, badge: '宝具担当', label: s.label, text: `宝具担当 ${s.label}`, sub, tone: s.ok ? 'ok' : 'warn', hot: s.ok, kids: tree ? () => [tree] : undefined, open: s.ok && !!tree }
-  }
-  const nodes: TNode[] = shots.map(({ o, w }, i) => {
-    const wave = turnWaves[w] ?? w + 1
-    return {
-      key: `${key}:np${w}`,
-      badge: `T${w + 1}・Wave ${wave}`,
-      wave,
-      label: (
-        <span className="tn-move">
-          {o.map((k, j) => (
-            <Who key={`${k}${j}`} k={k} lookup={lookup} size={26} />
-          ))}
-          <span className="tn-skill">宝具</span>
-        </span>
-      ),
-      text: `T${w + 1} ${o.map((k) => lookup.get(k)?.name ?? k).join('+')} 宝具`,
-      sub: i === 0 ? sub : undefined,
-      tone: s.ok ? 'ok' : 'warn',
-      hot: s.ok,
-      open: s.ok,
-    } as TNode
-  })
-  nodes.forEach((n, i) => {
-    const next = nodes[i + 1]
-    if (next) n.kids = () => [next]
-    else if (tree) n.kids = () => [tree]
-  })
-  return nodes[0]
+  const kids = tree ? () => [tree] : s.ok ? () => attackChain(s, 1, s.order?.length ?? 0, `${key}:all`, turnWaves, lookup, true, true) : undefined
+  return { key, badge: '宝具担当', label: s.label, text: `宝具担当 ${s.label}`, sub, tone: s.ok ? 'ok' : 'warn', hot: s.ok, kids, open: s.ok && !!kids }
 }
 
 // ---- 配置と描画 ----

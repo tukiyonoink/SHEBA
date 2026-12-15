@@ -52,6 +52,8 @@ export interface TraceSolve {
   label: string
   /** 宝具担当の並び（ウェーブごとの騎の key。撃たないウェーブは空） */
   order?: string[][]
+  /** ターンごとの、宝具を撃たずに通常カードで殴る騎の key（無ければ空文字） */
+  cards?: string[]
   nodes: TraceNode[]
   /** 記録の上限で、木の一部が省かれている */
   truncated: boolean
@@ -186,8 +188,8 @@ export class Tracer {
 
   // ---- ビームサーチの記録 ----
 
-  begin(party: TraceParty, label: string, order?: string[][]): TraceSolve {
-    const s: TraceSolve = { label, ...(order ? { order } : {}), nodes: [], truncated: false, ok: false }
+  begin(party: TraceParty, label: string, order?: string[][], cards?: string[]): TraceSolve {
+    const s: TraceSolve = { label, ...(order ? { order } : {}), ...(cards ? { cards } : {}), nodes: [], truncated: false, ok: false }
     party.solves.push(s)
     this.cur = s
     return s

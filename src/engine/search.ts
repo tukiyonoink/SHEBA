@@ -1551,7 +1551,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
       const tp = viableRec.get(party)
-      const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder), npOrder.map((o) => o.map((i) => party[i]?.key ?? ''))) : null
+      const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder), npOrder.map((o) => o.map((i) => party[i]?.key ?? '')), (npOrder.cards ?? []).map((c) => (c === null || c === undefined ? '' : (party[c]?.key ?? '')))) : null
       const results = planner.solve(base)
       if (ts) ts.ok = results.length > 0
       tracer?.end()
@@ -1717,7 +1717,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
             if (Date.now() - started > deadline) return
             const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
-            const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder), npOrder.map((o) => o.map((i) => units[i]?.key ?? ''))) : null
+            const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder), npOrder.map((o) => o.map((i) => units[i]?.key ?? '')), (npOrder.cards ?? []).map((c) => (c === null || c === undefined ? '' : (units[c]?.key ?? '')))) : null
             const results = planner.solve(base)
             if (ts) ts.ok = results.length > 0
             tracer?.end()
