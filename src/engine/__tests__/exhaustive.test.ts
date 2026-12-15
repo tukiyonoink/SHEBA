@@ -1,6 +1,7 @@
 // 全件探索：制限時間・結果数の上限があっても、全部の編成を調べる。
 import { describe, expect, it } from 'vitest'
-import { searchParties } from '../search'
+import { bestPerCriterion, paretoFront, searchParties } from '../search'
+import type { Metrics } from '../search'
 import type { SearchInput, SearchProgress, Solution, Suggestion } from '../search'
 import type { Effect, QuestSpec, Relations, UnitSpec } from '../types'
 
@@ -77,4 +78,53 @@ describe('全件探索', () => {
     const { last } = run({ ...i, settings: { ...i.settings, exhaustive: true, maxCost: 118 } })
     expect(last?.cuts?.cost).toBeGreaterThan(0)
   })
+
+  it('手番だけ違う同じ意味の解は、後ろのターンに揃えて 1 つにまとめる', () => {
+    const cond = { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }
+    const skill = (slot: number, effects: Effect[]) => ({ owner: 'svt' as const, slot, name: `S${slot + 1}`, cooldown: 9, effects, relevant: true, needsTarget: false })
+    // S1：宝具威力アップ（3 ターン）。S2：NP +100%。どちらも 1 ターン目に使っても 2 ターン目に使っても同じ結果になる
+    const buff: Effect = { kind: 'buff', target: 'self', buffType: 'upNpdamage', value: 1000, turn: 3, count: -1, rate: 1000, cond, targetTraits: [] }
+    const charge: Effect = { kind: 'gainNp', target: 'self', value: 10000, rate: 1000, targetTraits: [] }
+    const a = { ...unit('A', 4500), skills: [skill(0, [buff]), skill(1, [charge])] }
+    const owned2 = [a, noise('N1'), noise('N2')]
+    const q: QuestSpec = {
+      name: 't', fieldTraits: [],
+      waves: [
+        [{ name: 'e1', className: 'saber', attribute: 'earth', traits: [], hp: 1000, tdRate: 1000 }],
+        [{ name: 'e2', className: 'saber', attribute: 'earth', traits: [], hp: Number(12000), tdRate: 1000 }],
+      ],
+    }
+    const i = { ...base(owned2, 1, 0.9), quest: q }
+    const { sols } = run({ ...i, settings: { ...i.settings, exhaustive: true, timeLimitMs: 20000 } })
+    const withA = sols.filter((s) => s.plan.skillUses.length > 0)
+    console.log('解', sols.length, JSON.stringify(sols.map((s) => s.plan.skillUses.map((u) => `${u.turn}:${u.actor}:${u.slot}`))))
+    expect(sols.length).toBeGreaterThan(0)
+    // どの解も、スキルはすべて最後のターンに揃っている
+    for (const s of sols) for (const u of s.plan.skillUses) expect(u.turn).toBe(s.sim.turns.length)
+    // 手番だけ違う同じスキル構成は 1 つだけ
+    const kinds = withA.map((s) => s.plan.skillUses.map((u) => `${u.actor}:${u.slot}`).sort().join(',') + '#' + s.plan.units.map((u) => u.key).join(','))
+    expect(new Set(kinds).size).toBe(kinds.length)
+  })
 })
+
+describe('パレート解と項目ごとの最良', () => {
+  const m = (skills: number, seconds: number, turns = 3): { metrics: Metrics } => ({
+    metrics: { orderChange: 0, skills, mcSkills: 0, npCount: 3, punches: 0, ceUsed: 0, freeCe: 3, supportCe: false, seconds, turns },
+  })
+  const crit = ['turns', 'skills', 'time'] as const
+  const X = m(5, 60)
+  const Y = m(8, 60) // X に勝たれる
+  const Z = m(4, 80) // X と優劣がつかない
+  it('他のどの解にも勝たれていない解だけを残す', () => {
+    const f = paretoFront([X, Y, Z], [...crit])
+    expect(f).toEqual([X, Z])
+  })
+  it('項目ごとの最良を、同じ解はまとめて返す', () => {
+    const b = bestPerCriterion([X, Y, Z], [...crit])
+    // ターン数は全部同じなので、評価順で上の Z。スキル数も Z、演出時間は X
+    expect(b.map((x) => x.sol)).toEqual([Z, X])
+    expect(b[0].criteria).toEqual(['turns', 'skills'])
+    expect(b[1].criteria).toEqual(['time'])
+  })
+})
+

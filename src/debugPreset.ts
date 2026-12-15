@@ -40,6 +40,6 @@ export function debugPresetState(state: AppState, n: number): AppState {
     classBoards: [],
     quest: DEBUG_QUEST,
     customWaves: null,
-    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, maxCost: 0 },
+    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
   }
 }

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
-import { compareSolutions, planCost } from '../engine/search'
+import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planCost } from '../engine/search'
 import type { SearchProgress, Solution, Suggestion } from '../engine/search'
 import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
@@ -39,6 +39,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
+  const [showAll, setShowAll] = useState(false)
   const [sort, setSort] = useState<Sort>(null)
   const [plan, setPlan] = useState<{ sol: Solution; note?: string } | null>(null)
   const workersRef = useRef<Worker[]>([])
@@ -77,6 +78,10 @@ export function SearchTab({ state }: { state: AppState }) {
     }
     return list
   }, [solutions, state.settings.criteria, sort])
+  // 基本はパレート解（他のどの解にも勝たれていない解）。別枠で、項目ごとの最良を出す
+  const front = useMemo(() => paretoFront(sorted, state.settings.criteria), [sorted, state.settings.criteria])
+  const listed = showAll ? sorted : front
+  const bests = useMemo(() => bestPerCriterion(sorted, state.settings.criteria), [sorted, state.settings.criteria])
   const onSort = (key: SortKey) => setSort((cur) => (cur?.key === key ? (cur.reverse ? null : { key, reverse: true }) : { key, reverse: false }))
 
   // 提案：変更の少ない順 → 良い順
@@ -170,7 +175,8 @@ export function SearchTab({ state }: { state: AppState }) {
             if (agg.done) {
               flush()
               setRunning(false)
-              setStatus(`${exhaustive ? '全件探索' : '探索'}完了（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
+              const cut = progresses.some((p) => p?.timedOut)
+              setStatus(`${exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
           } else if (m.type === 'error') {
@@ -266,9 +272,14 @@ export function SearchTab({ state }: { state: AppState }) {
         <div className="svt-split">
           <div className="svt-split-main">
             {sorted.length > 0 && (
-              <Section title={`結果（${sorted.length} 件）`}>
+              <Section title={showAll ? `結果（${sorted.length} 件）` : `結果（パレート ${front.length} 件／全 ${sorted.length} 件）`}>
+                {sorted.length > front.length && (
+                  <label className="muted">
+                    <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> パレート以外の解も表示
+                  </label>
+                )}
                 <ResultTable sort={sort} onSort={onSort}>
-                  {sorted.slice(0, shown).map((s, i) => (
+                  {listed.slice(0, shown).map((s, i) => (
                     <SolutionCard
                       key={s.signature}
                       sol={s}
@@ -278,7 +289,23 @@ export function SearchTab({ state }: { state: AppState }) {
                     />
                   ))}
                 </ResultTable>
-                {shown < sorted.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+                {shown < listed.length && <button onClick={() => setShown((n) => n + 20)}>さらに表示</button>}
+              </Section>
+            )}
+            {sorted.length > 0 && (
+              <Section title="項目ごとの最良（別枠）">
+                <p className="muted">{bests.length === 1 ? 'どの項目でも、この解が最良です。' : bests.map((b, i) => `#${i + 1}：${b.criteria.map((c) => CRITERION_LABEL[c]).join('・')}`).join(' ／ ')}</p>
+                <ResultTable>
+                  {bests.map((b, i) => (
+                    <SolutionCard
+                      key={`best:${b.sol.signature}`}
+                      sol={b.sol}
+                      rank={i + 1}
+                      active={plan?.sol.signature === b.sol.signature}
+                      onPlan={() => setPlan((cur) => (cur?.sol.signature === b.sol.signature ? null : { sol: b.sol }))}
+                    />
+                  ))}
+                </ResultTable>
               </Section>
             )}
             {rankedSuggestions.length > 0 && (

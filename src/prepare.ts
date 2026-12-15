@@ -101,6 +101,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       skillSeconds: state.settings.skillSeconds,
       punchSeconds: state.settings.punchSeconds,
       timeLimitMs: state.settings.timeLimitSec * 1000,
+      exhaustiveLimitMs: (state.settings.exhaustiveLimitMin ?? 10) * 60_000,
       maxResults: state.settings.maxResults,
       criteria: state.settings.criteria,
       allowOrderChange: state.settings.allowOrderChange,

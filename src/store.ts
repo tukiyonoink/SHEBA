@@ -56,6 +56,8 @@ export interface Settings {
   skillSeconds: number
   punchSeconds: number
   timeLimitSec: number
+  /** 全件探索の制限時間（分。既定 10） */
+  exhaustiveLimitMin: number
   /** 並列に動かす Worker の数（0 = 自動） */
   workers: number
   maxResults: number
@@ -102,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   skillSeconds: 2,
   punchSeconds: 2,
   timeLimitSec: 30,
+  exhaustiveLimitMin: 10,
   workers: 0,
   maxResults: 100,
   criteria: ['turns', 'orderChange', 'time', 'skills', 'freeCe', 'npCount'],

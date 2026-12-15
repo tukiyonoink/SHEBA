@@ -24,8 +24,6 @@ const COMMON_SUPPORTS = [
   357, // スカサハ＝スカディ（ルーラー）
   37, // 諸葛孔明〔エルメロイⅡ世〕
   150, // マーリン
-  62, // 玉藻の前
-  373, // ククルカン
 ]
 
 export function ServantTab({

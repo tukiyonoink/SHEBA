@@ -111,6 +111,10 @@ export function SettingsTab({
             探索の制限時間（秒）
             <NumberInput value={s.timeLimitSec} min={5} max={3600} width={72} onChange={(v) => set({ timeLimitSec: v })} />
           </label>
+          <label title="全件探索の制限時間。既定は 10 分。時間内に調べ切れなかったときは「時間切れ」と出ます。">
+            全件探索の制限時間（分）
+            <NumberInput value={s.exhaustiveLimitMin ?? 10} min={1} max={1440} width={72} onChange={(v) => set({ exhaustiveLimitMin: v })} />
+          </label>
           <label title="探索を分けて同時に動かす数。0 なら端末に合わせて自動（パソコンは論理スレッド数 − 4、スマホは最大 3）">
             並列数（0 = 自動）
             <NumberInput value={s.workers ?? 0} min={0} max={32} width={64} onChange={(v) => set({ workers: v })} />

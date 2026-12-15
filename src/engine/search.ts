@@ -35,6 +35,8 @@ export interface SearchSettings extends SimOptions {
   skillSeconds: number
   punchSeconds: number
   timeLimitMs: number
+  /** 全件探索の制限時間（ミリ秒。既定 10 分） */
+  exhaustiveLimitMs?: number
   maxResults: number
   criteria: Criterion[]
   /** 礼装スキルのオーダーチェンジを使う編成も探す */
@@ -115,6 +117,8 @@ export interface SearchProgress {
   found: number
   elapsedMs: number
   done: boolean
+  /** 全件探索が制限時間に達して打ち切られた（未完了） */
+  timedOut?: boolean
   /** 足切りで落とした編成の数（理由別）。全件探索で、解が無いことの確認に使う */
   cuts?: { cost: number; damage: number; supply: number }
 }
@@ -381,6 +385,48 @@ export function computeMetrics(plan: Plan, sim: SimResult, settings: SearchSetti
     seconds,
     turns: sim.turns.length,
   }
+}
+
+/** 評価項目の値（小さいほど良い） */
+export function criterionValue(m: Metrics, c: Criterion): number {
+  switch (c) {
+    case 'orderChange': return m.orderChange
+    case 'time': return m.seconds
+    case 'skills': return m.skills
+    case 'freeCe': return -m.freeCe + (m.supportCe ? 0.5 : 0)
+    case 'npCount': return m.npCount
+    case 'turns': return m.turns
+  }
+}
+
+/** a が b に勝っている（すべての項目で同じかよく、1 つ以上で厳密によい） */
+export function dominates(a: Metrics, b: Metrics, criteria: Criterion[]): boolean {
+  let better = false
+  for (const c of criteria) {
+    const d = criterionValue(a, c) - criterionValue(b, c)
+    if (d > EPS) return false
+    if (d < -EPS) better = true
+  }
+  return better
+}
+
+/** パレート解：他のどの解にも勝たれていない解だけ。同じ値の解は全部残す */
+export function paretoFront<T extends { metrics: Metrics }>(sols: T[], criteria: Criterion[]): T[] {
+  return sols.filter((s) => !sols.some((o) => o !== s && dominates(o.metrics, s.metrics, criteria)))
+}
+
+/** 項目ごとの最良の解（別枠）。同じ解が複数の項目で最良なら、まとめて項目を返す */
+export function bestPerCriterion<T extends { metrics: Metrics }>(sols: T[], criteria: Criterion[]): { sol: T; criteria: Criterion[] }[] {
+  const out: { sol: T; criteria: Criterion[] }[] = []
+  for (const c of criteria) {
+    let best: T | undefined
+    for (const s of sols) if (!best || criterionValue(s.metrics, c) < criterionValue(best.metrics, c) - EPS || (Math.abs(criterionValue(s.metrics, c) - criterionValue(best.metrics, c)) <= EPS && compareSolutions(s.metrics, best.metrics, criteria) < 0)) best = s
+    if (!best) continue
+    const hit = out.find((o) => o.sol === best)
+    if (hit) hit.criteria.push(c)
+    else out.push({ sol: best, criteria: [c] })
+  }
+  return out
 }
 
 export function compareSolutions(a: Metrics, b: Metrics, criteria: Criterion[]): number {
@@ -904,6 +950,39 @@ export class Planner {
     return []
   }
 
+  /**
+   * 成功プランの各スキルの使用を、結果が変わらない範囲でできるだけ後のターンへずらす（遅延正規化）。
+   * 手番だけ違う同じ意味の解を 1 つにまとめるため（人が手で組む手順にも近い）。
+   * 成功のまま・評価項目（スキル数・演出時間など）が同じなら採用する。
+   */
+  lateShift(plan: Plan): { plan: Plan; res: SimResult } {
+    let cur = cloneplan(plan)
+    let res = this.run(cur)
+    if (!res.ok) return { plan: cur, res }
+    const settings = this.input.settings
+    const same = (a: Plan, ra: SimResult, b: Plan, rb: SimResult) => JSON.stringify(computeMetrics(a, ra, settings)) === JSON.stringify(computeMetrics(b, rb, settings))
+    let changed = true
+    while (changed) {
+      changed = false
+      const order = cur.skillUses.map((_, i) => i).sort((x, y) => cur.skillUses[y].turn - cur.skillUses[x].turn)
+      for (const i of order) {
+        // 戦闘が終わったターンより後ろへは動かさない（実行されない手になるため）
+        for (let t = res.turns.length; t > cur.skillUses[i].turn; t--) {
+          const p = cloneplan(cur)
+          p.skillUses[i] = { ...p.skillUses[i], turn: t }
+          const r = this.run(p)
+          if (r.ok && same(cur, res, p, r)) {
+            cur = p
+            res = r
+            changed = true
+            break
+          }
+        }
+      }
+    }
+    return { plan: cur, res }
+  }
+
   /** 成功プランから不要なスキル・礼装・マスター礼装を取り除く */
   minimize(plan: Plan): { plan: Plan; res: SimResult } {
     let cur = cloneplan(plan)
@@ -1351,7 +1430,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const started = Date.now()
   const { settings } = input
   const full = !!settings.exhaustive
-  const T = full ? Infinity : settings.timeLimitMs
+  const T = full ? (settings.exhaustiveLimitMs ?? 600_000) : settings.timeLimitMs
   const maxResults = full ? Infinity : settings.maxResults
   const cuts = { cost: 0, damage: 0, supply: 0 }
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
@@ -1420,6 +1499,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     found: solutions.length,
     elapsedMs: Date.now() - started,
     done,
+    ...(full && Date.now() - started > T ? { timedOut: true } : {}),
     cuts: { ...cuts },
   })
   const due = () => {
@@ -1467,7 +1547,11 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       settings.allowCardWave ? (actor, wave, st) => cardFor(units, st, actor, wave) : undefined,
     )
 
-  const record = function* (plan: Plan, res: SimResult): Generator<Solution> {
+  const record = function* (plan0: Plan, res0: SimResult): Generator<Solution> {
+    // 全件探索は、手番だけ違う同じ意味の解を 1 つにまとめる（スキルの使用を後ろへずらした形に揃える）
+    const shifted = full ? planner.lateShift(plan0) : { plan: plan0, res: res0 }
+    const plan = shifted.plan
+    const res = shifted.res
     const sig = planSignature(plan)
     if (seen.has(sig)) return
     seen.add(sig)
