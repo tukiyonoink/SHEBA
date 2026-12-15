@@ -1,7 +1,8 @@
 // 探索木（デバッグ用）：探索に使ったサーヴァントを 1 騎選ぶと、その騎を含む編成と、ビームサーチの手の木を見られる。
-// 木は左から右へ広がる。ノードを押すと子を開閉する。
-import { useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+// 木は左から右へ広がる。ノードを押すと子を開閉する。ノードの位置は自前で計算し、辺は SVG の曲線で描く（ライブラリなし）。
+// 「T」は通算の経過ターン、ウェーブは敵の波。ビームの手はウェーブごとに色を変える。
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { FAIL_LABEL } from '../engine/trace'
 import type { TraceNode, TraceParty, TraceSolve } from '../engine/trace'
 import { Face } from './common'
@@ -18,6 +19,12 @@ type Tone = 'root' | 'ok' | 'warn' | 'bad' | 'mute' | 'step'
 interface TNode {
   key: string
   label: ReactNode
+  /** ホバーで出す全文 */
+  text?: string
+  /** ノードの上に出す小さな見出し（「T1・Wave 1」など） */
+  badge?: string
+  /** ウェーブ（1 始まり）。あればそのウェーブの色になる */
+  wave?: number
   sub?: string
   tone: Tone
   /** 進み具合（0〜1）。あればノードの背景に帯で出す */
@@ -30,32 +37,13 @@ interface TNode {
 const STATUS_LABEL = { cost: 'コスト超過', damage: '火力不足', supply: 'NP 不足' } as const
 const PAGE = 30
 
-function Branch({ node }: { node: TNode }) {
-  const [open, setOpen] = useState(!!node.open)
-  const kids = open && node.kids ? node.kids() : []
-  const style = node.progress !== undefined ? ({ '--p': `${Math.round(node.progress * 100)}%` } as React.CSSProperties) : undefined
-  return (
-    <div className="tree-branch">
-      <button className={`tree-node tone-${node.tone} ${node.progress !== undefined ? 'has-progress' : ''}`} style={style} onClick={() => node.kids && setOpen((o) => !o)}>
-        <span className="tree-label">{node.label}</span>
-        {node.sub && <span className="tree-sub">{node.sub}</span>}
-        {node.kids && <span className="tree-caret">{open ? '◀' : '▶'}</span>}
-      </button>
-      {kids.length > 0 && (
-        <div className="tree-kids">
-          {kids.map((k) => (
-            <div className="tree-kid" key={k.key}>
-              <Branch node={k} />
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
+/** ウェーブの色（色相）。ウェーブ番号から決める */
+const WAVE_HUES = [212, 28, 150, 285, 345, 55]
+const waveColor = (w: number) => `hsl(${WAVE_HUES[(w - 1) % WAVE_HUES.length]} 72% 52%)`
+const waveColor2 = (w: number) => `hsl(${(WAVE_HUES[(w - 1) % WAVE_HUES.length] + 40) % 360} 78% 58%)`
 
 /** ビームサーチの木を TNode にする。成功があれば成功までの道を、なければ一番進んだ手までの道を、最初から開く */
-function beamTree(solve: TraceSolve, keyPrefix: string): TNode | null {
+function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[]): TNode | null {
   const nodes = solve.nodes
   if (!nodes.length) return null
   const kids = new Map<number, TraceNode[]>()
@@ -67,9 +55,16 @@ function beamTree(solve: TraceSolve, keyPrefix: string): TNode | null {
     const children = kids.get(n.id) ?? []
     const sub = n.success ? '成功' : `${Math.round(n.progress * 100)}%${n.fail ? ` ${FAIL_LABEL[n.fail] ?? n.fail}` : ''}`
     const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
+    // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
+    const m = /^T(\d+) (.*)$/.exec(n.move)
+    const turn = m ? Number(m[1]) : undefined
+    const wave = turn !== undefined ? (turnWaves[turn - 1] ?? turn) : undefined
     return {
       key: `${keyPrefix}:${n.id}`,
-      label: n.move,
+      label: m ? m[2] : n.move,
+      text: `${n.move}\n${sub}${dropped}`,
+      badge: turn !== undefined ? `T${turn}・Wave ${wave}` : undefined,
+      wave,
       sub: sub + dropped,
       tone: n.success ? 'ok' : 'step',
       progress: n.success ? 1 : n.progress,
@@ -80,8 +75,8 @@ function beamTree(solve: TraceSolve, keyPrefix: string): TNode | null {
   return make(nodes[0])
 }
 
-function solveNode(s: TraceSolve, key: string): TNode {
-  const tree = beamTree(s, key)
+function solveNode(s: TraceSolve, key: string, turnWaves: number[]): TNode {
+  const tree = beamTree(s, key, turnWaves)
   const sub = s.ok
     ? tree
       ? `成功（手 ${s.nodes.length}${s.truncated ? '＋省略' : ''}）`
@@ -91,7 +86,8 @@ function solveNode(s: TraceSolve, key: string): TNode {
       : '解なし（最大限の支援で届かず）'
   return {
     key,
-    label: `宝具担当 ${s.label}`,
+    badge: '宝具担当',
+    label: s.label,
     sub,
     tone: s.ok ? 'ok' : 'warn',
     kids: tree ? () => [tree] : undefined,
@@ -99,10 +95,130 @@ function solveNode(s: TraceSolve, key: string): TNode {
   }
 }
 
-export function SearchTree({ parties, units, overflow, version }: { parties: TraceParty[]; units: TraceUnit[]; overflow: number; version: number }) {
+// ---- 配置と描画 ----
+const NODE_W = 236
+const NODE_H = 78
+const GAP_X = 60
+const GAP_Y = 12
+
+interface Laid {
+  node: TNode
+  depth: number
+  y: number
+  kids: Laid[]
+}
+
+function layout(node: TNode, depth: number, isOpen: (n: TNode) => boolean, cursor: { y: number }): Laid {
+  const kids = isOpen(node) && node.kids ? node.kids() : []
+  if (!kids.length) {
+    const y = cursor.y
+    cursor.y += NODE_H + GAP_Y
+    return { node, depth, y, kids: [] }
+  }
+  const ks = kids.map((k) => layout(k, depth + 1, isOpen, cursor))
+  return { node, depth, y: (ks[0].y + ks[ks.length - 1].y) / 2, kids: ks }
+}
+
+const TONE_COLOR: Record<Exclude<Tone, 'step'>, [string, string]> = {
+  root: ['var(--accent)', 'var(--accent)'],
+  ok: ['#2e9e5b', '#5fd08a'],
+  warn: ['#c98a1b', '#f0b74a'],
+  bad: ['var(--danger)', '#ff9a9a'],
+  mute: ['var(--line)', 'var(--line)'],
+}
+function colorsOf(n: TNode): [string, string] {
+  if (n.tone === 'ok' && n.wave === undefined) return TONE_COLOR.ok
+  if (n.wave !== undefined) return n.tone === 'ok' ? [TONE_COLOR.ok[0], waveColor(n.wave)] : [waveColor(n.wave), waveColor2(n.wave)]
+  if (n.tone === 'step') return ['var(--accent)', '#a78bfa']
+  return TONE_COLOR[n.tone]
+}
+
+function flatten(l: Laid, out: Laid[] = []): Laid[] {
+  out.push(l)
+  for (const k of l.kids) flatten(k, out)
+  return out
+}
+
+function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boolean>; onToggle: (n: TNode, open: boolean) => void }) {
+  const isOpen = (n: TNode) => over.get(n.key) ?? !!n.open
+  const laid = layout(root, 0, isOpen, { y: 0 })
+  // 選んだときに、根のノードが見える位置までスクロールしておく（木が縦に長いと、根が画面の外になるため）
+  const ref = useRef<HTMLDivElement>(null)
+  const rootY = laid.y
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement
+    if (box) box.scrollTop = Math.max(0, rootY - box.clientHeight / 2 + NODE_H / 2)
+    // 選び直したとき（key が変わって作り直されたとき）だけ。開閉では動かさない
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const all = flatten(laid)
+  const maxDepth = Math.max(...all.map((l) => l.depth))
+  const width = (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
+  const height = Math.max(...all.map((l) => l.y)) + NODE_H
+  const x = (d: number) => d * (NODE_W + GAP_X)
+  const edges: { id: string; d: string; x1: number; x2: number; c1: string; c2: string }[] = []
+  for (const l of all)
+    for (const k of l.kids) {
+      const x1 = x(l.depth) + NODE_W
+      const x2 = x(k.depth)
+      const y1 = l.y + NODE_H / 2
+      const y2 = k.y + NODE_H / 2
+      const mx = (x1 + x2) / 2
+      edges.push({ id: `${l.node.key}>${k.node.key}`, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, x1, x2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0] })
+    }
+  return (
+    <div ref={ref} className="tree-canvas" style={{ width, height }}>
+      <svg className="tree-edges" width={width} height={height}>
+        <defs>
+          {edges.map((e, i) => (
+            <linearGradient key={e.id} id={`tg${i}`} gradientUnits="userSpaceOnUse" x1={e.x1} y1="0" x2={e.x2} y2="0">
+              <stop offset="0" style={{ stopColor: e.c1 }} />
+              <stop offset="1" style={{ stopColor: e.c2 }} />
+            </linearGradient>
+          ))}
+        </defs>
+        {edges.map((e, i) => (
+          <path key={e.id} d={e.d} stroke={`url(#tg${i})`} />
+        ))}
+      </svg>
+      {all.map((l) => {
+        const n = l.node
+        const [c1, c2] = colorsOf(n)
+        const open = isOpen(n)
+        const style = { left: x(l.depth), top: l.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2, ...(n.progress !== undefined ? { '--p': `${Math.round(n.progress * 100)}%` } : {}) } as CSSProperties
+        return (
+          <button key={n.key} className={`tn ${n.kids ? 'has-kids' : ''} ${n.tone === 'mute' ? 'is-mute' : ''}`} style={style} title={n.text ?? (typeof n.label === 'string' ? n.label : undefined)} onClick={() => n.kids && onToggle(n, !open)}>
+            {n.badge && <span className="tn-badge">{n.badge}</span>}
+            <span className="tn-label">{n.label}</span>
+            {n.sub && <span className="tn-sub">{n.sub}</span>}
+            {n.kids && <span className={`tn-caret ${open ? 'open' : ''}`}>›</span>}
+            {n.progress !== undefined && <span className="tn-bar" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function SearchTree({
+  parties,
+  units,
+  overflow,
+  version,
+  turnWaves,
+}: {
+  parties: TraceParty[]
+  units: TraceUnit[]
+  overflow: number
+  version: number
+  /** 通算の経過ターン（1 始まり）→ ウェーブ（1 始まり）の対応。ターン t のウェーブは turnWaves[t - 1] */
+  turnWaves: number[]
+}) {
   const [sel, setSel] = useState('')
   const [limit, setLimit] = useState(PAGE)
+  const [over, setOver] = useState<Map<string, boolean>>(new Map())
   const byKey = useMemo(() => new Map(units.map((u) => [u.key, u])), [units])
+  const waveList = useMemo(() => [...new Set(turnWaves)], [turnWaves])
 
   // 各騎が入った編成の数
   const counts = useMemo(() => {
@@ -142,11 +258,12 @@ export function SearchTree({ parties, units, overflow, version }: { parties: Tra
       if (!list.length) continue
       groups.push({
         key: `cut:${st}`,
-        label: `足切り：${STATUS_LABEL[st]}`,
+        badge: '足切り',
+        label: STATUS_LABEL[st],
         sub: `${list.length.toLocaleString()} 件`,
         tone: 'bad',
         kids: () => [
-          ...list.slice(0, PAGE).map((p) => ({ key: `cut:${st}:${p.id}`, label: partyLabel(p), sub: p.note, tone: 'mute' as const })),
+          ...list.slice(0, PAGE).map((p) => ({ key: `cut:${st}:${p.id}`, label: partyLabel(p), text: partyLabel(p), sub: p.note, tone: 'mute' as const })),
           ...(list.length > PAGE ? [{ key: `cut:${st}:more`, label: `他 ${(list.length - PAGE).toLocaleString()} 件`, tone: 'mute' as const }] : []),
         ],
       })
@@ -155,18 +272,21 @@ export function SearchTree({ parties, units, overflow, version }: { parties: Tra
       const shownList = through.slice(0, limit)
       groups.unshift({
         key: 'through',
-        label: '足切りを通った編成',
-        sub: `${through.length.toLocaleString()} 件（解あり ${through.filter(solved).length.toLocaleString()}）`,
+        badge: '足切りを通過',
+        label: `${through.length.toLocaleString()} 件の編成`,
+        sub: `解あり ${through.filter(solved).length.toLocaleString()} 件`,
         tone: 'ok',
         open: true,
         kids: () => [
           ...shownList.map((p, i) => ({
             key: `p:${p.id}`,
+            badge: '編成',
             label: partyLabel(p),
+            text: partyLabel(p),
             sub: `${solved(p) ? '解あり' : '解なし'}${p.note ? `・${p.note}` : ''}`,
             tone: solved(p) ? ('ok' as const) : ('warn' as const),
             open: i === 0 && solved(p),
-            kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`)),
+            kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves)),
           })),
           ...(through.length > limit ? [{ key: 'through:more', label: `他 ${(through.length - limit).toLocaleString()} 件`, tone: 'mute' as const }] : []),
         ],
@@ -176,16 +296,17 @@ export function SearchTree({ parties, units, overflow, version }: { parties: Tra
       key: `root:${sel}`,
       label: (
         <span className="tree-root-label">
-          <Face src={u?.face} size={28} />
+          <Face src={u?.face} size={26} />
           {u?.name ?? sel}
         </span>
       ),
+      text: u?.name ?? sel,
       sub: `編成 ${mine.length.toLocaleString()} 件`,
       tone: 'root',
       open: true,
       kids: () => groups,
     }
-  }, [sel, mine, byKey, limit])
+  }, [sel, mine, byKey, limit, turnWaves])
 
   return (
     <div className="search-tree">
@@ -197,6 +318,7 @@ export function SearchTree({ parties, units, overflow, version }: { parties: Tra
             onChange={(e) => {
               setSel(e.target.value)
               setLimit(PAGE)
+              setOver(new Map())
             }}
           >
             <option value="">選んでください</option>
@@ -211,9 +333,19 @@ export function SearchTree({ parties, units, overflow, version }: { parties: Tra
         {tree && mine.filter((p) => p.status === 'viable').length > limit && <button onClick={() => setLimit((n) => n + PAGE)}>通った編成をさらに表示</button>}
         <span className="muted">記録した編成 {parties.length.toLocaleString()} 件{overflow ? `（上限で ${overflow.toLocaleString()} 件は省略）` : ''}</span>
       </div>
+      {waveList.length > 0 && (
+        <div className="tree-legend">
+          <span className="muted">T は通算の経過ターン</span>
+          {waveList.map((w) => (
+            <span key={w} className="tree-chip" style={{ '--c1': waveColor(w), '--c2': waveColor2(w) } as CSSProperties}>
+              Wave {w}
+            </span>
+          ))}
+        </div>
+      )}
       {tree ? (
         <div className="tree-scroll">
-          <Branch key={tree.key} node={tree} />
+          <Canvas key={tree.key} root={tree} over={over} onToggle={(n, open) => setOver((m) => new Map(m).set(n.key, open))} />
         </div>
       ) : (
         <p className="muted">サーヴァントを選ぶと、その騎を含む編成の探索結果と、ビームサーチの手の木が出ます。ノードを押すと開閉します。</p>

@@ -8,6 +8,7 @@ import { prepareSearch } from '../prepare'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
 import type { TraceParty } from '../engine/trace'
+import { isCarry } from '../engine/types'
 import { Face, Section } from './common'
 import { SearchTree } from './SearchTree'
 import type { TraceUnit } from './SearchTree'
@@ -46,6 +47,8 @@ export function SearchTab({ state }: { state: AppState }) {
   const [presetSize, setPresetSize] = useState<number>(4)
   const [traceView, setTraceView] = useState<{ parties: TraceParty[]; overflow: number; version: number } | null>(null)
   const [traceUnits, setTraceUnits] = useState<TraceUnit[]>([])
+  // 通算の経過ターン（1 始まり）→ ウェーブ（1 始まり）。最後の Wave を複数ターンで戦うときは、続きのターンが同じウェーブになる
+  const [traceWaves, setTraceWaves] = useState<number[]>([])
   const traceParties = useRef<TraceParty[]>([])
   const traceOverflow = useRef<number[]>([])
   const stopWorkers = () => {
@@ -100,6 +103,10 @@ export function SearchTab({ state }: { state: AppState }) {
       const prepared = await prepareSearch(presetSize ? debugPresetState(state, presetSize) : state, setStatus)
       const input = { ...prepared, settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize } }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
+      {
+        let w = 0
+        setTraceWaves(input.quest.waves.map((_, i) => (isCarry(input.quest, i) ? w : ++w)))
+      }
       setTraceUnits([...input.owned, ...input.supports].map((u) => ({ key: u.key, name: u.name, face: u.face, support: u.isSupport })))
       stopWorkers()
       const count = workerCount(state.settings.workers)
@@ -252,7 +259,7 @@ export function SearchTab({ state }: { state: AppState }) {
       </Section>
       {traceView && (
         <Section title="探索木（デバッグ）">
-          <SearchTree parties={traceView.parties} units={traceUnits} overflow={traceView.overflow} version={traceView.version} />
+          <SearchTree parties={traceView.parties} units={traceUnits} overflow={traceView.overflow} version={traceView.version} turnWaves={traceWaves} />
         </Section>
       )}
       {(sorted.length > 0 || rankedSuggestions.length > 0) && (
