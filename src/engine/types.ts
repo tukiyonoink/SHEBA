@@ -106,6 +106,8 @@ export interface SkillSpec {
   owner: 'svt' | 'mc'
   slot: number // 0-based
   name: string
+  /** スキルのアイコン（Atlas の画像 URL） */
+  icon?: string
   cooldown: number
   effects: Effect[]
   /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */

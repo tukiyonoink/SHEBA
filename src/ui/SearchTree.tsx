@@ -4,7 +4,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { FAIL_LABEL } from '../engine/trace'
-import type { TraceNode, TraceParty, TraceSolve } from '../engine/trace'
+import type { MoveInfo, TraceNode, TraceParty, TraceSolve } from '../engine/trace'
 import { Face } from './common'
 
 export interface TraceUnit {
@@ -37,13 +37,86 @@ interface TNode {
 const STATUS_LABEL = { cost: 'コスト超過', damage: '火力不足', supply: 'NP 不足' } as const
 const PAGE = 30
 
+/** 騎の key → 顔画像・名前の引き当て（画面の部品に渡す） */
+type Lookup = Map<string, TraceUnit>
+
+function Who({ k, lookup, size = 24 }: { k: string; lookup: Lookup; size?: number }) {
+  const u = lookup.get(k)
+  return (
+    <span className="tn-who" title={u?.name ?? k}>
+      <Face src={u?.face} size={size} />
+    </span>
+  )
+}
+
+/** 編成：前衛 3 騎の顔と、控えの顔（「｜」の右） */
+function PartyFaces({ keys, lookup }: { keys: string[]; lookup: Lookup }) {
+  return (
+    <span className="tn-faces">
+      {keys.map((k, i) => (
+        <span key={`${k}${i}`} className="tn-face-wrap">
+          {i === 3 && <span className="tn-sep">｜</span>}
+          <Who k={k} lookup={lookup} size={28} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** 宝具担当の並び：ウェーブごとに、撃つ騎の顔（複数なら「+」でつなぐ）。撃たないウェーブは — */
+function OrderFaces({ order, lookup }: { order: string[][]; lookup: Lookup }) {
+  return (
+    <span className="tn-faces">
+      {order.map((o, w) => (
+        <span key={w} className="tn-face-wrap">
+          {w > 0 && <span className="tn-sep">→</span>}
+          {o.length ? o.map((k, i) => <Who key={`${k}${i}`} k={k} lookup={lookup} size={26} />) : <span className="tn-sep">—</span>}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** 足した手：[動かす騎の顔] [スキル画像] S1 →[対象の顔]。スキル画像が無ければ S1 だけ */
+function MoveView({ info, lookup }: { info: MoveInfo; lookup: Lookup }) {
+  if (info.ce) {
+    return (
+      <span className="tn-move">
+        <span className="tn-skill">礼装</span>
+        <span className="tn-skill-name">{info.ce.name}</span>
+        <span className="tn-sep">→</span>
+        <Who k={info.ce.unit} lookup={lookup} />
+      </span>
+    )
+  }
+  return (
+    <span className="tn-move">
+      {info.actor === 'mc' ? <Face src={info.actorIcon} size={26} /> : info.actor && <Who k={info.actor} lookup={lookup} size={26} />}
+      {info.skillIcon && <img className="tn-skill-ico" src={info.skillIcon} width={24} height={24} loading="lazy" alt="" />}
+      <span className="tn-skill">S{(info.slot ?? 0) + 1}</span>
+      {info.target && (
+        <>
+          <span className="tn-sep">→</span>
+          <Who k={info.target} lookup={lookup} />
+        </>
+      )}
+      {info.swap && (
+        <>
+          <span className="tn-sep">⇄</span>
+          <Who k={info.swap} lookup={lookup} />
+        </>
+      )}
+    </span>
+  )
+}
+
 /** ウェーブの色（色相）。ウェーブ番号から決める */
 const WAVE_HUES = [212, 28, 150, 285, 345, 55]
 const waveColor = (w: number) => `hsl(${WAVE_HUES[(w - 1) % WAVE_HUES.length]} 72% 52%)`
 const waveColor2 = (w: number) => `hsl(${(WAVE_HUES[(w - 1) % WAVE_HUES.length] + 40) % 360} 78% 58%)`
 
 /** ビームサーチの木を TNode にする。成功があれば成功までの道を、なければ一番進んだ手までの道を、最初から開く */
-function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[]): TNode | null {
+function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], lookup: Lookup): TNode | null {
   const nodes = solve.nodes
   if (!nodes.length) return null
   const kids = new Map<number, TraceNode[]>()
@@ -57,11 +130,11 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[]): TN
     const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
     // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
     const m = /^T(\d+) (.*)$/.exec(n.move)
-    const turn = m ? Number(m[1]) : undefined
+    const turn = n.info?.turn ?? (m ? Number(m[1]) : undefined)
     const wave = turn !== undefined ? (turnWaves[turn - 1] ?? turn) : undefined
     return {
       key: `${keyPrefix}:${n.id}`,
-      label: m ? m[2] : n.move,
+      label: n.info ? <MoveView info={n.info} lookup={lookup} /> : m ? m[2] : n.move,
       text: `${n.move}\n${sub}${dropped}`,
       badge: turn !== undefined ? `T${turn}・Wave ${wave}` : undefined,
       wave,
@@ -75,8 +148,8 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[]): TN
   return make(nodes[0])
 }
 
-function solveNode(s: TraceSolve, key: string, turnWaves: number[]): TNode {
-  const tree = beamTree(s, key, turnWaves)
+function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Lookup): TNode {
+  const tree = beamTree(s, key, turnWaves, lookup)
   const sub = s.ok
     ? tree
       ? `成功（手 ${s.nodes.length}${s.truncated ? '＋省略' : ''}）`
@@ -87,7 +160,8 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[]): TNode {
   return {
     key,
     badge: '宝具担当',
-    label: s.label,
+    label: s.order ? <OrderFaces order={s.order} lookup={lookup} /> : s.label,
+    text: `宝具担当 ${s.label}`,
     sub,
     tone: s.ok ? 'ok' : 'warn',
     kids: tree ? () => [tree] : undefined,
@@ -252,6 +326,7 @@ export function SearchTree({
       const bench = p.units.slice(3).map(name).join('・')
       return `${front}${bench ? ` ｜控え ${bench}` : ''}`
     }
+    const partyView = (p: TraceParty) => <PartyFaces keys={p.units} lookup={byKey} />
     const groups: TNode[] = []
     for (const st of ['cost', 'damage', 'supply'] as const) {
       const list = cut[st]
@@ -263,7 +338,7 @@ export function SearchTree({
         sub: `${list.length.toLocaleString()} 件`,
         tone: 'bad',
         kids: () => [
-          ...list.slice(0, PAGE).map((p) => ({ key: `cut:${st}:${p.id}`, label: partyLabel(p), text: partyLabel(p), sub: p.note, tone: 'mute' as const })),
+          ...list.slice(0, PAGE).map((p) => ({ key: `cut:${st}:${p.id}`, label: partyView(p), text: partyLabel(p), sub: p.note, tone: 'mute' as const })),
           ...(list.length > PAGE ? [{ key: `cut:${st}:more`, label: `他 ${(list.length - PAGE).toLocaleString()} 件`, tone: 'mute' as const }] : []),
         ],
       })
@@ -281,12 +356,12 @@ export function SearchTree({
           ...shownList.map((p, i) => ({
             key: `p:${p.id}`,
             badge: '編成',
-            label: partyLabel(p),
+            label: partyView(p),
             text: partyLabel(p),
             sub: `${solved(p) ? '解あり' : '解なし'}${p.note ? `・${p.note}` : ''}`,
             tone: solved(p) ? ('ok' as const) : ('warn' as const),
             open: i === 0 && solved(p),
-            kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves)),
+            kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves, byKey)),
           })),
           ...(through.length > limit ? [{ key: 'through:more', label: `他 ${(through.length - limit).toLocaleString()} 件`, tone: 'mute' as const }] : []),
         ],
@@ -296,8 +371,7 @@ export function SearchTree({
       key: `root:${sel}`,
       label: (
         <span className="tree-root-label">
-          <Face src={u?.face} size={26} />
-          {u?.name ?? sel}
+          <Face src={u?.face} size={40} />
         </span>
       ),
       text: u?.name ?? sel,

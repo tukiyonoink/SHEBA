@@ -332,6 +332,14 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tn-caret { position: absolute; right: 8px; top: 50%; margin-top: -10px; font-size: 1.1rem; line-height: 1; color: var(--c1); transition: transform 0.15s; }
 .tn-caret.open { transform: rotate(90deg); }
 .tn-bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--c1) var(--p), color-mix(in srgb, var(--c1) 18%, transparent) var(--p)); }
+.tn-move, .tn-faces { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+.tn-face-wrap { display: inline-flex; align-items: center; gap: 3px; }
+.tn-who { display: inline-flex; }
+.tn-who .face, .tn-move .face { border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
+.tn-skill-ico { border-radius: 5px; }
+.tn-skill { font-weight: 700; font-size: 0.85rem; }
+.tn-skill-name { font-weight: 600; font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn-sep { color: var(--muted); font-size: 0.8rem; }
 .tree-root-label { display: inline-flex; align-items: center; gap: 8px; }
 .tree-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; }
 .tree-chip { padding: 1px 10px; border-radius: 999px; border: 2px solid transparent; font-size: 0.75rem; font-weight: 600; color: var(--c1);

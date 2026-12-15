@@ -11,7 +11,7 @@ import { applySwap, initialFront, npLeaveOf, stepNps } from './front'
 import type { FrontState } from './front'
 import { groupEnd, groupSize, inGroup, isCarry } from './types'
 import type { BuffEffect, CeSpec, Effect, McSpec, QuestSpec, Relations, SimOptions, SkillSpec, UnitSpec } from './types'
-import { Tracer, moveLabel } from './trace'
+import { Tracer, moveInfo, moveLabel } from './trace'
 import type { TraceBatch, TraceParty } from './trace'
 
 /** 宝具担当の並びの説明（例: 「A / A+B / —」。宝具を撃たない wave は —） */
@@ -980,7 +980,7 @@ export class Planner {
           const r = this.run(p)
           if (r.ok) {
             successes.push(p)
-            tr?.node({ parent: node.tid ?? -1, iter: iter + 1, move: moveLabel(node.plan, p), progress: r.progress, fail: '', success: true })
+            tr?.node({ parent: node.tid ?? -1, iter: iter + 1, move: moveLabel(node.plan, p), info: moveInfo(node.plan, p), progress: r.progress, fail: '', success: true })
           } else if (r.failKind !== 'cooldown' && r.failKind !== 'invalid') {
             const better = r.progress > node.res.progress + EPS
             // 同じ位置（または少し後ろ）で止まる手も、少しだけ続けて許す。途中で別のスキルを足して初めて効く手がある
@@ -998,7 +998,7 @@ export class Planner {
         for (const n of next.slice(beamWidth)) tr.drop(n.tid ?? -1)
         for (const n of beam) {
           const parent = n.tid ?? -1
-          n.tid = tr.node({ parent, iter: iter + 1, move: moveLabel(n.from!, n.plan), progress: n.res.progress, fail: n.res.failKind ?? '', success: false })
+          n.tid = tr.node({ parent, iter: iter + 1, move: moveLabel(n.from!, n.plan), info: moveInfo(n.from!, n.plan), progress: n.res.progress, fail: n.res.failKind ?? '', success: false })
         }
       }
     }
@@ -1551,7 +1551,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       if (Date.now() - started > regularLimit) break
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
       const tp = viableRec.get(party)
-      const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder)) : null
+      const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder), npOrder.map((o) => o.map((i) => party[i]?.key ?? ''))) : null
       const results = planner.solve(base)
       if (ts) ts.ok = results.length > 0
       tracer?.end()
@@ -1717,7 +1717,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           for (const npOrder of assigns.slice(0, full ? assigns.length : 6)) {
             if (Date.now() - started > deadline) return
             const base: Plan = { units, ces: units.map(() => null), mc: arr.mc ?? null, npOrder, skillUses: arr.oc ? [arr.oc] : [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
-            const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder)) : null
+            const ts = tp ? tracer!.begin(tp, npLabel(units, npOrder), npOrder.map((o) => o.map((i) => units[i]?.key ?? ''))) : null
             const results = planner.solve(base)
             if (ts) ts.ok = results.length > 0
             tracer?.end()

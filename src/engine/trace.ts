@@ -5,6 +5,25 @@ import type { Plan } from './battle'
 export type TraceStatus = 'cost' | 'damage' | 'supply' | 'viable'
 
 /** ビームサーチの 1 手（残ったもの・成功したもの。落とした手は親の `dropped` に数だけ持つ） */
+/** 足した手の中身（画面で画像にするための情報。説明文は move） */
+export interface MoveInfo {
+  /** 通算の経過ターン（スキルの手のみ） */
+  turn?: number
+  /** スキルを使った騎の key。マスター礼装は 'mc' */
+  actor?: string
+  /** マスター礼装のアイコン */
+  actorIcon?: string
+  /** スキル番号（0 始まり） */
+  slot?: number
+  skillIcon?: string
+  /** 対象の騎の key */
+  target?: string
+  /** オーダーチェンジで入る騎の key */
+  swap?: string
+  /** 礼装を付ける手のとき、礼装の名前と付ける騎の key */
+  ce?: { name: string; unit: string }
+}
+
 export interface TraceNode {
   id: number
   /** 親の id（根は -1） */
@@ -13,6 +32,7 @@ export interface TraceNode {
   iter: number
   /** 足した手（根は「出発点」） */
   move: string
+  info?: MoveInfo
   /** 進み具合（0〜1。倒せた wave の割合） */
   progress: number
   /** 失敗の種類（成功なら空） */
@@ -26,6 +46,8 @@ export interface TraceNode {
 export interface TraceSolve {
   /** 宝具担当の並び（例: 「A / A + B」） */
   label: string
+  /** 宝具担当の並び（ウェーブごとの騎の key。撃たないウェーブは空） */
+  order?: string[][]
   nodes: TraceNode[]
   /** 記録の上限で、木の一部が省かれている */
   truncated: boolean
@@ -83,6 +105,22 @@ export function moveLabel(parent: Plan, child: Plan): string {
   return '?'
 }
 
+/** 親のプランから子のプランで足された手の、画像用の情報 */
+export function moveInfo(parent: Plan, child: Plan): MoveInfo | undefined {
+  if (child.skillUses.length > parent.skillUses.length) {
+    const u = child.skillUses[child.skillUses.length - 1]
+    const target = u.target !== undefined ? child.units[u.target]?.key : undefined
+    const swap = u.swapIn !== undefined ? child.units[u.swapIn]?.key : undefined
+    if (u.actor === 'mc')
+      return { turn: u.turn, actor: 'mc', actorIcon: child.mc?.icon, slot: u.slot, skillIcon: child.mc?.skills[u.slot]?.icon, ...(target ? { target } : {}), ...(swap ? { swap } : {}) }
+    const unit = child.units[u.actor]
+    return { turn: u.turn, actor: unit?.key, slot: u.slot, skillIcon: unit?.skills[u.slot]?.icon, ...(target ? { target } : {}), ...(swap ? { swap } : {}) }
+  }
+  for (let i = 0; i < child.ces.length; i++)
+    if (child.ces[i] !== parent.ces[i]) return { ce: { name: child.ces[i]?.name ?? '', unit: child.units[i]?.key ?? '' } }
+  return undefined
+}
+
 export class Tracer {
   private out: TraceParty[] = []
   private nextParty = 0
@@ -123,8 +161,8 @@ export class Tracer {
 
   // ---- ビームサーチの記録 ----
 
-  begin(party: TraceParty, label: string): TraceSolve {
-    const s: TraceSolve = { label, nodes: [], truncated: false, ok: false }
+  begin(party: TraceParty, label: string, order?: string[][]): TraceSolve {
+    const s: TraceSolve = { label, ...(order ? { order } : {}), nodes: [], truncated: false, ok: false }
     party.solves.push(s)
     this.cur = s
     return s
