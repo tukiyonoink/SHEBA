@@ -73,8 +73,8 @@ export function slimFunc(f: NiceFunction): NiceFunction {
       ckSelfIndv: b.ckSelfIndv.map((t) => ({ id: t.id, name: t.name })),
       ckOpIndv: b.ckOpIndv.map((t) => ({ id: t.id, name: t.name })),
       script: b.script,
-      // バフ自身が持つ特性のうち、バフ固有のもの（2000 番台。マイフェアソルジャーの 2873 など。他のバフの発動条件になる）だけ残す
-      vals: (b.vals ?? []).filter((t) => t.id >= 2000 && t.id < 3000).map((t) => ({ id: t.id, name: t.name })),
+      // バフ自身が持つ特性（マイフェアソルジャーの 2873 など。働いている間、持ち主の特性になる）
+      vals: (b.vals ?? []).map((t) => ({ id: t.id, name: t.name })),
     })),
     svals: f.svals,
     svals2: f.svals2,

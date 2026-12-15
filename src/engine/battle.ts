@@ -59,6 +59,8 @@ interface ActiveBuff {
   relations?: RelationOverride[]
   /** このバフが付いている間、保持者が持つ特性 */
   grants?: number[]
+  /** subIndividuality：働いている間、この特性を外す */
+  revokes?: number[]
 }
 
 interface UnitState {
@@ -212,10 +214,17 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.min(Math.max(v, lo), hi)
 }
 
-function withField(traits: Set<number>, field: Set<number>, buffs: ActiveBuff[] = [], turn = 0): Set<number> {
+/** 元の特性に、働いているバフが付与（grants）・除去（revokes）する特性を反映する */
+function effTraits(traits: Set<number>, buffs: ActiveBuff[], turn: number): Set<number> {
   const s = new Set(traits)
-  for (const t of field) s.add(t)
   for (const b of buffs) if (b.grants && b.until >= turn && b.count !== 0) for (const t of b.grants) s.add(t)
+  for (const b of buffs) if (b.revokes && b.until >= turn && b.count !== 0) for (const t of b.revokes) s.delete(t)
+  return s
+}
+
+function withField(traits: Set<number>, field: Set<number>, buffs: ActiveBuff[] = [], turn = 0): Set<number> {
+  const s = effTraits(traits, buffs, turn)
+  for (const t of field) s.add(t)
   return s
 }
 
@@ -234,8 +243,8 @@ interface AttackParams {
   crit: boolean
 }
 
-function attackTraits(u: UnitState, p: AttackParams): Set<number> {
-  const s = new Set(u.traits)
+function attackTraits(u: UnitState, p: AttackParams, turn: number): Set<number> {
+  const s = effTraits(u.traits, u.buffs, turn)
   s.add(CARD_TRAIT[p.card])
   s.add(p.isNp ? CARD_TRAIT.np : 4008)
   return s
@@ -268,12 +277,13 @@ function classTriangle(u: UnitState, e: EnemyState, rel: Relations, selfT: Set<n
 
 /** 攻撃 1 回分の計算条件を、バフ・相性から組み立てる（最低乱数） */
 function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, used: Set<ActiveBuff>) {
-  const selfT = attackTraits(u, p)
+  const selfT = attackTraits(u, p, ctx.turn)
   const holderT = withField(u.traits, ctx.field, u.buffs, ctx.turn)
   const enemyHolderT = withField(e.traits, ctx.field, e.buffs, ctx.turn)
   const t = ctx.turn
-  const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, e.traits, holderT, t, used)
-  const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, e.traits, selfT, enemyHolderT, t)
+  const enemyT = effTraits(e.traits, e.buffs, t)
+  const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, enemyT, holderT, t, used)
+  const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, enemyT, selfT, enemyHolderT, t)
 
   // カードのダメージ補正は commandAtk（upCommandatk / upCommandall）、
   // NP 獲得の補正は commandNpAtk（upCommandnp / upCommandall）
@@ -467,7 +477,7 @@ export class Battle {
     }
     if (e.kind === 'leave') {
       for (const i of allyTargets()) {
-        if (!traitOk(this.units[i].traits, e.targetTraits)) continue
+        if (!traitOk(this.units[i].traits, e.targetTraits, this.units[i].buffs)) continue
         if (e.timing === 'immediate') this.leave(i, e.mode)
         else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
         else this.pendingLeaves.push({ unit: i, mode: e.mode, value: e.value, due: t + e.turns - 1 })
@@ -479,11 +489,6 @@ export class Battle {
       return
     }
     const b = e as BuffEffect
-    if (b.buffType === 'addIndividuality') {
-      // 特性の付与（蛇女房の「1 回使った」目印など）
-      for (const i of allyTargets()) this.units[i].traits.add(b.value)
-      return
-    }
     if (b.buffType === 'fieldChange') {
       if (b.rate < 1000) return
       for (const tr of b.fieldTraits ?? []) {
@@ -514,6 +519,9 @@ export class Battle {
       count: b.count,
       cond: b.cond,
       ...(b.grants ? { grants: b.grants } : {}),
+      // 特性の付与・除去（Value = 特性 ID。蛇女房の「1 回使った」目印など）。期間・対象（敵も可）は普通のバフと同じ
+      ...(b.buffType === 'addIndividuality' ? { grants: [...(b.grants ?? []), b.value] } : {}),
+      ...(b.buffType === 'subIndividuality' ? { revokes: [b.value] } : {}),
     }
     if (b.target === 'enemy' || b.target === 'enemyAll') {
       const targets =
@@ -522,12 +530,12 @@ export class Battle {
           : enemyTarget
             ? [enemyTarget]
             : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
-      for (const en of targets) if (traitOk(en.traits, b.targetTraits)) en.buffs.push({ ...active })
+      for (const en of targets) if (traitOk(en.traits, b.targetTraits, en.buffs)) en.buffs.push({ ...active })
       return
     }
     for (const i of allyTargets()) {
       const u = this.units[i]
-      if (!traitOk(u.traits, b.targetTraits)) continue
+      if (!traitOk(u.traits, b.targetTraits, u.buffs)) continue
       u.buffs.push({ ...active })
     }
   }
@@ -605,7 +613,7 @@ export class Battle {
     const u = this.units[actor]
     const t = this.ctx.turn
     const holderT = withField(u.traits, this.ctx.field)
-    const npTraits = new Set(u.traits)
+    const npTraits = effTraits(u.traits, u.buffs, t)
     npTraits.add(CARD_TRAIT[u.spec.np.card])
     npTraits.add(CARD_TRAIT.np)
     const used = new Set<ActiveBuff>()
@@ -632,7 +640,7 @@ export class Battle {
       stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
       const targets = e.target === 'enemyAll' ? this.aliveEnemies() : stTarget ? [stTarget] : []
       for (const en of targets) {
-        const superCorr = e.superTrait !== undefined && en.traits.has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
+        const superCorr = e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
         const atk = computeAttack(
           u,
           en,
@@ -650,12 +658,12 @@ export class Battle {
           used,
         )
         if (!rec.buffs) {
-          const selfT = attackTraits(u, { card: u.spec.np.card, isNp: true } as AttackParams)
+          const selfT = attackTraits(u, { card: u.spec.np.card, isNp: true } as AttackParams, t)
           const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
           const enemyHolderT = withField(en.traits, this.ctx.field, en.buffs, t)
           rec.buffs = [
-            ...u.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, selfT, en.traits, holderT)).map((b) => ({ side: 'self' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
-            ...en.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, en.traits, selfT, enemyHolderT)).map((b) => ({ side: 'enemy' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+            ...u.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, selfT, effTraits(en.traits, en.buffs, t), holderT)).map((b) => ({ side: 'self' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+            ...en.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, effTraits(en.traits, en.buffs, t), selfT, enemyHolderT)).map((b) => ({ side: 'enemy' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
           ]
         }
         const hpBefore = en.hp
