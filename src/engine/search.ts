@@ -49,6 +49,11 @@ export interface SearchSettings extends SimOptions {
    * 全員を許容育成まで強化した状態でも探し、必要な強化だけに絞って提案する。
    */
   exhaustive?: boolean
+  /**
+   * フェイズ 1-2：宝具火力 DB を使う。探索の開始時に騎ごとの「出せる最大の宝具火力」（wave ごと。特攻が敵に効くかも持つ）を 1 回計算し、
+   * 編成を調べる前に「どの wave も撃てる騎がいない編成」を落とす（足切り理由 `db`）。OFF（1-1）は従来どおり。解は同じになるはず
+   */
+  npDb?: boolean
   /** 探索木を記録する（デバッグ用。`SearchInput.onTrace` に送る） */
   trace?: boolean
   /** 解が見つからなかったとき、自動で追加探索（許容育成まで上げて探す）を行う。既定 OFF（ボタンで行える） */
@@ -145,7 +150,7 @@ export interface SearchProgress {
   /** 全件探索が制限時間に達して打ち切られた（未完了） */
   timedOut?: boolean
   /** 足切りで落とした編成の数（理由別）。全件探索で、解が無いことの確認に使う */
-  cuts?: { cost: number; damage: number; supply: number }
+  cuts?: { cost: number; damage: number; supply: number; db?: number }
 }
 
 const EPS = 1e-9
@@ -266,6 +271,35 @@ function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: Se
   const worst = rec ? Math.min(...rec.targets.map((t) => (t.hp > 0 ? t.damage / t.hp : Infinity))) : 1
   const r = Number.isFinite(worst) ? worst : 1
   return alive === 0 ? Math.max(1, r) : Math.min(0.95, r)
+}
+
+/** 宝具火力 DB：騎ごとの最大の宝具火力（探索の開始時に 1 回だけ作る） */
+export interface NpDb {
+  /** 騎 → wave ごとの最大の与ダメージ/HP（全スキル・最強礼装・最良の支援込み）の最小値 */
+  margin: Map<UnitSpec, number>
+  /** 宝具に特攻（特性・クラス相性以外の倍率）があり、クエストの敵のどれかに当たるか */
+  special: Map<UnitSpec, boolean>
+  /** どの wave も、宝具で倒せる見込みの騎が編成にいるか */
+  covers(party: UnitSpec[], waves: number): boolean
+}
+function buildNpDb(input: SearchInput, ok: Map<UnitSpec, boolean[]>, margin: Map<UnitSpec, number>): NpDb {
+  const enemies = input.quest.waves.flat()
+  const special = new Map<UnitSpec, boolean>()
+  for (const u of [...input.owned, ...input.supports]) {
+    const effs = u.np.effectsByOc.flat()
+    special.set(
+      u,
+      effs.some((e) => e.kind === 'damage' && e.superTrait !== undefined && enemies.some((en) => en.traits.includes(e.superTrait as number))),
+    )
+  }
+  return {
+    margin,
+    special,
+    covers: (party, waves) => {
+      for (let w = 0; w < waves; w++) if (!party.some((u) => ok.get(u)?.[w])) return false
+      return true
+    },
+  }
 }
 
 /** 礼装プールから、上限チェック用に「ATK 最大・各効果の最大値」を合成した仮想礼装を作る */
@@ -1673,7 +1707,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const full = !!settings.exhaustive
   const T = full ? (settings.exhaustiveLimitMs ?? 600_000) : settings.timeLimitMs
   const maxResults = full ? Infinity : settings.maxResults
-  const cuts = { cost: 0, damage: 0, supply: 0 }
+  const cuts = { cost: 0, damage: 0, supply: 0, db: 0 }
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
   const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
   const planner = new Planner(input, cePool, input.supportCes)
@@ -1699,6 +1733,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     }
   }
   const possible = (u: UnitSpec, w: number) => attackerOk.get(u)?.[w] ?? false
+  /** 宝具火力 DB（フェイズ 1-2）：騎ごとの wave 別の最大の与ダメージ比と、特攻が当たる敵がいるか */
+  const npDb = settings.npDb && !settings.allowCardWave ? buildNpDb(input, attackerOk, attackerMargin) : null
   const canAttack = (u: UnitSpec) => attackerOk.get(u)?.some(Boolean) ?? false
 
   // 役に立たない騎（攻撃役にも支援役にもならない）は外し、強そうな順に並べる（時間切れでも有力な編成から調べられるように）
@@ -1851,6 +1887,13 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     if (unitsCost(party) > maxCost) {
       cuts.cost++
       tracer?.cut(keysOf(party), 'cost')
+      return
+    }
+    // 宝具火力 DB：どれかの wave を撃てる騎が編成にいなければ、宝具担当を決められない
+    if (npDb && !npDb.covers(party, waveCount)) {
+      cuts.db++
+      tracer?.cut(keysOf(party), 'damage')
+      noteCut(party)
       return
     }
     // 1 wave 目を倒せる攻撃役がいなければ、前衛としても控えありの編成の前衛としても使えない

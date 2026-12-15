@@ -72,6 +72,24 @@ describe('全件探索', () => {
     expect(last?.cuts).toBeDefined()
   })
 
+  it('宝具火力 DB（フェイズ 1-2）あり・なしで、解が同じ', () => {
+    const i = base(owned, hp, 0.9)
+    const sig = (npDb: boolean) => {
+      const r = run({ ...i, settings: { ...i.settings, exhaustive: true, npDb } })
+      return { sigs: r.sols.map((s) => s.signature).sort(), cuts: r.last?.cuts }
+    }
+    const a = sig(false)
+    const b = sig(true)
+    expect(b.sigs).toEqual(a.sigs)
+    expect(a.sigs.length).toBeGreaterThan(0)
+    // 解が無い入力でも同じ
+    const weak = [unit('A', 50), noise('N1'), noise('N2'), noise('N3')]
+    const w = base(weak, 80000, 0.9)
+    const r = run({ ...w, settings: { ...w.settings, exhaustive: true, npDb: true } })
+    expect(r.sols).toHaveLength(0)
+    expect(r.last?.done).toBe(true)
+  })
+
   it('編成コストの上限で落とした数が出る', () => {
     const costly = owned.map((u) => ({ ...u, cost: 60 }))
     const i = base(costly, hp, 0.9)

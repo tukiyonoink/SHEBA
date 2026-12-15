@@ -165,6 +165,7 @@ export function SearchTab({ state }: { state: AppState }) {
             cost: ps.reduce((n, p) => n + (p.cuts?.cost ?? 0), 0),
             damage: ps.reduce((n, p) => n + (p.cuts?.damage ?? 0), 0),
             supply: ps.reduce((n, p) => n + (p.cuts?.supply ?? 0), 0),
+            db: ps.reduce((n, p) => n + (p.cuts?.db ?? 0), 0),
           },
         }
       }
@@ -281,7 +282,7 @@ export function SearchTab({ state }: { state: AppState }) {
               <>
                 <br />
                 足切り（落とした組）：コスト {progress.cuts.cost.toLocaleString()}・ 火力不足 {progress.cuts.damage.toLocaleString()}・ NP
-                不足 {progress.cuts.supply.toLocaleString()}
+                不足 {progress.cuts.supply.toLocaleString()}{progress.cuts.db ? `・宝具火力 DB ${progress.cuts.db.toLocaleString()}` : ''}
               </>
             )}
           </p>

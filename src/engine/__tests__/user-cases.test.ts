@@ -204,7 +204,7 @@ const describeSol = (s: Solution, input: SearchInput) => {
         input.owned = input.owned.filter((u) => only.includes(u.svtId))
         input.supports = input.supports.filter((u) => only.includes(u.svtId))
       }
-      if (process.env.EXH) input.settings = { ...input.settings, exhaustive: true }
+      if (process.env.EXH) input.settings = { ...input.settings, exhaustive: true, npDb: !!process.env.NPDB }
       if (process.env.PARTY) {
         // PARTY="サポート名*/名前/名前" の編成を 1 つ指定して、Planner.solve を簡易・全件の設定で比べる（* が付くとサポート）
         const pick = (spec: string) => {

@@ -34,7 +34,7 @@ const sizes = (process.env.N ?? '3,4,5,6,7').split(',').map(Number)
       const t0 = Date.now()
       let sols = 0
       let last: SearchProgress | undefined
-      const settings = { ...input.settings, exhaustive, trace: true, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000 }
+      const settings = { ...input.settings, exhaustive, npDb: !!process.env.NPDB, trace: true, timeLimitMs: Number(process.env.LIMIT ?? 60) * 1000 }
       for (const r of searchParties({ ...input, settings, onTrace: (b) => parties.push(...b.parties) })) {
         if ('plan' in r) {
           sols++
