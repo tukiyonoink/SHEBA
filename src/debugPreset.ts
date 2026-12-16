@@ -18,15 +18,18 @@ export const DEBUG_SERVANTS: { svtId: number; name: string; npLevel: number; lev
 ]
 
 /** 選べるプリセット（3 = カーマ・リリス・ロウヒ、4 = 水着伊吹童子・キャストリア・サポートキャストリア・オベロン） */
-export const DEBUG_SIZES = [3, 4, 5, 6, 7] as const
+export const DEBUG_SIZES = [3, 4, 5, 6, 7, 8] as const
 const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
 const HAWAII5_NAMES = ['アーラシュ（宝具5・エアリアル・ドライブ・フォウ1180）', 'アルジュナ〔オルタ〕（宝具2・黒の聖杯・フォウ1000）', 'オベロン', '光のコヤンスカヤ', '光のコヤンスカヤ（サポート）']
 const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル（Lv120・フォウ3000）', 'オベロン']
 const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
-export const debugServantNames = (n: number) => (n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
-export const debugPresetLabel = (n: number) => (n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
+const POST5_NAMES = ['ヴァン・ゴッホ（アペンド2）', '謎の代行者C.I.E.L', '蘆屋道満（アペンド2）', 'ＢＢドバイ（水着BB）']
+export const debugServantNames = (n: number) => (n === 8 ? POST5_NAMES : n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
+export const debugPresetLabel = (n: number) => (n === 8 ? '4 騎（掲示板の投稿「混沌・悪 5 積み 3t 周回」：ゴッホ・シエル・道満・水着BB。ゴールデン相撲・戦闘服）' : n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
-  n === 7
+  n === 8
+    ? '全員 Lv90・フォウ 1000・宝具 1。スキルの「-」は Lv1（シエルは全部 Lv1）。礼装はゴールデン相撲（完凸 Lv100）、マスター礼装はカルデア戦闘服 Lv10。殴り判定・クリティカル・オーダーチェンジ・敵への即死を許可。投稿の再現は src/engine/__tests__/post-live.test.ts（今の SHEBA では解 0 件）。'
+    : n === 7
     ? '全員 Lv は聖杯なしの最大。スキルの「-」は Lv1。礼装は名探偵フォウムズ・エアリアル・ドライブ・黒の聖杯（完凸 Lv100）、マスター礼装は決戦用カルデア制服 Lv10、クラススコアはエクストラⅡ。エレシュキガルは Lv120・フォウ3000で、宝具を使わない支援役（好感度ゲージの宝具は未対応）。'
     : n === 5
     ? '礼装はエアリアル・ドライブ（完凸・Lv100）と黒の聖杯（完凸・Lv100）、マスター礼装は決戦用カルデア制服 Lv10。スキルは全員 10/10/10、Lv90（クラススコアは未設定）。'
@@ -156,6 +159,7 @@ function hawaii4State(state: AppState): AppState {
 
 /** プリセットの状態。ユーザーの設定は、並列数と制限時間だけ引き継ぐ */
 export function debugPresetState(state: AppState, n: number): AppState {
+  if (n === 8) return post5State(state)
   if (n === 7) return santa4State(state)
   if (n === 6) return hawaii6State(state)
   if (n === 5) return hawaii5State(state)
@@ -179,5 +183,43 @@ export function debugPresetState(state: AppState, n: number): AppState {
     quest: DEBUG_QUEST,
     customWaves: null,
     settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
+  }
+}
+
+/** 掲示板の投稿「混沌・悪 5 積み 3t 周回」（ゴッホ・シエル・道満＋水着BB）。ゴッホ・道満のアペンド 2 は Lv10（ゴッホのは投稿に無いが、無いと 1w で宝具を撃てない） */
+function post5State(state: AppState): AppState {
+  const own = (svtId: number, skills: ServantEntry['skills'], appends: ServantEntry['appends'] = [0, 0, 0, 0, 0]): ServantEntry => ({
+    ...newServantEntry(svtId, false, 1, 5),
+    uid: `debug-${svtId}`,
+    level: 90,
+    fou: 1000,
+    skills,
+    appends,
+  })
+  return {
+    ...state,
+    owned: [
+      own(2500600, [10, 10, 10], [0, 10, 0, 0, 0]), // ヴァン・ゴッホ
+      own(2300900, [1, 1, 1]), // 謎の代行者C.I.E.L
+      own(1001000, [10, 10, 10], [0, 10, 0, 0, 0]), // 蘆屋道満
+      own(2300600, [10, 10, 10]), // ＢＢドバイ
+    ],
+    supports: [],
+    ces: [{ uid: 'debug-ce-9401640', equipId: 9401640, mlb: true, limit: 4, count: 1, level: 100 }], // ゴールデン相撲
+    mcs: [{ mcId: 20, level: 10 }], // カルデア戦闘服
+    classBoards: [],
+    quest: DEBUG_QUEST,
+    customWaves: null,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      workers: state.settings.workers,
+      timeLimitSec: state.settings.timeLimitSec,
+      exhaustiveLimitMin: state.settings.exhaustiveLimitMin,
+      maxCost: 0,
+      allowPunch: true,
+      allowCrit: true,
+      allowOrderChange: true,
+      allowInstantDeath: true,
+    },
   }
 }
