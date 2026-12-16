@@ -60,6 +60,8 @@ export interface Settings {
   allowBrave: boolean
   /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許す。必要なカードが配られる前提 */
   allowCardWave?: boolean
+  /** 敵への即死（確殺のときだけ）を使う */
+  allowInstantDeath?: boolean
   /** 乱数（0.9〜1.1。既定は最低の 0.9） */
   randomRate: number
   maxNpPerWave: number
@@ -119,6 +121,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overkillRule: 2,
   allowBrave: false,
   allowCardWave: false,
+  allowInstantDeath: false,
   randomRate: 0.9,
   maxNpPerWave: 1,
   finalWaveTurns: 1,

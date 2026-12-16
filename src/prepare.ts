@@ -106,6 +106,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       extraTryMaxRate: !!state.settings.extraTryMaxRate,
       allowBrave: !!state.settings.allowBrave,
       allowCardWave: !!state.settings.allowCardWave,
+      allowInstantDeath: !!state.settings.allowInstantDeath,
       randomRate: state.settings.randomRate ?? 0.9,
       maxNpPerWave: state.settings.maxNpPerWave,
       skillSeconds: state.settings.skillSeconds,

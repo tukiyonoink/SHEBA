@@ -105,7 +105,21 @@ export interface LeaveEffect {
   optional?: boolean
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect
+/**
+ * 敵への即死（instantDeath / forceInstantDeath）。設定 allowInstantDeath が ON のときだけ働き、確殺のときだけ倒す。
+ * 成功率 = rate（1000 = 100%）＋使用者の即死成功率アップ、通常の即死はさらに敵の deathRate（即死率）を掛ける。
+ * 1000 以上なら確殺（敵の耐性は deathRate 以外は 0 とみなす）、未満なら効かない扱い。
+ */
+export interface KillEffect {
+  kind: 'kill'
+  target: 'enemy' | 'enemyAll'
+  rate: number
+  /** forceInstantDeath（敵の即死率を無視する） */
+  force: boolean
+  targetTraits: number[]
+}
+
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
@@ -200,6 +214,8 @@ export interface EnemySpec {
   attribute: string
   traits: number[]
   hp: number
+  /** 即死率（1000 = 100%。Atlas の enemy.deathRate。不明なら省略＝即死は効かない扱い） */
+  deathRate?: number
   /** NP 獲得補正（1000 = 1.0倍） */
   tdRate: number
   face?: string
@@ -256,4 +272,6 @@ export interface SimOptions {
   allowBrave?: boolean
   /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許すか（配られたカードは問わない前提） */
   allowCardWave?: boolean
+  /** 敵への即死（確殺のときだけ）を使うか */
+  allowInstantDeath?: boolean
 }

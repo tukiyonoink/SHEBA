@@ -154,6 +154,8 @@ export interface QuestEnemy {
   deckId: number
   name: string
   hp: number
+  /** 即死率（1000 = 100%） */
+  deathRate?: number
   lv: number
   svt: { id: number; name: string; className: string; attribute: string; face?: string }
   traits: Trait[]

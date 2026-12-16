@@ -53,6 +53,10 @@ export function SettingsTab({
             <input type="checkbox" checked={s.allowCardWave ?? false} onChange={(e) => set({ allowCardWave: e.target.checked })} />
             宝具を撃たない wave（通常カード 3 枚＋Extra Attack）も探す（必要なカードが配られる前提）
           </label>
+          <label title="即死効果（スキル・宝具）を持つサーヴァントがいるとき、敵を即死させて倒せるものとして探します。成功率（宝具・スキルの即死率 × 敵の即死率）が 100% になる確殺のときだけ倒し、確殺にならない場合は効かないものとして扱います。">
+            <input type="checkbox" checked={s.allowInstantDeath ?? false} onChange={(e) => set({ allowInstantDeath: e.target.checked })} />
+            敵への即死を使う（確殺のときだけ。確殺にならなければ効かない扱い）
+          </label>
           <label>
             <input
               type="checkbox"

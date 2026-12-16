@@ -1,0 +1,60 @@
+// 敵への即死：設定 ON のときだけ、確殺（成功率 100% 以上）なら倒す。
+import { describe, expect, it } from 'vitest'
+import { simulate } from '../battle'
+import type { Plan } from '../battle'
+import type { Effect, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
+import { functionToEffects } from '../parse'
+import type { NiceFunction } from '../../data/atlasTypes'
+
+const rel: Relations = {
+  classAttackRate: { saber: 1000 },
+  classRelation: { saber: { saber: 1000 } },
+  attributeRelation: { earth: { earth: 1000 } },
+}
+const base = { allowPunch: false, allowCrit: false, overkillOnKillingHit: false }
+const kill = (rate: number, force = false, target: 'enemy' | 'enemyAll' = 'enemyAll'): Effect => ({ kind: 'kill', target, rate, force, targetTraits: [] })
+const skill = (effects: Effect[]): SkillSpec => ({ owner: 'svt', slot: 0, name: 's', cooldown: 5, effects, relevant: true, needsTarget: false })
+function unit(skills: SkillSpec[], npEffects: Effect[] = []): UnitSpec {
+  return {
+    key: 'u', svtId: 1, name: 'u', className: 'saber', attribute: 'earth', traits: [], atk: 1000, isSupport: false,
+    cards: ['arts', 'buster', 'quick'], cardHits: { arts: [100], buster: [100], quick: [100] }, cardNpGain: 100,
+    np: { name: 'np', card: 'arts', hits: [100], npGain: 0, effectsByOc: Array(5).fill(npEffects), damaging: false, aoe: true },
+    npLevel: 1, skills, passives: [{ kind: 'gainNp', target: 'self', value: 10000, rate: 1000, targetTraits: [] }], npSeconds: 10, hasCardFix: false,
+  }
+}
+const quest = (deathRate: number | undefined): QuestSpec => ({
+  name: 't', fieldTraits: [],
+  waves: [[1, 2].map(() => ({ name: 'e', className: 'saber', attribute: 'earth', traits: [], hp: 1_000_000, tdRate: 1000, ...(deathRate === undefined ? {} : { deathRate }) }))],
+})
+const run = (u: UnitSpec, q: QuestSpec, allow: boolean) => {
+  const plan: Plan = { units: [u], ces: [null], mc: null, npOrder: [[]], skillUses: u.skills.length ? [{ turn: 1, actor: 0, slot: 0 }] : [] }
+  return simulate(plan, q, rel, { ...base, allowInstantDeath: allow })
+}
+
+describe('敵への即死', () => {
+  it('設定 OFF なら効かない', () => {
+    expect(run(unit([skill([kill(1000)])]), quest(1000), false).ok).toBe(false)
+  })
+  it('確殺（成功率 × 即死率が 100%）なら倒せる', () => {
+    expect(run(unit([skill([kill(1000)])]), quest(1000), true).ok).toBe(true)
+  })
+  it('即死率が低い・不明なら確殺にならず効かない', () => {
+    expect(run(unit([skill([kill(1000)])]), quest(500), true).ok).toBe(false)
+    expect(run(unit([skill([kill(1000)])]), quest(undefined), true).ok).toBe(false)
+  })
+  it('成功率が足りなければ効かない。強制即死は敵の即死率を無視する', () => {
+    expect(run(unit([skill([kill(800)])]), quest(1000), true).ok).toBe(false)
+    expect(run(unit([skill([kill(1000, true)])]), quest(0), true).ok).toBe(true)
+  })
+  it('単体の即死は 1 体だけ倒す', () => {
+    expect(run(unit([skill([kill(1000, false, 'enemy')])]), quest(1000), true).ok).toBe(false)
+  })
+  it('宝具の即死も倒せる', () => {
+    const plan: Plan = { units: [unit([], [kill(1000)])], ces: [null], mc: null, npOrder: [[0]], skillUses: [] }
+    expect(simulate(plan, quest(1000), rel, { ...base, allowInstantDeath: true }).ok).toBe(true)
+  })
+  it('Atlas の instantDeath を敵対象の kill に変換する', () => {
+    const f = { funcType: 'instantDeath', funcTargetType: 'enemyAll', functvals: [] } as unknown as NiceFunction
+    expect(functionToEffects(f, { Rate: 1000 })).toEqual([{ kind: 'kill', target: 'enemyAll', rate: 1000, force: false, targetTraits: [] }])
+  })
+})

@@ -174,7 +174,9 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
   const ft = f.funcType
 
   if (ft === 'forceInstantDeath' || ft === 'instantDeath') {
-    // 味方側（自爆）だけ扱う。敵への即死は耐性で外れるので当てにしない
+    // 敵への即死：確殺のときだけ使う（設定 allowInstantDeath。戦闘側で判定）
+    if (target === 'enemy' || target === 'enemyAll')
+      return [{ kind: 'kill', target, rate, force: ft === 'forceInstantDeath', targetTraits }]
     if (target !== 'self' && target !== 'ptFirstOther' && target !== 'ptOne') return []
     return [{ kind: 'leave', target, mode: 'death', timing: 'immediate', turns: 1, targetTraits }]
   }
@@ -276,6 +278,8 @@ export function isRelevantEffect(e: Effect): boolean {
       return true
     case 'leave':
       return false
+    case 'kill':
+      return true
     case 'damage':
       return true
     case 'buff':

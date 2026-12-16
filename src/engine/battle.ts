@@ -514,6 +514,20 @@ export class Battle {
       }
       return
     }
+    if (e.kind === 'kill') {
+      if (!this.ctx.opts.allowInstantDeath) return
+      const src = this.units[source]
+      const up = src ? src.buffs.reduce((s, x) => (x.buffType === 'upGrantInstantdeath' && x.until >= t && x.count !== 0 ? s + x.value : s), 0) : 0
+      const targets = e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      for (const en of targets) {
+        if (en.hp <= 0 || !traitOk(en.traits, e.targetTraits, en.buffs)) continue
+        // 確殺（成功率 100% 以上）のときだけ倒す。敵の即死率が不明（undefined）なら効かない扱い
+        const chance = e.force ? e.rate + up : ((e.rate + up) * (en.spec.deathRate ?? 0)) / 1000
+        if (chance >= 1000) en.hp = 0
+      }
+      this.refillEnemies()
+      return
+    }
     if (e.kind === 'shortenSkill') {
       for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c) => c - e.value)
       return
@@ -675,7 +689,7 @@ export class Battle {
     let stTarget: EnemyState | undefined
     for (const e of effects) {
       if (e.kind !== 'damage') {
-        if (e.kind === 'buff' && e.target === 'enemy') {
+        if ((e.kind === 'buff' || e.kind === 'kill') && e.target === 'enemy') {
           stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
           this.applyEffect(e, actor, actor, false, stTarget)
         } else {

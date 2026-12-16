@@ -48,6 +48,7 @@ function enemyFromQuest(e: QuestEnemy): EnemySpec {
     attribute: e.svt.attribute,
     traits: e.traits.map((t) => t.id),
     hp: e.hp,
+    ...(typeof e.deathRate === 'number' ? { deathRate: e.deathRate } : {}),
     tdRate: e.serverMod?.tdRate ?? 1000,
     face: e.svt.face,
     ...(passives.length ? { passives } : {}),
