@@ -230,6 +230,17 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
       },
     ]
   }
+  if (ft === 'moveState') {
+    // 呪い解除（subState・特性 3026）で取り除いた呪いを自分に移す（ヴァン・ゴッホ S3）。ほかの状態の移動は未対応
+    const dep = (sval as { DependFunc?: { traitVals?: { id: number }[] } }).DependFunc
+    if (!dep?.traitVals?.some((t) => t.id === 3026)) return []
+    return [{ kind: 'buff', target: 'self', buffType: 'absorbCurse', value: 0, turn: 10, count: -1, rate, cond: buildCondition({ type: 'absorbCurse', ckSelfIndv: [], ckOpIndv: [] } as never), targetTraits: [] }]
+  }
+  if (ft === 'gainNpBuffIndividualSum') {
+    // 呪い（reduceHp）の数だけ NP を増やす。ほかの特性の数え上げは未対応（呪い以外は空）
+    const per = num(sval.Value, 0)
+    return per > 0 ? [{ kind: 'gainNp', target, value: per * 5, perCurse: per, rate, targetTraits }] : []
+  }
   if (ft === 'gainNp' || ft === 'lossNp') {
     return [{ kind: ft, target, value: num(sval.Value, 0), rate, targetTraits }]
   }

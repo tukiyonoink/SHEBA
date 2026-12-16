@@ -499,6 +499,12 @@ export class Battle {
       for (const i of allyTargets()) {
         const u = this.units[i]
         if (!traitOk(u.traits, e.targetTraits, u.buffs)) continue
+        if (e.perCurse !== undefined) {
+          // 呪い（reduceHp）の数だけ増える
+          const n = u.buffs.filter((x) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0).length
+          u.gauge = clamp(u.gauge + e.perCurse * n, 0, GAUGE_MAX)
+          continue
+        }
         u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
       }
       return
@@ -539,6 +545,23 @@ export class Battle {
         this.ctx.field.add(tr)
         this.fieldTemp.push({ trait: tr, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
       }
+      return
+    }
+    if (b.buffType === 'absorbCurse') {
+      // 自分以外の前衛と敵全体から呪い（reduceHp）を取り除き、その数だけ自分に付ける
+      if (b.rate < 1000) return
+      const src = this.units[source]
+      const isCurse = (x: ActiveBuff) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0
+      let n = 0
+      const take = (buffs: ActiveBuff[]) => {
+        const got = buffs.filter(isCurse)
+        n += got.length
+        return buffs.filter((x) => !isCurse(x))
+      }
+      for (const i of this.front) if (i !== source) this.units[i].buffs = take(this.units[i].buffs)
+      for (const en of this.aliveEnemies()) en.buffs = take(en.buffs)
+      const proto = src.buffs.find((x) => x.buffType === 'reduceHp') ?? { buffType: 'reduceHp', value: 100, until: t + b.turn - 1, count: -1, cond: b.cond }
+      for (let k = 0; k < n; k++) src.buffs.push({ ...proto, until: t + b.turn - 1 })
       return
     }
     if (b.buffType === 'charm' || b.buffType === 'confuse') {

@@ -62,6 +62,11 @@ export interface GaugeEffect {
   value: number // gainNp / lossNp は 1/100 % 単位（10000 = 100%）
   rate: number
   targetTraits: number[]
+  /**
+   * 「NP を〔呪い〕状態の数だけ増やす」（ヴァン・ゴッホ S1。gainNpBuffIndividualSum）：呪い 1 つあたりの獲得量。
+   * 使った時点で対象に付いている呪い（buffType 'reduceHp'）の数だけ増える。value は探索の上限見積もり用に、呪い最大 5 つ分を入れる。
+   */
+  perCurse?: number
 }
 
 export interface DamageEffect {
