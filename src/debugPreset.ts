@@ -11,7 +11,7 @@ export const DEBUG_QUEST_LABEL = 'オーディール・コール 常夏即売会
  * 固定のサーヴァント（探索に使う順）。スキル 10/10/10・アペンド 2 を Lv10。
  * Lv・フォウ・宝具レベルは、ユーザーが攻略手順の再現に使ったもの（ATK：カーマ 12619+1050、リリス 11971+2000、ロウヒ 16493+2000）。
  */
-const SERVANTS: { svtId: number; name: string; npLevel: number; level: number; fou: number }[] = [
+export const DEBUG_SERVANTS: { svtId: number; name: string; npLevel: number; level: number; fou: number }[] = [
   { svtId: 603700, name: 'カーマ', npLevel: 3, level: 100, fou: 1050 },
   { svtId: 405900, name: 'リリス〔水着〕', npLevel: 2, level: 90, fou: 2000 },
   { svtId: 705000, name: 'ロウヒ', npLevel: 5, level: 120, fou: 2000 },
@@ -23,7 +23,7 @@ const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グ�
 const HAWAII5_NAMES = ['アーラシュ（宝具5・エアリアル・ドライブ・フォウ1180）', 'アルジュナ〔オルタ〕（宝具2・黒の聖杯・フォウ1000）', 'オベロン', '光のコヤンスカヤ', '光のコヤンスカヤ（サポート）']
 const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル（Lv120・フォウ3000）', 'オベロン']
 const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
-export const debugServantNames = (n: number) => (n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : SERVANTS.slice(0, n).map((s) => s.name))
+export const debugServantNames = (n: number) => (n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
 export const debugPresetLabel = (n: number) => (n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
   n === 7
@@ -160,7 +160,7 @@ export function debugPresetState(state: AppState, n: number): AppState {
   if (n === 6) return hawaii6State(state)
   if (n === 5) return hawaii5State(state)
   if (n === 4) return hawaii4State(state)
-  const owned = SERVANTS.slice(0, n).map((s) => ({
+  const owned = DEBUG_SERVANTS.slice(0, n).map((s) => ({
     ...newServantEntry(s.svtId, false, s.npLevel, 5),
     uid: `debug-${s.svtId}`,
     level: s.level,

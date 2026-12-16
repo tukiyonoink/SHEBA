@@ -12,6 +12,7 @@ import type { AppState } from '../store'
 import type { EnemySpec } from '../engine/types'
 import { questFromPhase } from '../engine/quest'
 import { appmediaSearchUrl } from './links'
+import { DEBUG_QUEST, DEBUG_QUEST_LABEL, DEBUG_SERVANTS } from '../debugPreset'
 import { FilterChips } from './ServantGrid'
 import type { ReactNode } from 'react'
 import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from './common'
@@ -145,7 +146,9 @@ export function CalcTab({ state }: { state: AppState }) {
   const set = (p: Partial<Calc>) => setCalcs((l) => l.map((x, i) => (i === idx ? { ...x, ...p } : x)))
 
   const { data: rel } = useAsync(getRelations, [])
-  const waves = useEnemies(state)
+  const stateWaves = useEnemies(state)
+  const [debugWaves, setDebugWaves] = useState<EnemySpec[][] | null>(null)
+  const waves = debugWaves ?? stateWaves
   const [picking, setPicking] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [lvOpen, setLvOpen] = useState(false)
@@ -159,9 +162,9 @@ export function CalcTab({ state }: { state: AppState }) {
     }
   }, [c.svtId])
 
-  const enemyOf = (key: string): EnemySpec | undefined => {
+  const enemyOf = (key: string, ws: EnemySpec[][] = waves): EnemySpec | undefined => {
     const [w, i] = key.split('-').map(Number)
-    return waves[w]?.[i]
+    return ws[w]?.[i]
   }
   /** 敵を選んだときに入れる欄：クラス相性・天地人・特攻・敵 HP */
   const enemyFill = (cc: { className: string; attribute: string; superTrait: number | null; superCorr: number }, e: EnemySpec): Partial<Calc> => {
@@ -179,7 +182,7 @@ export function CalcTab({ state }: { state: AppState }) {
   }
 
   /** サーヴァント・Lv・宝具レベルから ATK・宝具倍率・カード・クラスを入れる */
-  const filled = (s: NiceServant, level: number, npLevel: number): Partial<Calc> => {
+  const filled = (s: NiceServant, level: number, npLevel: number, enemyKey = c.enemy, ws: EnemySpec[][] = waves): Partial<Calc> => {
     const u = buildUnit('calc', s, { level, npLevel, skillLevels: [10, 10, 10], appendLevels: [], fouAtk: 0 }, false, [])
     const d = u.np.effectsByOc[0]?.find((e) => e.kind === 'damage')
     const dd = d && d.kind === 'damage' ? d : null
@@ -193,8 +196,8 @@ export function CalcTab({ state }: { state: AppState }) {
       superCorr: dd?.superCorrection ?? 1000,
       ...(dd ? { rate: String(dd.multiplier / 10), spNp: '100' } : {}),
     }
-    const e = enemyOf(c.enemy)
-    if (e && c.enemy) Object.assign(p, enemyFill({ className: u.className, attribute: u.attribute, superTrait: p.superTrait ?? null, superCorr: p.superCorr ?? 1000 }, e))
+    const e = enemyOf(enemyKey, ws)
+    if (e && enemyKey) Object.assign(p, enemyFill({ className: u.className, attribute: u.attribute, superTrait: p.superTrait ?? null, superCorr: p.superCorr ?? 1000 }, e))
     return p
   }
   const pick = async (b: BasicServant) => {
@@ -204,6 +207,28 @@ export function CalcTab({ state }: { state: AppState }) {
     const s = await getServant(b.id)
     setSvt(s)
     if (c.auto) set({ svtId: b.id, name: b.name, face: b.face, level: String(lv), ...filled(s, lv, c.npLevel) })
+  }
+  /** デバッグ用：探索のデバッグプリセット（常夏即売会場・カーマ/リリス/ロウヒ）を、タブ 1〜3 に入れる */
+  const [presetBusy, setPresetBusy] = useState(false)
+  const loadDebug = async () => {
+    setPresetBusy(true)
+    try {
+      const ws = questFromPhase(await getQuestPhase(DEBUG_QUEST.questId, DEBUG_QUEST.phase)).waves
+      setDebugWaves(ws)
+      const next = await Promise.all(
+        DEBUG_SERVANTS.map(async (d, i) => {
+          const s = await getServant(d.svtId)
+          const b = (await getBasicServants()).find((x) => x.id === d.svtId)
+          const base = { ...EMPTY, svtId: d.svtId, name: b?.name ?? d.name, face: b?.face, level: String(d.level), npLevel: d.npLevel, fou: String(d.fou), enemy: '0-0' }
+          void i
+          return { ...base, ...filled(s, d.level, d.npLevel, '0-0', ws) } as Calc
+        }),
+      )
+      setCalcs((l) => l.map((x, i) => next[i] ?? x))
+      setIdx(0)
+    } finally {
+      setPresetBusy(false)
+    }
   }
   const refill = (p: Partial<Calc>) => {
     const next = { ...c, ...p }
@@ -278,6 +303,9 @@ export function CalcTab({ state }: { state: AppState }) {
                 リセット
               </button>
             </div>
+            <button onClick={loadDebug} disabled={presetBusy} title={`${DEBUG_QUEST_LABEL}・カーマ/リリス/ロウヒ をタブ 1〜3 に入れる`}>
+              デバッグプリセット
+            </button>
             {c.name && (
               <a href={appmediaSearchUrl(c.name)} target="_blank" rel="noreferrer">
                 {c.name}の詳細はこちら
