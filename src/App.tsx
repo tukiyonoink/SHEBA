@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSeedDefaults } from './seed'
 import { useAppState } from './store'
+import { CalcTab } from './ui/CalcTab'
 import { CeTab } from './ui/CeTab'
 import { MasterTab } from './ui/MasterTab'
 import { QuestTab } from './ui/QuestTab'
@@ -14,6 +15,7 @@ const TABS = [
   ['supports', 'サポート候補'],
   ['ces', '概念礼装'],
   ['master', 'マスター'],
+  ['calc', '手動計算'],
   ['settings', '設定'],
   ['search', '探索'],
 ] as const
@@ -45,6 +47,7 @@ export default function App() {
         {tab === 'supports' && <ServantTab state={state} update={update} mode="supports" />}
         {tab === 'ces' && <CeTab state={state} update={update} />}
         {tab === 'master' && <MasterTab state={state} update={update} />}
+        {tab === 'calc' && <CalcTab />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
         {tab === 'search' && <SearchTab state={state} />}
       </main>
