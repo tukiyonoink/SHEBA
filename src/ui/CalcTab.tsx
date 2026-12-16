@@ -1,14 +1,20 @@
 // 手動計算機：AppMedia の「宝具ダメージ計算ツール」と同じ項目を手で入れて、宝具ダメージを出す。
 // 式は探索と同じ src/engine/formula.ts（32bit 浮動小数・hit ごとの切り捨て）。サーヴァントを選ぶと ATK・宝具倍率・カード・クラスを自動入力できる。
 import { useEffect, useMemo, useState } from 'react'
-import { getBasicServants, getRelations, getServant } from '../data/atlas'
-import type { NiceServant } from '../data/atlasTypes'
+import { getBasicServants, getQuestPhase, getRelations, getServant } from '../data/atlas'
+import type { BasicServant, NiceServant } from '../data/atlasTypes'
 import { calcManual } from '../manualCalc'
 import type { ManualInput } from '../manualCalc'
 import type { AttackCard } from '../engine/formula'
 import { buildUnit } from '../engine/parse'
 import { defaultServantLevel } from '../store'
-import { CLASS_LABEL, CLASS_ORDER, Face, Section, useAsync } from './common'
+import type { AppState } from '../store'
+import type { EnemySpec } from '../engine/types'
+import { questFromPhase } from '../engine/quest'
+import { appmediaSearchUrl } from './links'
+import { FilterChips } from './ServantGrid'
+import type { ReactNode } from 'react'
+import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from './common'
 
 /** 入力欄はすべて文字列で持つ（空欄 = 0） */
 interface Calc extends ManualInput {
@@ -20,12 +26,19 @@ interface Calc extends ManualInput {
   npLevel: number
   className: string
   hp: string
+  /** 自分の属性・宝具の特攻（自動入力用） */
+  attribute: string
+  superTrait: number | null
+  superCorr: number
+  /** クエストの敵（"wave-番号"。空 = 選ばない） */
+  enemy: string
 }
 
 const EMPTY: Calc = {
   svtId: null, name: '', auto: true, level: '', npLevel: 5, atk: '', fou: '1000', ceAtk: '', rate: '', flat: '',
   className: '', card: 'buster', classAdv: '1', attrAdv: '1', atkUp: '', defDown: '', cardUp: '', cardDown: '',
   npUp: '', npDown: '', boost: false, special: '', specialRes: '', spNp: '100', power: '', hits: [100], hp: '',
+  attribute: '', superTrait: null, superCorr: 1000, enemy: '',
 }
 const KEY = 'sheba:calc:v1'
 const num = (s: string) => {
@@ -46,30 +59,96 @@ function load(): Calc[] {
 const CLASS_ADV = [
   ['0.5', '不利 ×0.5'],
   ['1', '等倍 ×1'],
-  ['1.2', '×1.2'],
-  ['1.5', '×1.5'],
+  ['1.2', '有利 ×1.2'],
+  ['1.5', '有利 ×1.5'],
   ['2', '有利 ×2'],
 ]
-const CE_ATK = [100, 1000, 2000, 2400]
-const FOU = [1000, 2000, 3000, 4000]
 
-export function CalcTab() {
+/** 簡易入力のボタン：押すと対応する欄に値を入れる（加算ではなく上書き） */
+const QUICK: { title: string; items: { label: string; set: Partial<Calc> }[] }[] = [
+  { title: 'フォウ', items: [1000, 2000, 3000].map((v) => ({ label: `+${v}`, set: { fou: String(v) } })) },
+  { title: '礼装 ATK', items: [100, 1000, 2000, 2400].map((v) => ({ label: `+${v}`, set: { ceAtk: String(v) } })) },
+  { title: '特攻バフ', items: [200, 50].map((v) => ({ label: `特攻 ${v}`, set: { special: String(v) } })) },
+  { title: '攻バフ', items: [40, 30, 20].map((v) => ({ label: `攻 ${v}`, set: { atkUp: String(v) } })) },
+  { title: '宝バフ', items: [30, 20].map((v) => ({ label: `宝 ${v}`, set: { npUp: String(v) } })) },
+  { title: '色バフ', items: [50, 30, 20].map((v) => ({ label: `色 ${v}`, set: { cardUp: String(v) } })) },
+  { title: 'そのほか', items: [{ label: 'グランド（ATK+1000）', set: { fou: '2000' } }, { label: '宝ブースト', set: { boost: true } }] },
+]
+
+/** 計算に使う敵（クエストまたは手入力の敵編成） */
+function useEnemies(state: AppState) {
+  const { data } = useAsync(async (): Promise<EnemySpec[][]> => {
+    if (state.customWaves?.length) return state.customWaves
+    if (!state.quest) return []
+    return questFromPhase(await getQuestPhase(state.quest.questId, state.quest.phase)).waves
+  }, [state.quest, state.customWaves])
+  return data ?? []
+}
+
+function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) => void; onClose: () => void }) {
+  const { data, loading } = useAsync(getBasicServants, [])
+  const [q, setQ] = useState('')
+  const [rarities, setRarities] = useState<number[]>([])
+  const [classes, setClasses] = useState<string[]>([])
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [onClose])
+  const list = useMemo(() => {
+    const query = q.trim()
+    return (data ?? [])
+      .filter((b) => !rarities.length || rarities.includes(b.rarity))
+      .filter((b) => !classes.length || classes.includes(CLASS_ORDER.includes(b.className) ? b.className : 'other'))
+      .filter((b) => !query || b.name.includes(query) || String(b.collectionNo) === query)
+      .sort((a, b) => a.collectionNo - b.collectionNo)
+      .slice(0, 300)
+  }, [data, q, rarities, classes])
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" role="dialog" aria-label="サーヴァントを選ぶ" onClick={(ev) => ev.stopPropagation()}>
+        <div className="modal-head">
+          <strong>サーヴァントを選ぶ</strong>
+          <button onClick={onClose}>閉じる</button>
+        </div>
+        <div className="svt-grid-wrap">
+          <div className="row wrap">
+            <FilterChips options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
+            <input autoFocus placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="row wrap">
+            <FilterChips
+              options={[...CLASS_ORDER.map((c): [string, ReactNode] => [c, CLASS_LABEL[c] ?? c]), ['other', 'その他']]}
+              value={classes}
+              onChange={setClasses}
+            />
+          </div>
+          {loading && <p className="muted">読み込み中…</p>}
+          <div className="svt-grid">
+            {list.map((b) => (
+              <button key={b.id} className="svt-tile" title={`No.${b.collectionNo} ${b.name}`} onClick={() => onPick(b)}>
+                <Face src={b.face} size={52} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function CalcTab({ state }: { state: AppState }) {
   const [calcs, setCalcs] = useState<Calc[]>(load)
   const [idx, setIdx] = useState(0)
   const c = calcs[idx]
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(calcs)), [calcs])
   const set = (p: Partial<Calc>) => setCalcs((l) => l.map((x, i) => (i === idx ? { ...x, ...p } : x)))
 
-  const { data: basics } = useAsync(getBasicServants, [])
   const { data: rel } = useAsync(getRelations, [])
-  const [query, setQuery] = useState('')
-  const found = useMemo(() => {
-    const q = query.trim()
-    if (!q || !basics) return []
-    return basics.filter((b) => b.name.includes(q) || String(b.collectionNo) === q).sort((a, b) => b.rarity - a.rarity || a.collectionNo - b.collectionNo).slice(0, 8)
-  }, [query, basics])
-
-  // 自動入力：サーヴァント・Lv・宝具レベルから ATK・宝具倍率・カード・クラスを入れる
+  const waves = useEnemies(state)
+  const [picking, setPicking] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [lvOpen, setLvOpen] = useState(false)
   const [svt, setSvt] = useState<NiceServant | null>(null)
   useEffect(() => {
     let live = true
@@ -79,24 +158,52 @@ export function CalcTab() {
       live = false
     }
   }, [c.svtId])
+
+  const enemyOf = (key: string): EnemySpec | undefined => {
+    const [w, i] = key.split('-').map(Number)
+    return waves[w]?.[i]
+  }
+  /** 敵を選んだときに入れる欄：クラス相性・天地人・特攻・敵 HP */
+  const enemyFill = (cc: { className: string; attribute: string; superTrait: number | null; superCorr: number }, e: EnemySpec): Partial<Calc> => {
+    const p: Partial<Calc> = { hp: String(e.hp) }
+    if (rel) {
+      if (cc.className) p.classAdv = String((rel.classRelation[cc.className]?.[e.className] ?? 1000) / 1000)
+      if (cc.attribute) p.attrAdv = String((rel.attributeRelation[cc.attribute]?.[e.attribute] ?? 1000) / 1000)
+    }
+    if (cc.superTrait !== null) p.spNp = String(e.traits.includes(cc.superTrait) ? cc.superCorr / 10 : 100)
+    return p
+  }
+  const pickEnemy = (key: string) => {
+    const e = enemyOf(key)
+    set({ enemy: key, ...(e && c.auto ? enemyFill(c, e) : e ? { hp: String(e.hp) } : {}) })
+  }
+
+  /** サーヴァント・Lv・宝具レベルから ATK・宝具倍率・カード・クラスを入れる */
   const filled = (s: NiceServant, level: number, npLevel: number): Partial<Calc> => {
     const u = buildUnit('calc', s, { level, npLevel, skillLevels: [10, 10, 10], appendLevels: [], fouAtk: 0 }, false, [])
     const d = u.np.effectsByOc[0]?.find((e) => e.kind === 'damage')
-    return {
+    const dd = d && d.kind === 'damage' ? d : null
+    const p: Partial<Calc> = {
       atk: String(u.atk),
       className: u.className,
+      attribute: u.attribute,
       card: u.np.card,
       hits: u.np.hits,
-      ...(d && d.kind === 'damage' ? { rate: String(d.multiplier / 10), ...(d.superCorrection ? { spNp: String(d.superCorrection / 10) } : { spNp: '100' }) } : {}),
+      superTrait: dd?.superTrait ?? null,
+      superCorr: dd?.superCorrection ?? 1000,
+      ...(dd ? { rate: String(dd.multiplier / 10), spNp: '100' } : {}),
     }
+    const e = enemyOf(c.enemy)
+    if (e && c.enemy) Object.assign(p, enemyFill({ className: u.className, attribute: u.attribute, superTrait: p.superTrait ?? null, superCorr: p.superCorr ?? 1000 }, e))
+    return p
   }
-  const pick = async (id: number, name: string, face: string, rarity: number) => {
-    setQuery('')
-    const lv = defaultServantLevel(rarity)
-    set({ svtId: id, name, face, level: String(lv) })
-    const s = await getServant(id)
+  const pick = async (b: BasicServant) => {
+    setPicking(false)
+    const lv = defaultServantLevel(b.rarity)
+    set({ svtId: b.id, name: b.name, face: b.face, level: String(lv) })
+    const s = await getServant(b.id)
     setSvt(s)
-    if (c.auto) set({ svtId: id, name, face, level: String(lv), ...filled(s, lv, c.npLevel) })
+    if (c.auto) set({ svtId: b.id, name: b.name, face: b.face, level: String(lv), ...filled(s, lv, c.npLevel) })
   }
   const refill = (p: Partial<Calc>) => {
     const next = { ...c, ...p }
@@ -104,195 +211,274 @@ export function CalcTab() {
   }
 
   const classRate = c.className ? rel?.classAttackRate[c.className] ?? 1000 : 1000
-  const r = (random: number) => calcManual(c, random, classRate)
-  const lo = r(900)
-  const mid = r(1000)
-  const hi = r(1100)
+  const calcOf = (x: Calc, random: number) => calcManual(x, random, x.className ? rel?.classAttackRate[x.className] ?? 1000 : 1000)
+  const lo = calcOf(c, 900)
   const hp = num(c.hp)
+  void classRate
 
-  const field = (label: string, key: keyof Calc, unit = '％', hint?: string) => (
-    <label className="calc-field" title={hint}>
-      <span>{label}</span>
-      <input type="number" inputMode="decimal" value={c[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Calc>)} />
-      <small>{unit}</small>
-    </label>
+  // 宝具レベルごとの倍率（選んだサーヴァントから）
+  const byLevel = useMemo(() => {
+    if (!svt) return []
+    const lv = Math.max(1, num(c.level) || 90)
+    return [1, 2, 3, 4, 5].map((n) => {
+      const f = filled(svt, lv, n)
+      return { n, rate: f.rate ?? c.rate, spNp: c.spNp }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [svt, c.level])
+
+  const reset = (k: keyof Calc) => set({ [k]: EMPTY[k] } as Partial<Calc>)
+  const val = (label: string, key: keyof Calc, unit = '％', hint?: string) => (
+    <>
+      <th title={hint}>{label}</th>
+      <td>
+        <span className="calc-cell">
+          <button className="calc-reset" title="リセット" onClick={() => reset(key)}>
+            ↺
+          </button>
+          <input type="number" inputMode="decimal" value={c[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Calc>)} />
+          {unit && <small>{unit}</small>}
+        </span>
+      </td>
+    </>
+  )
+  const seg = (items: [string, string][], v: string, on: (v: string) => void) => (
+    <span className="calc-seg">
+      {items.map(([k, l]) => (
+        <button key={k} className={v === k ? 'on' : ''} onClick={() => on(k)}>
+          {l}
+        </button>
+      ))}
+    </span>
   )
 
   return (
     <div>
-      <nav className="tabs calc-tabs">
+      <nav className="calc-tabbar">
         {calcs.map((x, i) => (
-          <button key={i} className={idx === i ? 'active' : ''} onClick={() => setIdx(i)}>
-            タブ{i + 1}
-            {x.name ? `：${x.name}` : ''}
+          <button key={i} className={idx === i ? 'on' : ''} onClick={() => setIdx(i)}>
+            {x.face ? <Face src={x.face} size={20} /> : null} タブ{i + 1}
           </button>
         ))}
       </nav>
-      <Section
-        title="宝具ダメージ計算"
-        actions={
-          <button onClick={() => set({ ...EMPTY, auto: c.auto })}>リセット</button>
-        }
-      >
-        <p className="muted">
-          AppMedia の宝具ダメージ計算ツールと同じ項目を手で入れる計算機です（式は探索と同じ）。バフ・デバフはすべて「％」で、デバフは減らす量を正の数で入れます。
-        </p>
-        <div className="calc-servant">
-          {c.svtId !== null && (
-            <span className="row">
-              <Face src={c.face} size={40} /> <b>{c.name}</b>
-            </span>
-          )}
-          <input type="search" placeholder="サーヴァント名・図鑑番号で検索" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <label>
-            <input type="checkbox" checked={c.auto} onChange={(e) => set({ auto: e.target.checked })} />
-            自動入力（ATK・宝具倍率・カード・クラス）
-          </label>
+      <section className="section calc">
+        <div className="calc-svt">
+          <button className="calc-face" onClick={() => setPicking(true)} title="サーヴァントを選ぶ">
+            {c.face ? <Face src={c.face} size={96} /> : <span className="calc-face-empty">タップして<br />サーヴァントを選ぶ</span>}
+          </button>
+          <div className="calc-svt-side">
+            <b>{c.name || '未選択'}</b>
+            <div className="row wrap">
+              <span>自動入力</span>
+              {seg([['0', 'なし'], ['1', 'あり']], c.auto ? '1' : '0', (v) => set({ auto: v === '1' }))}
+            </div>
+            <div className="row wrap">
+              <button onClick={() => setPicking(true)}>選び直す</button>
+              <button className="danger" onClick={() => set({ ...EMPTY, auto: c.auto })}>
+                リセット
+              </button>
+            </div>
+            {c.name && (
+              <a href={appmediaSearchUrl(c.name)} target="_blank" rel="noreferrer">
+                {c.name}の詳細はこちら
+              </a>
+            )}
+          </div>
         </div>
-        {found.length > 0 && (
-          <ul className="calc-found">
-            {found.map((b) => (
-              <li key={b.id}>
-                <button onClick={() => pick(b.id, b.name, b.face, b.rarity)}>
-                  <Face src={b.face} size={28} /> {b.name} <small className="muted">★{b.rarity}・{CLASS_LABEL[b.className] ?? b.className}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
+
+        {waves.length > 0 && (
+          <div className="calc-enemy">
+            <span className="muted">敵（選んでいるクエスト）</span>
+            <select value={c.enemy} onChange={(e) => pickEnemy(e.target.value)}>
+              <option value="">選ばない</option>
+              {waves.map((w, wi) =>
+                w.map((e, ei) => (
+                  <option key={`${wi}-${ei}`} value={`${wi}-${ei}`}>
+                    {wi + 1}w：{e.name}（{CLASS_LABEL[e.className] ?? e.className}・HP {e.hp.toLocaleString()}）
+                  </option>
+                )),
+              )}
+            </select>
+          </div>
         )}
 
-        <div className="calc-result">
-          <table className="result-table">
-            <thead>
-              <tr>
-                <th>乱数</th>
-                <th>ダメージ</th>
-                {hp > 0 && <th>残り HP</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {(
-                [
-                  ['0.9（最低）', lo],
-                  ['1.0（平均）', mid],
-                  ['1.1（最高）', hi],
-                ] as const
-              ).map(([l, v]) => (
-                <tr key={l}>
-                  <td>{l}</td>
-                  <td>
-                    <b>{v.total.toLocaleString()}</b>
-                  </td>
-                  {hp > 0 && <td>{v.total >= hp ? '倒せる' : (hp - v.total).toLocaleString()}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {c.hits.length > 1 && <p className="muted">1 hit ごと（乱数 0.9）：{lo.hits.map((h) => h.toLocaleString()).join(' / ')}</p>}
-          <p className="muted">
-            宝具のダメージのみ（クリティカル・Extra Attack・チェインは含みません）。特攻宝具を使わないときは「特攻宝具」を 100 にしてください。
-          </p>
-        </div>
-        <div className="calc-grid">
-          <label className="calc-field">
-            <span>Lv</span>
-            <input type="number" value={c.level} placeholder="90" onChange={(e) => refill({ level: e.target.value })} />
-          </label>
-          <div className="calc-field">
-            <span>宝具Lv</span>
-            <span className="row">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} className={c.npLevel === n ? 'primary' : ''} onClick={() => refill({ npLevel: n })}>
-                  {n}
-                </button>
-              ))}
-            </span>
-          </div>
-          {field('ATK', 'atk', '')}
-          <div className="calc-field">
-            {field('＋ATK（フォウ）', 'fou', '')}
-            <span className="row wrap">
-              {FOU.map((v) => (
-                <button key={v} onClick={() => set({ fou: String(v) })}>
-                  +{v}
-                </button>
-              ))}
-            </span>
-          </div>
-          <div className="calc-field">
-            {field('礼装ATK', 'ceAtk', '')}
-            <span className="row wrap">
-              {CE_ATK.map((v) => (
-                <button key={v} onClick={() => set({ ceAtk: String(v) })}>
-                  +{v}
-                </button>
-              ))}
-            </span>
-          </div>
-          {field('宝具倍率', 'rate')}
-          {field('固定ダメ（与ダメージプラス）', 'flat', '')}
-          <label className="calc-field">
-            <span>カード色</span>
-            <select value={c.card} onChange={(e) => set({ card: e.target.value as AttackCard })}>
-              <option value="buster">Buster</option>
-              <option value="arts">Arts</option>
-              <option value="quick">Quick</option>
-            </select>
-          </label>
-          <label className="calc-field">
-            <span>自分のクラス（クラス補正）</span>
-            <select value={c.className} onChange={(e) => set({ className: e.target.value })}>
-              <option value="">補正なし（×1.0）</option>
-              {CLASS_ORDER.map((k) => (
-                <option key={k} value={k}>
-                  {CLASS_LABEL[k]}（×{(rel?.classAttackRate[k] ?? 1000) / 1000}）
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="calc-field">
-            <span>クラス相性</span>
-            <span className="row wrap">
-              <select value={CLASS_ADV.some(([v]) => v === c.classAdv) ? c.classAdv : ''} onChange={(e) => e.target.value && set({ classAdv: e.target.value })}>
-                {!CLASS_ADV.some(([v]) => v === c.classAdv) && <option value="">手入力</option>}
-                {CLASS_ADV.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-              <input type="number" step="0.1" value={c.classAdv} onChange={(e) => set({ classAdv: e.target.value })} style={{ width: 70 }} />
-            </span>
-          </label>
-          <label className="calc-field">
-            <span>天地人相性</span>
-            <select value={c.attrAdv} onChange={(e) => set({ attrAdv: e.target.value })}>
-              <option value="0.9">0.9（不利）</option>
-              <option value="1">1.0</option>
-              <option value="1.1">1.1（有利）</option>
-            </select>
-          </label>
-          {field('攻バフ', 'atkUp')}
-          {field('防デバフ', 'defDown')}
-          {field('色バフ', 'cardUp', '％', '自分のカード性能アップ。宝具のカード色に合わせて入れる')}
-          {field('色デバフ', 'cardDown', '％', '敵のカード耐性ダウン')}
-          {field('宝バフ', 'npUp')}
-          {field('宝デバフ', 'npDown', '％', '敵の宝具防御ダウン')}
-          <label className="calc-field" title="オベロン S3 など。宝具威力アップが 2 倍（上限 500%）になる">
-            <span>宝ブースト</span>
-            <select value={c.boost ? '1' : '0'} onChange={(e) => set({ boost: e.target.value === '1' })}>
-              <option value="0">なし</option>
-              <option value="1">あり</option>
-            </select>
-          </label>
-          {field('特攻バフ', 'special', '％', '特攻付与（〇〇特攻）の効果')}
-          {field('特殊耐性', 'specialRes', '％', '敵の特殊耐性（特攻付与を下げる）')}
-          {field('特攻宝具', 'spNp', '％', '特攻宝具の倍率。150% なら 150（特攻なしは 100）')}
-          {field('威力アップ', 'power', '％', '一部のクエストで付く特殊な威力アップ')}
-          {field('敵 HP（任意）', 'hp', '')}
-        </div>
+        <table className="calc-table">
+          <tbody>
+            <tr>
+              {val('ATK', 'atk', '')}
+              <th>宝具Lv</th>
+              <td>
+                <select value={c.npLevel} onChange={(e) => refill({ npLevel: Number(e.target.value) })}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      Lv.{n}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+            <tr>
+              {val('＋ATK（フォウ）', 'fou', '')}
+              {val('宝具倍率', 'rate')}
+            </tr>
+            <tr>
+              {val('礼装ATK', 'ceAtk', '')}
+              {val('固定ダメ', 'flat', '')}
+            </tr>
+            <tr>
+              <th>クラス相性</th>
+              <td>
+                <select value={CLASS_ADV.some(([v]) => v === c.classAdv) ? c.classAdv : ''} onChange={(e) => e.target.value && set({ classAdv: e.target.value })}>
+                  {!CLASS_ADV.some(([v]) => v === c.classAdv) && <option value="">×{c.classAdv}</option>}
+                  {CLASS_ADV.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <th>天地人相性</th>
+              <td>{seg([['0.9', '0.9'], ['1', '1.0'], ['1.1', '1.1']], c.attrAdv, (v) => set({ attrAdv: v }))}</td>
+            </tr>
+            <tr>
+              <th>カード色</th>
+              <td>
+                {seg([['buster', 'B'], ['arts', 'A'], ['quick', 'Q']], c.card, (v) => set({ card: v as AttackCard }))}
+              </td>
+              <th>クラス補正</th>
+              <td>
+                <select value={c.className} onChange={(e) => set({ className: e.target.value })}>
+                  <option value="">なし（×1.0）</option>
+                  {CLASS_ORDER.map((k) => (
+                    <option key={k} value={k}>
+                      {CLASS_LABEL[k]}（×{(rel?.classAttackRate[k] ?? 1000) / 1000}）
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+            <tr>
+              {val('攻バフ', 'atkUp')}
+              {val('防デバフ', 'defDown')}
+            </tr>
+            <tr>
+              {val('色バフ', 'cardUp', '％', '自分のカード性能アップ（宝具のカード色に合わせる）')}
+              {val('色デバフ', 'cardDown', '％', '敵のカード耐性ダウン')}
+            </tr>
+            <tr>
+              {val('宝バフ', 'npUp')}
+              {val('宝デバフ', 'npDown', '％', '敵の宝具防御ダウン')}
+            </tr>
+            <tr>
+              <th title="宝具威力アップが 2 倍（上限 500%）になる">宝ブースト</th>
+              <td>{seg([['0', 'なし'], ['1', 'あり']], c.boost ? '1' : '0', (v) => set({ boost: v === '1' }))}</td>
+              {val('特攻バフ', 'special', '％', '特攻付与（〇〇特攻）の効果')}
+            </tr>
+            <tr>
+              {val('特殊耐性', 'specialRes', '％', '敵の特殊耐性（特攻付与を下げる）')}
+              {val('特攻宝具', 'spNp', '％', '特攻宝具の倍率（特攻なしは 100）')}
+            </tr>
+            <tr>
+              {val('威力アップ', 'power')}
+              {val('敵 HP', 'hp', '')}
+            </tr>
+          </tbody>
+        </table>
 
-      </Section>
+        <button className="calc-bar" onClick={() => setQuickOpen((v) => !v)}>
+          {quickOpen ? '簡易入力を非表示する ▲' : 'タップで簡易入力を表示 ▼'}
+        </button>
+        {quickOpen && (
+          <div className="calc-quick">
+            {QUICK.map((g) => (
+              <div key={g.title} className="row wrap">
+                <small className="muted">{g.title}</small>
+                {g.items.map((it) => (
+                  <button key={it.label} onClick={() => set(it.set)}>
+                    {it.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <h3 className="calc-h">計算結果</h3>
+        <table className="result-table calc-result-table">
+          <thead>
+            <tr>
+              <th>タブ</th>
+              <th>最小</th>
+              <th>平均</th>
+              <th>最大</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calcs.map((x, i) => {
+              const a = calcOf(x, 900).total
+              const b = calcOf(x, 1000).total
+              const d = calcOf(x, 1100).total
+              const used = x.svtId !== null || num(x.atk) > 0
+              return (
+                <tr key={i} className={i === idx ? 'sel' : ''} onClick={() => setIdx(i)}>
+                  <td>
+                    {x.face ? <Face src={x.face} size={24} /> : null} {i + 1}
+                  </td>
+                  <td>{used ? a.toLocaleString() : '-'}</td>
+                  <td>
+                    <b>{used ? b.toLocaleString() : '-'}</b>
+                  </td>
+                  <td>{used ? d.toLocaleString() : '-'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {hp > 0 && (
+          <p className="muted">
+            敵 HP {hp.toLocaleString()}：{lo.total >= hp ? '最小でも倒せます' : calcOf(c, 1100).total >= hp ? '乱数しだいで倒せます' : `最大でも ${(hp - calcOf(c, 1100).total).toLocaleString()} 足りません`}
+          </p>
+        )}
+        {c.hits.length > 1 && <p className="muted">1 hit ごと（乱数 0.9）：{lo.hits.map((h) => h.toLocaleString()).join(' / ')}</p>}
+        <p className="muted">宝具のダメージのみ（クリティカル・Extra Attack・チェインは含みません）。デバフは減らす量を正の数で入れます。</p>
+
+        <button className="calc-bar" onClick={() => setLvOpen((v) => !v)}>
+          各宝具レベルごとのダメージ {lvOpen ? '▲' : '▼'}
+        </button>
+        {lvOpen &&
+          (byLevel.length ? (
+            <table className="result-table calc-result-table">
+              <thead>
+                <tr>
+                  <th>宝具Lv</th>
+                  <th>倍率</th>
+                  <th>最小</th>
+                  <th>平均</th>
+                  <th>最大</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byLevel.map((l) => {
+                  const x = { ...c, rate: l.rate }
+                  return (
+                    <tr key={l.n} className={l.n === c.npLevel ? 'sel' : ''}>
+                      <td>Lv.{l.n}</td>
+                      <td>{l.rate}%</td>
+                      <td>{calcOf(x, 900).total.toLocaleString()}</td>
+                      <td>
+                        <b>{calcOf(x, 1000).total.toLocaleString()}</b>
+                      </td>
+                      <td>{calcOf(x, 1100).total.toLocaleString()}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">サーヴァントを選ぶと、宝具レベルごとの倍率で計算します（他の項目は今の入力のまま）。</p>
+          ))}
+      </section>
+      {picking && <ServantPicker onPick={pick} onClose={() => setPicking(false)} />}
     </div>
   )
 }

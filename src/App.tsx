@@ -47,7 +47,7 @@ export default function App() {
         {tab === 'supports' && <ServantTab state={state} update={update} mode="supports" />}
         {tab === 'ces' && <CeTab state={state} update={update} />}
         {tab === 'master' && <MasterTab state={state} update={update} />}
-        {tab === 'calc' && <CalcTab />}
+        {tab === 'calc' && <CalcTab state={state} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
         {tab === 'search' && <SearchTab state={state} />}
       </main>
