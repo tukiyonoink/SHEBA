@@ -81,7 +81,8 @@ label { display: inline-flex; align-items: center; gap: 4px; }
 .settings { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .criteria li { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 .criteria li span { min-width: 200px; }
-.criteria button { padding: 2px 8px; }
+.criteria .drag-handle { min-width: 0; cursor: grab; touch-action: none; user-select: none; padding: 4px 10px; font-size: 1.2em; line-height: 1; color: #888; }
+.criteria li.dragging { background: rgba(128, 128, 128, 0.18); border-radius: 6px; }
 .rank { font-weight: bold; color: var(--accent); font-size: 1.1rem; }
 .step { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
 .step-skills { font-size: 0.9em; }

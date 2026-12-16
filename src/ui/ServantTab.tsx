@@ -138,6 +138,9 @@ export function ServantTab({
     } else if (!registered) {
       setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity)])
       setFocusId(b.id)
+    } else if (!isSupport) {
+      // 所持サーヴァントは、タップのたびに登録／解除を切り替える（入力は下の「登録済み」一覧で行う）
+      unregister(b)
     } else if (focusId !== b.id) {
       setDraft(null)
       setFocusId(b.id)
@@ -202,7 +205,7 @@ export function ServantTab({
               pinnedTitle="よく使うサポート"
             />
             <p className="muted notes">
-              {isSupport ? 'アイコンをタップすると右に詳細が出ます。礼装などを決めて「登録」を押すと登録されます（明るいアイコンが登録済み、枠が太いものが表示中）。登録済みのものを表示中にもう一度タップすると解除します。登録したものは、下の一覧の一番上に並びます。' : 'アイコンをタップすると登録して詳細を表示します（明るいアイコンが登録済み、枠が太いものが表示中）。表示中のアイコンをもう一度タップすると解除します。'}スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
+              {isSupport ? 'アイコンをタップすると右に詳細が出ます。礼装などを決めて「登録」を押すと登録されます（明るいアイコンが登録済み、枠が太いものが表示中）。登録済みのものを表示中にもう一度タップすると解除します。登録したものは、下の一覧の一番上に並びます。' : 'アイコンをタップするたびに、登録と解除が切り替わります（明るいアイコンが登録済み）。レベルやスキルなどの入力は、下の「登録済み」の一覧で行います。'}スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
             </p>
           </Section>
         </div>

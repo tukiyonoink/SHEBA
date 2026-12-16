@@ -20,12 +20,25 @@ export function SettingsTab({
   const [msg, setMsg] = useState('')
   const [masterLv, setMasterLv] = useState(200)
 
-  const move = (i: number, d: number) => {
+  // 並べ替え：つまみ（≡）をドラッグして、指・カーソルの位置の行へ動かす
+  const listRef = useRef<HTMLOListElement>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
+  const dragStart = (i: number, ev: React.PointerEvent) => {
+    ev.preventDefault()
+    ;(ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId)
+    setDragging(i)
+  }
+  const dragMove = (ev: React.PointerEvent) => {
+    if (dragging === null || !listRef.current) return
+    const rows = [...listRef.current.children] as HTMLElement[]
+    let j = rows.findIndex((r) => ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2)
+    if (j < 0) j = rows.length - 1
+    if (j === dragging) return
     const c = [...s.criteria]
-    const j = i + d
-    if (j < 0 || j >= c.length) return
-    ;[c[i], c[j]] = [c[j], c[i]]
+    const [x] = c.splice(dragging, 1)
+    c.splice(j, 0, x)
     set({ criteria: c })
+    setDragging(j)
   }
 
   return (
@@ -164,16 +177,22 @@ export function SettingsTab({
       </Section>
 
       <Section title="結果の並べ方（上ほど優先）">
-        <ol className="criteria">
+        <ol className="criteria" ref={listRef}>
           {s.criteria.map((c, i) => (
-            <li key={c}>
+            <li key={c} className={dragging === i ? 'dragging' : ''}>
+              <span
+                className="drag-handle"
+                role="button"
+                aria-label="ドラッグして並べ替え"
+                title="ドラッグして並べ替え"
+                onPointerDown={(ev) => dragStart(i, ev)}
+                onPointerMove={dragMove}
+                onPointerUp={() => setDragging(null)}
+                onPointerCancel={() => setDragging(null)}
+              >
+                ≡
+              </span>
               <span>{CRITERION_LABEL[c]}</span>
-              <button onClick={() => move(i, -1)} disabled={i === 0}>
-                ↑
-              </button>
-              <button onClick={() => move(i, 1)} disabled={i === s.criteria.length - 1}>
-                ↓
-              </button>
             </li>
           ))}
         </ol>

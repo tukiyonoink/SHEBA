@@ -1,10 +1,10 @@
 // 既定の登録：データを読み込んだあとに、まだ足したことのないものを状態に加える。
-// - 普通の召喚で出る ★1〜3（ストーリー限定・期間限定・配布を除く）を所持サーヴァントに宝具 5 で
+// - サーヴァントは自動では足さない（`seedServants` は以前の既定登録用で、今は呼ばない）
 // - マスター礼装をすべてレベル 1 で
 // 一度足した ID は seededSvts / seededMcs に残すので、利用者が解除したものは戻さない。
 import { useEffect } from 'react'
 import type { BasicServant } from './data/atlasTypes'
-import { getBasicServants, getMysticCodes } from './data/atlas'
+import { getMysticCodes } from './data/atlas'
 import type { AppState } from './store'
 import { newServantEntry } from './store'
 
@@ -46,9 +46,6 @@ export function seedMcs(s: AppState, mcIds: number[]): AppState {
 export function useSeedDefaults(update: (fn: (s: AppState) => AppState) => void) {
   useEffect(() => {
     let live = true
-    getBasicServants()
-      .then((b) => live && update((s) => seedServants(s, b)))
-      .catch(() => {})
     getMysticCodes()
       .then((m) => live && update((s) => seedMcs(s, m.map((x) => x.id))))
       .catch(() => {})
