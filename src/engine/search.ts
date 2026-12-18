@@ -86,6 +86,13 @@ export interface SearchInput {
   upgrades?: Record<string, UnitUpgrade[]>
   /** 追加探索：すでに見つかっている最良の解（これより良い編成を探す） */
   knownBest?: Metrics
+  /** 再開：前回までに調べ終えた単位（`SearchCheckpoint.key`）。全件探索だけ。調べ終えた編成は飛ばす */
+  resume?: { done: string[] }
+}
+
+/** 調べ終えた編成の印（再開用。IndexedDB に保存する） */
+export interface SearchCheckpoint {
+  checkpoint: string
 }
 
 export interface UnitUpgrade {
@@ -1619,7 +1626,31 @@ function* suggest(
             break
           }
         }
-        if (chosen >= 0) changes.push(`${plan.units[i].name}: ${list[chosen].label}`)
+        // フォウだけの強化は、100 刻みの二分探索で、足りる最小のフォウにする（ATK は単調に効く）
+        const fouLabel = chosen >= 0 ? /^フォウ \+(\d+)$/.exec(list[chosen].label) : null
+        if (fouLabel) {
+          const orig = input.owned.find((u) => u.key === plan.units[i].key)!
+          const full = Number(fouLabel[1])
+          const delta = list[chosen].unit.atk - orig.atk
+          let lo = 0 // 足りない側（元のまま）
+          let hi = Math.ceil(delta / 100) // 足りる側（100 刻みの段数）
+          let best = { plan, res }
+          while (hi - lo > 1 && !out()) {
+            const mid = Math.floor((lo + hi) / 2)
+            const cand = { ...list[chosen].unit, atk: orig.atk + Math.min(delta, mid * 100) }
+            const rs = planner.solve(withUnit(plan, i, cand))
+            if (rs.length) {
+              hi = mid
+              best = { plan: withUnit(plan, i, cand), res: rs[0] }
+            } else lo = mid
+          }
+          if (hi < Math.ceil(delta / 100)) {
+            plan = best.plan
+            res = best.res
+          }
+          const add = Math.min(delta, hi * 100)
+          changes.push(`${plan.units[i].name}: フォウ +${full - delta + add}`)
+        } else if (chosen >= 0) changes.push(`${plan.units[i].name}: ${list[chosen].label}`)
       }
       if (!changes.length) continue
       const m = computeMetrics(res.plan, res.res, settings)
@@ -1697,7 +1728,8 @@ function* extraSearch(input: SearchInput): Generator<SearchProgress | Suggestion
   yield prog(true)
 }
 
-export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion | NearMiss, void, unknown> {
+export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion | NearMiss | SearchCheckpoint, void, unknown> {
+  const doneKeys = new Set(input.resume?.done ?? [])
   if (input.settings.extraOnly) {
     yield* extraSearch(input)
     return
@@ -1939,6 +1971,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   let detailed = 0
   for (const { party, assigns } of viable) {
     detailed++
+    const ckey = `p:${party.map((u) => u.key).join('|')}`
+    if (full && doneKeys.has(ckey)) continue
     if (Date.now() - started > regularLimit || solutions.length >= maxResults) break
     for (const npOrder of assigns.slice(0, full ? assigns.length : input.quest.carry?.some(Boolean) ? 8 : 4)) {
       if (Date.now() - started > regularLimit) break
@@ -1956,6 +1990,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       tracer!.push(tp)
       viableRec.delete(party)
     }
+    if (full && Date.now() - started <= regularLimit) yield { checkpoint: ckey }
   }
   // 時間切れなどで調べなかった編成も、「通過」として記録する
   if (tracer) for (const tp of viableRec.values()) tracer.push(tp)
@@ -2063,11 +2098,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
     // 前衛の並びと、自爆の穴埋めが無いときの控えの並びは結果に影響しないので、同じ組は 1 回だけ調べる
     const ranParty = new Set<string>()
-    const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution> {
+    const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution | SearchCheckpoint> {
       if (unitsCost(units) > maxCost) {
         tracer?.cut(keysOf(units), 'cost')
         return
       }
+      let ckey = ''
       {
         const keys = units.map((u) => u.key)
         const frontKeys = keys.slice(0, FRONT_SIZE).sort()
@@ -2076,6 +2112,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         const canon = `${frontKeys.join(',')}/${benchKeys.join(',')}/${primary.key}`
         if (ranParty.has(canon)) return
         ranParty.add(canon)
+        if (full && doneKeys.has(`q:${canon}`)) return
+        ckey = `q:${canon}`
       }
       const front = units.slice(0, FRONT_SIZE)
       const arrangements: { swap: { wave: number; out: number; inn: number } | null; oc?: SkillUse; mc?: McSpec; sleaves?: SLeave[] }[] = []
@@ -2145,6 +2183,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
           if (tp) tracer!.push(tp)
         }
       }
+      if (full && ckey && Date.now() - started <= deadline) yield { checkpoint: ckey }
     }
     const primaryOf = (us: UnitSpec[]) => us.reduce((m, u) => ((attackerMargin.get(u) ?? 0) > (attackerMargin.get(m) ?? 0) ? u : m), us[0])
 

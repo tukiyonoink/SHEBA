@@ -101,6 +101,8 @@ export interface AppState {
   ces: CeEntry[]
   mcs: McEntry[]
   classBoards: number[]
+  /** 未解放のクラススコアのマス ID（チェック済みの盤面の中で。無ければ全マス解放） */
+  classLocked?: number[]
   quest: QuestRef | null
   /** 手入力の敵編成（quest より優先） */
   customWaves: EnemySpec[][] | null

@@ -93,5 +93,16 @@ describe('少しの強化の提案', () => {
     expect(sugg.length).toBeGreaterThan(0)
     expect(sugg[0].changes[0]).toContain('宝具 Lv5')
   })
-})
 
+  it('フォウの強化は、足りる最小の量（100 刻み）まで絞る', () => {
+    const weak = mk(3500)
+    const fou = { ...weak[0], atk: 12000 } // フォウ +2000 相当
+    const i = base(weak, hp, 0.9, { A: [{ label: 'フォウ +2000', unit: fou }] })
+    const extra: SearchInput = { ...i, settings: { ...i.settings, extraOnly: true, autoExtra: false } }
+    const sugg: Suggestion[] = []
+    for (const r of searchParties(extra)) if ('changes' in r) sugg.push(r)
+    expect(sugg.length).toBeGreaterThan(0)
+    expect(sugg[0].changes[0]).toBe('A: フォウ +1100')
+    expect(sugg[0].solution.sim.ok).toBe(true)
+  })
+})

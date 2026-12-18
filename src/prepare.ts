@@ -37,9 +37,10 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   ])
   const faces = new Map(basics.map((b) => [b.id, b.face]))
   const collectionNos = new Map(basics.map((b) => [b.id, b.collectionNo]))
+  const locked = new Set(state.classLocked ?? [])
   const boardInputs: ClassBoardInput[] = boards
     .filter((b) => state.classBoards.includes(b.id))
-    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.map((s) => s.targetSkill!) }))
+    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(s.id)).map((s) => s.targetSkill!) }))
 
   const entries = [
     ...state.owned.map((e) => ({ e, support: false })),

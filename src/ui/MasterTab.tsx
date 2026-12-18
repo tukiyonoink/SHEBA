@@ -51,7 +51,7 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
         </div>
       </Section>
       <Section title="クラススコア">
-        <p className="muted">全マス解放済みのクラススコアにチェックを入れてください（部分解放は今後対応予定）。</p>
+        <p className="muted">クラススコアにチェックを入れると、全マス解放済みとして扱います。「マスを選ぶ」で、解放していないマスを外せます。</p>
         {boards.loading && <p className="muted">読み込み中…</p>}
         {boards.error && <p className="error">{boards.error}</p>}
         <div className="grid-list">
@@ -79,6 +79,31 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
                   </span>
                   {b.name}
                 </span>
+                {state.classBoards.includes(b.id) && (
+                  <details className="small">
+                    <summary>
+                      マスを選ぶ（{b.squares.filter((q) => !(state.classLocked ?? []).includes(q.id)).length}/{b.squares.length}）
+                    </summary>
+                    {b.squares.map((q) => {
+                      const open = !(state.classLocked ?? []).includes(q.id)
+                      return (
+                        <label key={q.id} style={{ display: 'block' }}>
+                          <input
+                            type="checkbox"
+                            checked={open}
+                            onChange={(e) =>
+                              update((s) => {
+                                const rest = (s.classLocked ?? []).filter((x) => x !== q.id)
+                                return { ...s, classLocked: e.target.checked ? rest : [...rest, q.id] }
+                              })
+                            }
+                          />
+                          {q.targetSkill.name}
+                        </label>
+                      )
+                    })}
+                  </details>
+                )}
               </label>
             ))}
         </div>

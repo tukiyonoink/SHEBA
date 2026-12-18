@@ -39,16 +39,33 @@ const base = (owned: UnitSpec[], hp: number, rate: number, upgrades?: SearchInpu
 const run = (i: SearchInput) => {
   const sols: Solution[] = []
   const sugg: Suggestion[] = []
+  const checks: string[] = []
   let last: SearchProgress | undefined
   for (const r of searchParties(i)) {
     if ('changes' in r) sugg.push(r)
     else if ('plan' in r) sols.push(r)
+    else if ('checkpoint' in r) checks.push(r.checkpoint)
     else if (!('near' in r)) last = r
   }
-  return { sols, sugg, last }
+  return { sols, sugg, last, checks }
 }
 
 describe('全件探索', () => {
+  it('調べ終えた編成を渡すと、再開で飛ばす', () => {
+    const noise = (k: string) => ({ ...unit(k, 0), np: { ...unit(k, 0).np, damaging: false } })
+    const owned = [unit('A', 4500), unit('B', 4500), noise('N1'), noise('N2')]
+    const i = base(owned, 8000, 0.9)
+    const full = run({ ...i, settings: { ...i.settings, exhaustive: true } })
+    expect(full.checks.length).toBeGreaterThan(0)
+    expect(full.sols.length).toBeGreaterThan(0)
+    const half = full.checks.slice(0, Math.ceil(full.checks.length / 2))
+    const resumed = run({ ...i, settings: { ...i.settings, exhaustive: true }, resume: { done: half } })
+    expect(resumed.checks.length).toBe(full.checks.length - half.length)
+    expect(resumed.sols.length).toBeLessThan(full.sols.length)
+    const all = run({ ...i, settings: { ...i.settings, exhaustive: true }, resume: { done: full.checks } })
+    expect(all.sols).toHaveLength(0)
+  })
+
   const noise = (k: string) => ({ ...unit(k, 0), np: { ...unit(k, 0).np, damaging: false } })
   const owned = [unit('A', 4500), unit('B', 4500), noise('N1'), noise('N2'), noise('N3')]
   const hp = 8000

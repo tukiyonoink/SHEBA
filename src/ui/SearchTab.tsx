@@ -5,6 +5,8 @@ import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planC
 import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from '../engine/search'
 import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
+import { clearSaved, loadLast, loadSaved, saveLast, saveSearch, searchSignature } from '../searchResume'
+import type { LastSaved } from '../searchResume'
 import type { WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
 import type { TraceParty } from '../engine/trace'
@@ -50,6 +52,7 @@ export function SearchTab({ state }: { state: AppState }) {
   const [sort, setSort] = useState<Sort>(null)
   const [plan, setPlan] = useState<{ sol: Solution; note?: string } | null>(null)
   const workersRef = useRef<Worker[]>([])
+  const stopRef = useRef<(() => void) | null>(null)
   // 探索木（デバッグ）：記録は Worker から少しずつ届くので ref に溜め、画面は版の番号で更新する
   const [trace, setTrace] = useState(false)
   const [presetSize, setPresetSize] = useState<number>(3)
@@ -104,7 +107,12 @@ export function SearchTab({ state }: { state: AppState }) {
     [suggestions, state.settings.criteria],
   )
 
-  const start = async (exhaustive: boolean, presetSize?: number, extra = false) => {
+  const [lastSaved, setLastSaved] = useState<LastSaved | undefined>()
+  useEffect(() => {
+    void loadLast().then(setLastSaved)
+  }, [])
+
+  const start = async (exhaustive: boolean, presetSize?: number, extra = false, resume = false) => {
     setError('')
     if (!extra) {
       setSolutions([])
@@ -137,8 +145,27 @@ export function SearchTab({ state }: { state: AppState }) {
       const count = workerCount(state.settings.workers)
       const workers = Array.from({ length: count }, () => new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' }))
       workersRef.current = workers
-      const found: Solution[] = extra ? [...solutionsRef.current] : []
+      // 全件探索の再開：入力が同じ（署名が一致）なら、調べ終えた編成を飛ばし、見つかっていた解を引き継ぐ
+      const resumable = exhaustive && !extra && !presetSize
+      const sig = resumable ? searchSignature(input) : ''
+      const saved = resumable && resume ? await loadSaved(sig) : undefined
+      if (resume && resumable && !saved) setStatus('保存された探索の途中経過が、今の入力と合わないので最初から探します')
+      const doneKeys = new Set<string>(saved?.done ?? [])
+      const baseElapsed = saved?.elapsedMs ?? 0
+      const found: Solution[] = extra ? [...solutionsRef.current] : saved ? [...saved.solutions] : []
+      let lastSave = 0
+      const persist = (force: boolean) => {
+        if (!resumable) return
+        if (!force && Date.now() - lastSave < 3000) return
+        lastSave = Date.now()
+        const info = { signature: sig, done: [...doneKeys], solutions: [...found], elapsedMs: baseElapsed + (progresses.reduce((m, p) => Math.max(m, p?.elapsedMs ?? 0), 0)), savedAt: Date.now() }
+        void saveSearch(info)
+        void saveLast({ signature: sig, doneCount: doneKeys.size, found: found.length, savedAt: info.savedAt })
+        setLastSaved({ signature: sig, doneCount: doneKeys.size, found: found.length, savedAt: info.savedAt })
+      }
+      stopRef.current = () => persist(true)
       const seen = new Set<string>(found.map((x) => x.signature))
+      if (saved) setSolutions([...found])
       const nearList: NearMiss['near'][] = []
       const sugg: Suggestion[] = []
       const seenSugg = new Set<string>()
@@ -172,7 +199,10 @@ export function SearchTab({ state }: { state: AppState }) {
       workers.forEach((worker, index) => {
         worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
           const m = ev.data
-          if (m.type === 'solution') {
+          if (m.type === 'checkpoint') {
+            doneKeys.add(m.key)
+            persist(false)
+          } else if (m.type === 'solution') {
             // 別の Worker が同じ編成を見つけることがあるので、同じプランは 1 つにする
             if (seen.has(m.solution.signature)) return
             seen.add(m.solution.signature)
@@ -202,6 +232,14 @@ export function SearchTab({ state }: { state: AppState }) {
               flush()
               setRunning(false)
               const cut = progresses.some((p) => p?.timedOut)
+              if (resumable) {
+                if (cut) persist(true)
+                else {
+                  void clearSaved(sig)
+                  void saveLast(null)
+                  setLastSaved(undefined)
+                }
+              }
               setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
@@ -211,7 +249,7 @@ export function SearchTab({ state }: { state: AppState }) {
             stopWorkers()
           }
         }
-        worker.postMessage({ ...input, shard: { index, count } })
+        worker.postMessage({ ...input, shard: { index, count }, ...(saved ? { resume: { done: [...doneKeys] } } : {}) })
       })
       setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
     } catch (e) {
@@ -222,6 +260,7 @@ export function SearchTab({ state }: { state: AppState }) {
   }
 
   const stop = () => {
+    stopRef.current?.()
     stopWorkers()
     setRunning(false)
     setStatus('中断しました')
@@ -244,6 +283,11 @@ export function SearchTab({ state }: { state: AppState }) {
           <button onClick={() => start(true)} disabled={running} title="時間をかけて、条件に合う編成を取りこぼさずに調べます">
             全件探索
           </button>
+          {!running && lastSaved && (
+            <button onClick={() => start(true, undefined, false, true)} title="前回の全件探索の途中経過（調べ終えた編成と見つかった解）から続けます。入力が変わっていたときは最初からになります">
+              全件探索を再開（{lastSaved.doneCount} 件済み・解 {lastSaved.found} 件）
+            </button>
+          )}
           {running && <button onClick={stop}>中断</button>}
           <label className="muted" title="探索で調べた編成と、ビームサーチの手の木を記録します。メモリを使うので、普段は OFF にします">
             <input type="checkbox" checked={trace} disabled={running} onChange={(e) => setTrace(e.target.checked)} />
