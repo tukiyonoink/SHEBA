@@ -56,8 +56,6 @@ export interface Settings {
   /** スターを計算する（クリティカルはスター 50 個以上のターンだけ）。既定 OFF */
   allowStar?: boolean
   overkillOnKillingHit: boolean
-  /** オーバーキル判定の既定を「とどめの hit も数える」に変えたことの印（一度だけ保存済みの設定を直す） */
-  overkillRule?: number
   /** ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う。必要なカードが配られる前提 */
   allowBrave: boolean
   /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許す。必要なカードが配られる前提 */
@@ -110,12 +108,9 @@ export interface AppState {
   customWaves: EnemySpec[][] | null
   settings: Settings
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
-  seededSvts?: number[]
   seededMcs?: number[]
   /** お気に入り（サーヴァントは図鑑の ID、礼装は礼装の ID）。一覧の一番上に並べる */
   favorites?: { owned: number[]; supports: number[]; ces: number[] }
-  /** 以前の既定のサポート候補（未編集のもの）を一度だけ外した */
-  supportsCleared?: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -123,7 +118,6 @@ export const DEFAULT_SETTINGS: Settings = {
   allowCrit: false,
   allowStar: false,
   overkillOnKillingHit: true,
-  overkillRule: 2,
   allowBrave: false,
   allowCardWave: false,
   allowInstantDeath: false,
@@ -148,9 +142,6 @@ export const DEFAULT_SETTINGS: Settings = {
 /** グランドサーヴァントに指定したときの ATK の上乗せ */
 export const GRAND_ATK = 1000
 
-/** 以前の既定のサポート候補（よく使われる配布・恒常の支援サーヴァント）。今は何も登録しない */
-const DEFAULT_SUPPORT_IDS = [504500, 503900, 604200, 2800100, 501900, 500800, 901400]
-
 /** 聖杯を使わない最大レベル（★5=90, ★4=80, ★3=70, ★2=60, ★1=50） */
 export const defaultServantLevel = (rarity?: number) => (rarity && rarity >= 1 && rarity <= 5 ? 50 + (rarity - 1) * 10 : 90)
 
@@ -167,9 +158,6 @@ export function newServantEntry(svtId: number, support: boolean, npLevel = 1, ra
   }
 }
 
-const isUntouchedSupport = (e: ServantEntry) =>
-  e.level === 90 && e.npLevel === 1 && e.fou === 1000 && e.skills.every((v) => v === 10) && e.appends.every((v) => v === 0) && !e.grand && e.ceId === undefined && e.npSeconds === undefined
-
 export type FavKind = 'owned' | 'supports' | 'ces'
 export const favoritesOf = (s: AppState, kind: FavKind): number[] => s.favorites?.[kind] ?? []
 /** お気に入りを付ける・外す */
@@ -183,29 +171,11 @@ export function newCeUid(equipId: number): string {
   return `ce-${equipId}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-/** 古い保存データ（礼装ごとに 1 件、uid・凸数なし）を読めるようにする */
-function migrate(s: AppState): AppState {
-  return {
-    ...s,
-    // 後から増えた評価項目は先頭に足す
-    settings: { ...s.settings, ...(s.settings.overkillRule === 2 ? {} : { overkillOnKillingHit: true, overkillRule: 2 }), criteria: [...DEFAULT_SETTINGS.criteria.filter((c) => !s.settings.criteria.includes(c)), ...s.settings.criteria] },
-    ces: s.ces.map((c) => ({ ...c, uid: c.uid ?? newCeUid(c.equipId), limit: c.limit ?? (c.mlb ? 4 : 0) })),
-    // 以前は既定でサポート候補が登録されていた。手を入れていないものは一度だけ外す（サポートは選んでから登録する）
-    ...(s.supportsCleared
-      ? {}
-      : {
-          supports: s.supports.filter((e) => !(DEFAULT_SUPPORT_IDS.includes(e.svtId) && isUntouchedSupport(e))),
-          supportsCleared: true,
-        }),
-  }
-}
-
 export function defaultState(): AppState {
   return {
     version: 1,
     owned: [],
     supports: [],
-    supportsCleared: true,
     ces: [],
     // マスター礼装は全部をレベル 1 で登録する（データの読み込み後に src/seed.ts が足す）
     mcs: [],
@@ -234,14 +204,14 @@ export function costForMasterLevel(level: number): number {
   return cost
 }
 
-const KEY = 'sheba:state:v1'
+const KEY = 'sheba:state:v2'
 
 export function loadState(): AppState {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return defaultState()
     const parsed = JSON.parse(raw) as AppState
-    return migrate({ ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } })
+    return { ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } }
   } catch {
     return defaultState()
   }
@@ -263,5 +233,5 @@ export function exportState(state: AppState): string {
 export function importState(json: string): AppState {
   const parsed = JSON.parse(json) as AppState
   if (parsed.version !== 1) throw new Error('対応していない形式です')
-  return migrate({ ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } })
+  return { ...defaultState(), ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } }
 }

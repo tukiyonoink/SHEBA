@@ -243,6 +243,16 @@ export function SettingsTab({
           >
             ゲームデータを再取得
           </button>
+          <button
+            onClick={async () => {
+              if (!confirm('登録したサーヴァント・礼装・設定と、ゲームデータのキャッシュ・探索の途中経過をすべて削除します。よろしいですか？')) return
+              await clearCache()
+              localStorage.clear()
+              location.reload()
+            }}
+          >
+            保存データとキャッシュをすべて削除
+          </button>
         </div>
         {msg && <p>{msg}</p>}
       </Section>
