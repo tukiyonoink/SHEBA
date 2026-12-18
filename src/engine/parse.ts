@@ -245,6 +245,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
     return [{ kind: ft, target, value: num(sval.Value, 0), rate, targetTraits }]
   }
   if (ft === 'gainMultiplyNp') return [{ kind: 'mulNp', target, value: num(sval.Value, 0), rate, targetTraits }]
+  if (ft === 'gainStar') return [{ kind: 'gainStar', target, value: num(sval.Value, 0) }]
   if (ft === 'shortenSkill') {
     return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0) }]
   }
@@ -285,6 +286,8 @@ export function isRelevantEffect(e: Effect): boolean {
     case 'lossNp':
     case 'mulNp':
       return e.target !== 'enemy' && e.target !== 'enemyAll' && e.target !== 'unsupported'
+    case 'gainStar':
+      return false
     case 'shortenSkill':
       return true
     case 'leave':
@@ -561,6 +564,7 @@ export function buildUnit(
     traits: svt.traits.map((t) => t.id),
     atk: baseAtk + build.fouAtk,
     cost: svt.cost ?? SERVANT_COST[svt.rarity] ?? 16,
+    ...(svt.starGen ? { starGen: svt.starGen } : {}),
     isSupport,
     cards: svt.cards.map((c) => CARD_ID_TO_TYPE[c]).filter((c): c is CardType => !!c),
     cardHits,

@@ -203,7 +203,7 @@ function upperBoundRatio(
     npOrder: [],
     skillUses: [],
   }
-  const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
+  const b = new Battle(plan, input.quest, input.rel, { ...input.settings, allowStar: false })
   b.ctx.turn = wave + 1
   b.loadWave(wave)
   b.setMaxBp()
@@ -248,7 +248,7 @@ function upperBoundRatio(
 function cardUpperBound(party: UnitSpec[], actor: number, wave: number, input: SearchInput, virtualCe: CeSpec): boolean {
   if (actor < 0) return false
   const plan: Plan = { units: party, ces: party.map((_, i) => (i === actor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
-  const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
+  const b = new Battle(plan, input.quest, input.rel, { ...input.settings, allowStar: false })
   b.ctx.turn = wave + 1
   b.loadWave(wave)
   party.forEach((u, i) => {
@@ -263,7 +263,7 @@ function cardUpperBound(party: UnitSpec[], actor: number, wave: number, input: S
 /** upperBoundRatio の連続版：倒せなくても「与ダメージ/HP」の最小値を返す（編成の有望さの見積もり用） */
 function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: SearchInput, virtualCe: CeSpec): number {
   const plan: Plan = { units: party, ces: party.map((_, i) => (i === npActor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
-  const b = new Battle(plan, input.quest, input.rel, { ...input.settings })
+  const b = new Battle(plan, input.quest, input.rel, { ...input.settings, allowStar: false })
   b.ctx.turn = wave + 1
   b.loadWave(wave)
   b.setMaxBp()

@@ -15,7 +15,7 @@ import type {
   UnitSpec,
 } from './types'
 import { CARD_TRAIT, groupEnd, inGroup, isCarry } from './types'
-import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits } from './formula'
+import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits, starDropRate, starsFromRates } from './formula'
 import type { AttackCard } from './formula'
 
 export const RAND_MIN = 0.9
@@ -24,6 +24,8 @@ export const GAUGE_MAX = 30000
 
 /** 前衛の人数 */
 export const FRONT_SIZE = 3
+/** クリティカルで殴るのに要るスターの数（スターを計算するとき） */
+export const STAR_CRIT = 50
 
 export interface SkillUse {
   turn: number
@@ -397,6 +399,10 @@ export class Battle {
   /** 自爆して空いた前衛の位置（ターン終了時に控えが入る） */
   holes: number[] = []
   leaves = 0
+  /** 今のターンに使えるスター（`allowStar` のとき。前のターンの攻撃で出たもの＋スキルで増えたもの） */
+  stars = 0
+  /** 次のターンに配られるスター */
+  starsNext = 0
   /** 最後にスキルが使われたターン（好感度の「他より先にスキルを使用」の判定） */
   private lastSkillTurn = 0
 
@@ -532,6 +538,10 @@ export class Battle {
         if (chance >= 1000) en.hp = 0
       }
       this.refillEnemies()
+      return
+    }
+    if (e.kind === 'gainStar') {
+      if (this.ctx.opts.allowStar && allyTargets().length) this.stars = Math.min(99, this.stars + e.value)
       return
     }
     if (e.kind === 'shortenSkill') {
@@ -751,12 +761,15 @@ export class Battle {
         }
         const hpBefore = en.hp
         let dealt = 0
+        const overkills: boolean[] = []
         for (const hitDmg of splitHits(atk.damage, u.spec.np.hits)) {
           dealt += hitDmg
           // ゲームでは hit 後の HP が 0 未満ならオーバーキル。既定では、とどめの hit は数えない（保守的）
           const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
+          overkills.push(overkill)
           rec.refund += atk.gain(u.spec.np.npGain, overkill)
         }
+        this.addStars(u, en, u.spec.np.card, Math.min(chainPos, 2), false, overkills)
         en.hp = hpBefore - dealt
         // Buster 宝具なら、当たった敵 1 体ごとに「Buster 攻撃時の NP 獲得」が入る
         if (u.spec.np.card === 'buster')
@@ -780,15 +793,33 @@ export class Battle {
     const hits = p.card === 'extra' ? (u.spec.exHits ?? [100]) : u.spec.cardHits[p.card]
     let dealt = 0
     let refund = 0
+    const overkills: boolean[] = []
     for (const hitDmg of splitHits(atk.damage, hits)) {
       dealt += hitDmg
       const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
+      overkills.push(overkill)
       refund += atk.gain(u.spec.cardNpGain, overkill)
     }
+    this.addStars(u, en, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills)
     en.hp = hpBefore - dealt
     u.gauge = clamp(u.gauge + refund, 0, GAUGE_MAX)
     this.refillEnemies()
     return { dealt, crit: p.crit, hp: hpBefore }
+  }
+
+  /** クリティカルで殴れるか。スターを計算するときは、そのターンのスターが 50 個以上のときだけ */
+  private critOk(): boolean {
+    if (!this.ctx.opts.allowCrit) return false
+    return !this.ctx.opts.allowStar || this.stars >= STAR_CRIT
+  }
+
+  /** 攻撃で出るスターを、次のターンに足す（`allowStar` のときだけ） */
+  private addStars(u: UnitState, en: EnemyState, card: AttackCard, position: number, crit: boolean, overkills: boolean[]) {
+    if (!this.ctx.opts.allowStar) return
+    const t = this.ctx.turn
+    const buff = sumBuffs(u.buffs, ['upDropstar'], effTraits(u.traits, u.buffs, t), new Set(), withField(u.traits, this.ctx.field), t)
+    const rates = overkills.map((overkill) => starDropRate({ starGen: u.spec.starGen ?? 0, card, position, buff, enemyMod: en.spec.starRate ?? 0, critical: crit, overkill }))
+    this.starsNext = Math.min(99, this.starsNext + starsFromRates(rates))
   }
 
   private biggestEnemy(): EnemyState | undefined {
@@ -836,7 +867,7 @@ export class Battle {
     const npCard = u.spec.np.card
     const [c1, c2] = this.chooseBraveCards(u)
     const same = c1 === c2 && c2 === npCard
-    const crit = !!this.ctx.opts.allowCrit
+    const crit = this.critOk()
     const flatAdd = same && npCard === 'buster' ? Math.floor(u.atk * 0.2) : 0
     // 好感度：通常カード 2 枚の選択 +3×2、ブレイブチェイン +6
     this.addBp(u, 12)
@@ -904,7 +935,7 @@ export class Battle {
     const u = this.units[actor]
     const [c1, c2, c3] = this.chooseCardTriple(u)
     const same = c1 === c2 && c2 === c3
-    const crit = !!this.ctx.opts.allowCrit
+    const crit = this.critOk()
     const flatAdd = same && c1 === 'buster' ? Math.floor(u.atk * 0.2) : 0
     const cards: CardAttackRecord[] = []
     const slots = ['first', 'second', 'third'] as const
@@ -931,7 +962,7 @@ export class Battle {
     const totalHp = remaining.reduce((s, e) => s + e.hp, 0)
     if (!this.ctx.opts.allowPunch || remaining.length > cards) return { ok: false, records: [], progress: 0 }
     const position = npUsed
-    const crit = this.ctx.opts.allowCrit
+    const crit = this.critOk()
     const cardFix = this.front.some((i) => this.units[i].spec.hasCardFix)
     const records: PunchRecord[] = []
     let dealtSum = 0
@@ -1000,6 +1031,9 @@ export class Battle {
       if (!this.quest.fieldTraits.includes(x.trait) && !this.fieldTemp.some((y) => y !== x && y.trait === x.trait && y.until >= next)) this.ctx.field.delete(x.trait)
       return false
     })
+    // スター：このターンの攻撃で出た分が次のターンに配られる（残ったスターは持ち越さない）
+    this.stars = Math.min(99, this.starsNext)
+    this.starsNext = 0
     this.ctx.turn = next
   }
 }

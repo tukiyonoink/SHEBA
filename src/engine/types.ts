@@ -124,7 +124,14 @@ export interface KillEffect {
   targetTraits: number[]
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect
+/** スターを増やす（gainStar。次のターンの前に配られるので、今のターンの分に足す） */
+export interface StarEffect {
+  kind: 'gainStar'
+  target: TargetKind
+  value: number
+}
+
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
@@ -168,6 +175,8 @@ export interface UnitSpec {
   /** 編成コスト（サポートは数えない） */
   cost: number
   isSupport: boolean
+  /** スター発生率（千分率）。不明なら 0 */
+  starGen?: number
   cards: CardType[]
   cardHits: Record<CardType, number[]>
   /** 通常カードの NP 獲得率（arts 基準, 1/100 %） */
@@ -223,6 +232,8 @@ export interface EnemySpec {
   deathRate?: number
   /** NP 獲得補正（1000 = 1.0倍） */
   tdRate: number
+  /** スター発生補正（千分率の加算。Atlas の serverMod.starRate） */
+  starRate?: number
   face?: string
   /** 戦闘開始時から付いている防御系の常時効果（クラススキル等）。手入力の敵には無い */
   passives?: BuffEffect[]
@@ -279,4 +290,6 @@ export interface SimOptions {
   allowCardWave?: boolean
   /** 敵への即死（確殺のときだけ）を使うか */
   allowInstantDeath?: boolean
+  /** スターを計算する（クリティカルはスターが 50 個以上あるターンだけ）。省略 = 計算しない（allowCrit ならスター 50 以上を前提） */
+  allowStar?: boolean
 }

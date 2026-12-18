@@ -204,3 +204,32 @@ export function calcNpGain(p: NpGainParams): number {
   const overkill = p.isOverkill ? mod(OVERKILL_NP_RATE) : 1
   return Math.floor(mul(f(Math.floor(before)), overkill))
 }
+
+/** カードごとのスター発生率の基本値（千分率）。Extra Attack は 1000 */
+const STAR_RATE_CARD: Record<AttackCard, number> = { buster: 100, arts: 0, quick: 800, extra: 1000 }
+
+export interface StarDropParams {
+  /** サーヴァントのスター発生率（千分率） */
+  starGen: number
+  card: AttackCard
+  /** 通常カードの位置 0〜2（宝具・Extra Attack は 0）。1 枚ごとに +10% */
+  position: number
+  /** スター発生率アップのバフの合計（千分率） */
+  buff: number
+  /** 敵のスター発生補正（千分率の加算） */
+  enemyMod: number
+  critical: boolean
+  overkill: boolean
+}
+
+/** 1 hit あたりのスター発生率（千分率、0〜3000） */
+export function starDropRate(p: StarDropParams): number {
+  const cardRate = Math.floor((STAR_RATE_CARD[p.card] * (1000 + 100 * p.position)) / 1000)
+  const r = p.starGen + cardRate + p.buff + p.enemyMod + (p.critical ? 200 : 0) + (p.overkill ? 300 : 0)
+  return Math.min(3000, Math.max(0, r))
+}
+
+/** hit ごとの発生率（千分率）の合計から、確実に出るスターの数（端数は切り捨て＝保守的） */
+export function starsFromRates(rates: number[]): number {
+  return Math.floor(rates.reduce((s, r) => s + r, 0) / 1000)
+}

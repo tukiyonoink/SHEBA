@@ -81,6 +81,8 @@ export interface NiceServant {
   /** レベルごとの HP（Lv1 から。詳細表示用） */
   hpGrowth?: number[]
   lvMax: number
+  /** スター発生率（千分率。101 = 10.1%） */
+  starGen?: number
   /** 編成コスト */
   cost: number
   skills: NiceSkill[]

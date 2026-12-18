@@ -53,6 +53,8 @@ export interface McEntry {
 export interface Settings {
   allowPunch: boolean
   allowCrit: boolean
+  /** スターを計算する（クリティカルはスター 50 個以上のターンだけ）。既定 OFF */
+  allowStar?: boolean
   overkillOnKillingHit: boolean
   /** オーバーキル判定の既定を「とどめの hit も数える」に変えたことの印（一度だけ保存済みの設定を直す） */
   overkillRule?: number
@@ -119,6 +121,7 @@ export interface AppState {
 export const DEFAULT_SETTINGS: Settings = {
   allowPunch: false,
   allowCrit: false,
+  allowStar: false,
   overkillOnKillingHit: true,
   overkillRule: 2,
   allowBrave: false,

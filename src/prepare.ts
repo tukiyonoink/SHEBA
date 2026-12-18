@@ -102,6 +102,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     settings: {
       allowPunch: state.settings.allowPunch,
       allowCrit: state.settings.allowCrit,
+      allowStar: !!state.settings.allowStar,
       overkillOnKillingHit: state.settings.overkillOnKillingHit,
       autoExtra: !!state.settings.autoExtra,
       extraTryMaxRate: !!state.settings.extraTryMaxRate,

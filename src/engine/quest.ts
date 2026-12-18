@@ -50,6 +50,7 @@ function enemyFromQuest(e: QuestEnemy): EnemySpec {
     hp: e.hp,
     ...(typeof e.deathRate === 'number' ? { deathRate: e.deathRate } : {}),
     tdRate: e.serverMod?.tdRate ?? 1000,
+    ...(e.serverMod?.starRate ? { starRate: e.serverMod.starRate } : {}),
     face: e.svt.face,
     ...(passives.length ? { passives } : {}),
   }

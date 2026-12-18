@@ -115,6 +115,7 @@ export function slimServant(s: NiceServant): NiceServant {
     atkGrowth: s.atkGrowth,
     hpGrowth: s.hpGrowth,
     lvMax: s.lvMax,
+    ...(typeof s.starGen === 'number' ? { starGen: s.starGen } : {}),
     cost: s.cost,
     skills: s.skills.map(withDetail),
     classPassive: s.classPassive.map(withDetail),

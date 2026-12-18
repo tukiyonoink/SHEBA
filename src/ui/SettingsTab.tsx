@@ -58,6 +58,10 @@ export function SettingsTab({
             />
             殴りをクリティカルで計算する（スター 50 個以上ある前提）
           </label>
+          <label title="攻撃で出るスターを計算し、クリティカルはスターが 50 個以上あるターンだけにします。スターは前のターンの攻撃（カードの色・位置・クリティカル・オーバーキル・スター発生率アップ）で決まり、スキルでスターを増やすものも数えます。誰にどれだけ集まるかは見ません。">
+            <input type="checkbox" checked={s.allowStar ?? false} disabled={!s.allowPunch || !s.allowCrit} onChange={(e) => set({ allowStar: e.target.checked })} />
+            スターを計算する（クリティカルはスター 50 個以上のターンだけ。既定オフ）
+          </label>
           <label title="宝具を撃つ騎が 1 騎のターンに、その騎の通常カード 2 枚→宝具→Extra Attack を使います。デッキの中から強い 2 枚を選び、必要なカードが配られる前提です（実際は配り次第で、オーダーチェンジで前のカードを引き継ぐなどの工夫が要ります）。通常カードの NP 獲得は宝具でゲージを使い切るので数えません。">
             <input type="checkbox" checked={s.allowBrave ?? false} onChange={(e) => set({ allowBrave: e.target.checked })} />
             ブレイブチェイン（通常カード 2 枚＋宝具＋Extra Attack）を使う（必要なカードが配られる前提）
