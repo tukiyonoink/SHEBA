@@ -6,6 +6,7 @@ import type { AppState, ServantOverride } from '../store'
 import { Face } from './common'
 import { ServantPicker } from './CalcTab'
 import { ServantFields } from './ServantFields'
+import { SupportCePicker } from './SupportCePicker'
 
 export function PresetSelect({ state, update, byId }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; byId: Map<number, BasicServant> }) {
   const presets = state.svtPresets ?? []
@@ -49,6 +50,8 @@ export function PresetEditor({ state, update, byId }: { state: AppState; update:
     update((s) => ({ ...s, svtPresets: (s.svtPresets ?? []).filter((p) => p.id !== cur.id), activeSvtPreset: null }))
   }
   const patchPreset = (fn: (p: NonNullable<typeof cur>) => NonNullable<typeof cur>) => cur && setPresets((l) => l.map((p) => (p.id === cur.id ? fn(p) : p)))
+  const setOv = (i: number, patch: ServantOverride) =>
+    patchPreset((p) => ({ ...p, members: p.members.map((x, j) => (j === i ? { ...x, override: { ...x.override, ...patch } } : x)) }))
   const warns = presetWarnings(state, cur, byId)
   return (
     <div className="preset-editor">
@@ -109,6 +112,16 @@ export function PresetEditor({ state, update, byId }: { state: AppState; update:
                     }
                     onDelete={() => patchPreset((p) => ({ ...p, members: p.members.filter((_, j) => j !== i) }))}
                     showVariants
+                    ceRow={
+                      <SupportCePicker
+                        ceId={entry.ceId}
+                        favorites={state.favorites?.ces ?? []}
+                        onChange={(ceId) => setOv(i, { ceId, ...(ceId !== undefined ? { cePresetId: undefined } : {}) })}
+                        presets={state.cePresets ?? []}
+                        presetId={entry.cePresetId}
+                        onPreset={(cePresetId) => setOv(i, { cePresetId })}
+                      />
+                    }
                   />
                 )}
               </div>

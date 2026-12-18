@@ -64,7 +64,9 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   }
 
   onProgress('概念礼装のデータを取得中…（初回は少し時間がかかります）')
-  const equips = state.ces.length || state.supports.some((e) => e.ceId) ? await getEquips() : []
+  const usedPresetIds = new Set(units.map((_, idx) => entries[idx].e.cePresetId).filter((x): x is string => !!x))
+  const presetsUsed = (state.cePresets ?? []).filter((p) => usedPresetIds.has(p.id))
+  const equips = state.ces.length || state.supports.some((e) => e.ceId) || presetsUsed.length ? await getEquips() : []
   const equipMap = new Map(equips.map((e) => [e.id, e]))
   // 礼装は 1 枚ずつ（凸・レベルごと）に管理しているので、同じ内容（spec.key が同じ）のものは枚数をまとめる
   const ceByKey = new Map<string, { spec: CeSpec; count: number }>()
@@ -76,10 +78,27 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     if (cur) cur.count += Math.max(1, c.count)
     else ceByKey.set(spec.key, { spec, count: Math.max(1, c.count) })
   }
+  // 礼装プリセットの礼装も、探索の礼装プールに入れる（所持と同じ礼装は、多いほうの枚数）
+  for (const pr of presetsUsed)
+    for (const c of pr.items) {
+      const e = equipMap.get(c.equipId)
+      if (!e) continue
+      const spec = buildCe(e, c.mlb, c.level)
+      const cur = ceByKey.get(spec.key)
+      if (cur) cur.count = Math.max(cur.count, Math.max(1, c.count))
+      else ceByKey.set(spec.key, { spec, count: Math.max(1, c.count) })
+    }
   const ces = [...ceByKey.values()]
-  const supportCes = state.settings.supportCeFromOwned
-    ? [...new Set(state.ces.map((c) => c.equipId))].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
-    : []
+  const supportIds = new Set<number>(state.settings.supportCeFromOwned ? state.ces.map((c) => c.equipId) : [])
+  for (const pr of presetsUsed) for (const c of pr.items) supportIds.add(c.equipId)
+  const supportCes = [...supportIds].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
+  // 礼装プリセットを選んでいる騎は、そのリストの礼装だけを足せる
+  units.forEach((u, idx) => {
+    const e = entries[idx].e
+    if (e.ceId !== undefined || !e.cePresetId) return
+    const pr = presetsUsed.find((p) => p.id === e.cePresetId)
+    if (pr) u.unit = { ...u.unit, allowedCes: pr.items.map((c) => c.equipId) }
+  })
   // サポートに礼装を指定しているもの（完凸・最大レベル）：礼装の ATK と効果を騎に取り込み、探索では礼装を足さない（0 = なし）
   units.forEach((u, idx) => {
     const e = entries[idx].e

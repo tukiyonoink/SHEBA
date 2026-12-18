@@ -149,8 +149,19 @@ export function ServantTab({
     // たたんでいたら、表示中のアイコンのタップは開くだけ
     else if (!wasFolded) unregister(b)
   }
+  const ceRowOf = (e: ServantEntry, onPatch: (p: Partial<ServantEntry>) => void) => (
+    <SupportCePicker
+      ceId={e.ceId}
+      favorites={favoritesOf(state, 'ces')}
+      onChange={(ceId) => onPatch({ ceId, ...(ceId !== undefined ? { cePresetId: undefined } : {}) })}
+      presets={state.cePresets ?? []}
+      presetId={e.cePresetId}
+      onPreset={(cePresetId) => onPatch({ cePresetId })}
+    />
+  )
   const fields = (e: ServantEntry, label?: string, edit?: { onPatch: (p: Partial<ServantEntry>) => void; onDelete: () => void }, showVariants = false) => (
     <ServantFields
+      ceRow={ceRowOf(e, edit?.onPatch ?? ((p) => patch(e.uid, p)))}
       showVariants={showVariants}
       key={e.uid}
       entry={e}
@@ -229,7 +240,6 @@ export function ServantTab({
           {focusDraft && (
             <>
               {fields(focusDraft, '（未登録）', { onPatch: (p) => setDraft({ ...focusDraft, ...p }), onDelete: () => setDraft(null) }, true)}
-              <SupportCePicker ceId={focusDraft.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => setDraft({ ...focusDraft, ceId })} />
               <div className="row">
                 <button
                   className="primary"
@@ -254,7 +264,6 @@ export function ServantTab({
           {focusEntries.map((e, i) => (
             <div key={e.uid}>
               {fields(e, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined, undefined, true)}
-              {isSupport && <SupportCePicker ceId={e.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => patch(e.uid, { ceId })} />}
             </div>
           ))}
           {focus && focusEntries.length > 0 && <ServantInfo key={focus.id} svtId={focus.id} entry={focusEntries[0]} />}
@@ -271,8 +280,7 @@ export function ServantTab({
               <div key={e.uid} className="svt-entry">
                 {header}
                 {fields(e)}
-                {isSupport && <SupportCePicker ceId={e.ceId} favorites={favoritesOf(state, 'ces')} onChange={(ceId) => patch(e.uid, { ceId })} />}
-              </div>
+                </div>
             )
           })}
         </div>

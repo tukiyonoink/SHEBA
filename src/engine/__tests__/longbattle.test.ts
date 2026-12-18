@@ -77,6 +77,7 @@ describe('最後の Wave を複数ターンで倒す', () => {
         mcs: [],
         settings: {
           ...opts,
+          virtualCe: false,
           allowOrderChange: false,
           maxNpPerWave: 1,
           skillSeconds: 2,
@@ -130,7 +131,7 @@ describe('ブレイブチェイン', () => {
     const run = (allowBrave: boolean) => {
       const input: SearchInput = {
         quest: hp(20000), rel, owned: [buster, unit('c', []), unit('d', [])], supports: [], ces: [], supportCes: [], mcs: [],
-        settings: { ...opts, allowBrave, allowOrderChange: false, maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: 3000, maxResults: 5, criteria: ['turns'] },
+        settings: { ...opts, virtualCe: false, allowBrave, allowOrderChange: false, maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: 3000, maxResults: 5, criteria: ['turns'] },
       }
       const out: Solution[] = []
       for (const r of searchParties(input)) if ('plan' in r && 'sim' in r) out.push(r)

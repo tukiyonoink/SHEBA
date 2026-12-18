@@ -9,6 +9,7 @@ import type { AppState, CeEntry } from '../store'
 import { ceLevel, newDefaultCe, normalizeCes, withLevel, withLimit } from '../ceEntries'
 import { LimitStars } from './LimitStars'
 import { CeImportPanel } from './CeImportPanel'
+import { CePresetPanel } from './CePresetPanel'
 import { Face, NumberInput, Section, useAsync } from './common'
 import { ClearButton, FilterChips } from './ServantGrid'
 
@@ -262,6 +263,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
           </div>
         )}
       </Section>
+      <CePresetPanel state={state} update={update} />
       <Section title={`登録済み（${kinds} 種類・${total} 枚）`}>
         {state.ces.length === 0 && <p className="muted">まだ登録がありません。</p>}
         {state.ces.length > 0 && (

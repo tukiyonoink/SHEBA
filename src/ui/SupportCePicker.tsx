@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { getEquips } from '../data/atlas'
 import { CePickerModal } from './CePickerModal'
+import type { CePreset } from '../store'
 import { Face, useAsync } from './common'
 
 /**
@@ -11,10 +12,17 @@ export function SupportCePicker({
   ceId,
   favorites,
   onChange,
+  presets = [],
+  presetId,
+  onPreset,
 }: {
   ceId: number | undefined
   favorites: number[]
   onChange: (id: number | undefined) => void
+  /** 礼装プリセット（おまかせのとき、その中から探索が選ぶ） */
+  presets?: CePreset[]
+  presetId?: string
+  onPreset?: (id: string | undefined) => void
 }) {
   const { data } = useAsync(getEquips, [])
   const [open, setOpen] = useState(false)
@@ -39,7 +47,18 @@ export function SupportCePicker({
             '礼装を選ぶ…'
           )}
         </button>
+        {ceId === undefined && onPreset && (
+          <select value={presetId ?? ''} onChange={(e) => onPreset(e.target.value || undefined)} title="おまかせのとき、このプリセットの礼装の中から探索が選びます">
+            <option value="">所持礼装すべてから</option>
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                礼装プリセット：{p.name}（{p.items.length}）
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {ceId === undefined && <small className="muted">おまかせ：礼装なし → 仮想礼装（ATK・開始時 NP だけ、効果は自由）→ {presetId ? 'プリセット' : '所持'}の礼装、の順に探します。</small>}
       {open && (
         <CePickerModal
           current={ceId || undefined}

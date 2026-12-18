@@ -62,6 +62,13 @@ export interface SvtPreset {
   members: PresetMember[]
 }
 
+/** 概念礼装のプリセット：礼装のリスト（凸・レベル・枚数つき）。複数の騎で使い回せる */
+export interface CePreset {
+  id: string
+  name: string
+  items: CeEntry[]
+}
+
 export interface McEntry {
   mcId: number
   level: number
@@ -130,6 +137,8 @@ export interface AppState {
   settings: Settings
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
   seededMcs?: number[]
+  /** 概念礼装のプリセット（所持礼装は大元。騎ごとに、おまかせ・なし・固定・プリセットから選ぶ） */
+  cePresets?: CePreset[]
   /** サーヴァントのプリセット（所持サーヴァントは大元。探索に使う騎の選び方） */
   svtPresets?: SvtPreset[]
   /** 使っているプリセットの ID（未設定 = 所持サーヴァント全部） */

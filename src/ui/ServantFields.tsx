@@ -26,6 +26,7 @@ export function ServantFields({
   label,
   otherGrand,
   showVariants,
+  ceRow,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -38,6 +39,8 @@ export function ServantFields({
   otherGrand?: string
   /** 宝具・スキルの選択（形態変化・宝具タイプ変更）を出す。詳細パネルだけ（一覧では出さない） */
   showVariants?: boolean
+  /** 概念礼装を選ぶ行（枠の中の最後に出す） */
+  ceRow?: ReactNode
 }) {
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
@@ -156,6 +159,7 @@ export function ServantFields({
           削除
         </button>
       </div>
+      {ceRow}
     </div>
   )
 }

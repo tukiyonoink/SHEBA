@@ -584,7 +584,9 @@ function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: numbe
                   {p.ces[i]?.face ? (
                     <img className="ce-img" src={p.ces[i]!.face} alt="" loading="lazy" />
                   ) : (
-                    <span className="ce-img ce-none">{p.ces[i] ? '' : '自由'}</span>
+                    <span className="ce-img ce-none" title={p.ces[i]?.name}>
+                      {p.ces[i]?.virtual ? '仮想' : p.ces[i] ? '' : '自由'}
+                    </span>
                   )}
                   {p.ces[i]?.mlb && <span className="ce-star">★</span>}
                 </div>
@@ -622,6 +624,12 @@ function PlanView({ sol, note }: { sol: Solution; note?: string }) {
   return (
         <div className="turns">
           {note && <p className="suggest-note">{note}</p>}
+          {sol.virtualCe?.map((v) => (
+            <p key={v.unit} className="suggest-note">
+              {p.units[v.unit]?.name}：{v.label}
+              {v.matches.length > 0 ? `　条件を満たす所持礼装：${v.matches.join('・')}` : '　条件を満たす所持礼装はありません'}
+            </p>
+          ))}
           {sol.ceAlt && sol.ceAlt.length > 0 && (
             <p className="suggest-note">
               礼装の余裕：

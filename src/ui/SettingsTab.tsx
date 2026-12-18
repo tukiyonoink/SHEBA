@@ -58,6 +58,14 @@ export function SettingsTab({
             />
             殴りをクリティカルで計算する（スター 50 個以上ある前提）
           </label>
+          <label title="礼装なしで足りないとき、所持礼装を調べる前に、ATK・開始時 NP だけを持つ仮想礼装（効果は自由）で解けるかを試し、必要な最小の ATK・NP を結果に出します。">
+            <input type="checkbox" checked={s.virtualCe !== false} onChange={(e) => set({ virtualCe: e.target.checked })} />
+            仮想礼装（ATK・開始時 NP だけで効果は自由）で解けるかを先に調べる
+          </label>
+          <label title="オンにすると、同じ礼装を、所持している枚数より多く使う編成も探します。">
+            <input type="checkbox" checked={s.ceOverCount ?? false} onChange={(e) => set({ ceOverCount: e.target.checked })} />
+            同じ礼装を所持数より多く使ってよい（既定オフ）
+          </label>
           <label title="攻撃で出るスターを計算し、クリティカルはスターが 50 個以上あるターンだけにします。スターは前のターンの攻撃（カードの色・位置・クリティカル・オーバーキル・スター発生率アップ）で決まり、スキルでスターを増やすものも数えます。誰にどれだけ集まるかは見ません。">
             <input type="checkbox" checked={s.allowStar ?? false} disabled={!s.allowPunch || !s.allowCrit} onChange={(e) => set({ allowStar: e.target.checked })} />
             スターを計算する（クリティカルはスター 50 個以上のターンだけ。既定オフ）
