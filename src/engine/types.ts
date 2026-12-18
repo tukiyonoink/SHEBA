@@ -175,6 +175,8 @@ export interface UnitSpec {
   /** 編成コスト（サポートは数えない） */
   cost: number
   isSupport: boolean
+  /** この騎に付けてよい礼装の ID（礼装プリセット）。未設定 = 所持礼装すべて */
+  allowedCes?: number[]
   /** スター発生率（千分率）。不明なら 0 */
   starGen?: number
   cards: CardType[]
@@ -211,6 +213,8 @@ export interface CeSpec {
   effects: Effect[]
   /** 計算に影響する効果を含むか */
   relevant: boolean
+  /** 仮想礼装（実在しない。ATK と開始時 NP だけを持ち、ほかの効果は自由）の種類 */
+  virtual?: 'atk' | 'np' | 'both'
 }
 
 export interface McSpec {

@@ -32,7 +32,7 @@ const base = (owned: UnitSpec[], hp: number, rate: number, upgrades?: SearchInpu
   settings: {
     allowPunch: false, allowCrit: false, overkillOnKillingHit: false, randomRate: rate,
     maxNpPerWave: 1, skillSeconds: 2, punchSeconds: 2, timeLimitMs: 4000, maxResults: 10,
-    criteria: ['orderChange', 'time', 'skills', 'freeCe'], allowOrderChange: false, autoExtra: true, extraTryMaxRate: true,
+    criteria: ['orderChange', 'time', 'skills', 'freeCe'], allowOrderChange: false, autoExtra: true, extraTryMaxRate: true, virtualCe: false,
   },
 })
 const run = (i: SearchInput) => {

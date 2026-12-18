@@ -9,6 +9,7 @@ import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
 import { SupportCePicker } from './SupportCePicker'
 import { defaultNpLevel } from '../seed'
+import { PresetEditor } from './PresetBar'
 
 /** 画面下に数秒だけ出す通知（解除直後の「元に戻す」） */
 type Toast = { key: number; text: string; action: string; run: () => void }
@@ -180,6 +181,11 @@ export function ServantTab({
             ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後にアイコンをタップして入力してください。
           </p>
           <ImportPanel owned={list} byId={byId} onApply={setList} />
+        </Section>
+      )}
+      {!isSupport && (
+        <Section title="プリセット（探索に使う騎）">
+          <PresetEditor state={state} update={update} byId={byId} />
         </Section>
       )}
       {/* PC は左に一覧・右に詳細、スマホは上に一覧・下に詳細（画面の下に貼り付く） */}

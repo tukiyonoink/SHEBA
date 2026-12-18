@@ -1,4 +1,5 @@
 // 画面の入力（AppState）から、探索エンジンに渡す SearchInput を組み立てる。
+import { searchOwned } from './presets'
 import {
   getBasicServants,
   getClassBoards,
@@ -43,7 +44,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(s.id)).map((s) => s.targetSkill!) }))
 
   const entries = [
-    ...state.owned.map((e) => ({ e, support: false })),
+    ...searchOwned(state, new Map(basics.map((b) => [b.id, b]))).map((e) => ({ e, support: false })),
     ...state.supports.map((e) => ({ e, support: true })),
   ]
   const units: { unit: UnitSpec; support: boolean }[] = []
@@ -103,6 +104,8 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       allowPunch: state.settings.allowPunch,
       allowCrit: state.settings.allowCrit,
       allowStar: !!state.settings.allowStar,
+      virtualCe: state.settings.virtualCe !== false,
+      ceOverCount: !!state.settings.ceOverCount,
       overkillOnKillingHit: state.settings.overkillOnKillingHit,
       autoExtra: !!state.settings.autoExtra,
       extraTryMaxRate: !!state.settings.extraTryMaxRate,

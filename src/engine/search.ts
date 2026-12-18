@@ -62,6 +62,10 @@ export interface SearchSettings extends SimOptions {
   extraTryMaxRate?: boolean
   /** 追加探索だけを行う（本探索はしない。「追加探索」ボタン用） */
   extraOnly?: boolean
+  /** 同じ礼装を、所持している枚数より多く使ってよい */
+  ceOverCount?: boolean
+  /** 仮想礼装（ATK・開始時 NP だけで効果は自由）で解けるかを、所持礼装より先に調べる。省略 = 使う */
+  virtualCe?: boolean
 }
 
 export interface CePoolEntry {
@@ -143,6 +147,8 @@ export interface Solution {
   signature: string
   /** 礼装・マスター礼装の代わりに使えるもの（「礼装なしでも可」「下位互換の△△でも可」）。余裕が大きいときの提案 */
   ceAlt?: string[]
+  /** 仮想礼装を使った騎（その礼装に求める最小の ATK・開始時 NP と、条件を満たす所持礼装） */
+  virtualCe?: { unit: number; label: string; matches: string[] }[]
 }
 
 export interface SearchProgress {
@@ -331,6 +337,29 @@ function makeVirtualCe(pool: CeSpec[]): CeSpec {
   }
   return { key: 'virtual', equipId: 0, name: 'virtual', atk, cost: 0, mlb: true, effects, relevant: true }
 }
+
+/** 仮想礼装の ATK の上限（実在する礼装の最大は 2400 程度） */
+export const VIRTUAL_ATK = 2400
+/** 仮想礼装の開始時 NP の上限（100%） */
+export const VIRTUAL_NP = 10000
+
+/** 仮想礼装（ATK と開始時 NP だけを持つ。効果は戦闘と無関係＝自由） */
+export function virtualCeSpec(kind: 'atk' | 'np' | 'both', atk: number, np: number): CeSpec {
+  const parts = [kind !== 'np' ? `ATK ${atk} 以上` : '', kind !== 'atk' ? `開始時 NP ${np / 100}%` : ''].filter(Boolean)
+  return {
+    key: `v:${kind}:${atk}:${np}`,
+    equipId: 0,
+    name: `仮想礼装（${parts.join('・')}・効果は自由）`,
+    atk,
+    cost: 0,
+    mlb: true,
+    effects: kind === 'atk' ? [] : [{ kind: 'gainNp', target: 'self', value: np, rate: 1000, targetTraits: [] }],
+    relevant: true,
+    virtual: kind,
+  }
+}
+const VIRTUAL_KINDS: ('atk' | 'np' | 'both')[] = ['atk', 'np', 'both']
+const startNpOf = (c: CeSpec) => c.effects.reduce((n, e) => (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' && e.rate >= 1000 ? n + e.value : n), 0)
 
 /** 礼装 y が x の上位互換（ATK・各効果が同じか上、コストが同じか低い。完全に同じ性能なら先の 1 つだけ残す） */
 export function ceDominates(y: CeSpec, x: CeSpec): boolean {
@@ -574,6 +603,8 @@ export class Planner {
   private supportCes: CeSpec[]
   /** 全件探索：見込みの足切りをゆるめ、礼装の候補・ビームの幅を増やす */
   private full: boolean
+  /** 礼装を足す段階：'virtual' = 仮想礼装だけ、'owned' = 所持礼装 */
+  private ceStage: 'virtual' | 'owned' = 'owned'
 
   constructor(input: SearchInput, cePool: CePoolEntry[], supportCes: CeSpec[]) {
     this.input = input
@@ -655,7 +686,9 @@ export class Planner {
         const isNper = allNpers.includes(i)
         // 控えの礼装は、その騎自身が宝具を撃つときの初期 NP などにしか意味がない
         if (i >= FRONT_SIZE && !isNper) return
-        const pool = u.isSupport ? this.supportCes : this.cePool.filter((c) => (usedCount.get(c.spec.key) ?? 0) < c.count).map((c) => c.spec)
+        const over = !!this.input.settings.ceOverCount
+        const real = u.isSupport ? this.supportCes : this.cePool.filter((c) => over || (usedCount.get(c.spec.key) ?? 0) < c.count).map((c) => c.spec)
+        const pool = this.ceStage === 'virtual' ? this.virtualSpecs() : u.allowedCes ? real.filter((c) => u.allowedCes!.includes(c.equipId)) : real
         for (const ce of pool) {
           const sharesBuff = ce.effects.some((e) => e.target === 'ptAll' || e.target === 'ptOther')
           if (!isNper && !sharesBuff) continue
@@ -866,7 +899,11 @@ export class Planner {
     for (const mc of mcs) {
       // 礼装なし → 宝具担当に強そうな礼装を 1 枚ずつ付けて、最大限の支援で倒せるかを試す
       const variants: (CeSpec | null)[] = [null]
-      if (primary !== undefined && !base.ces[primary] && !base.units[primary].fixedCe) variants.push(...this.ceCandidates(room, base.units[primary].isSupport, undefined, gaugeDeficit(base.units, base.npOrder as NpAssign, this.input, primary)).map((c) => c.spec))
+      // 礼装なしで足りなければ、仮想礼装（ATK・NP だけ。効果は自由）→ 所持礼装の順に試す
+      if (primary !== undefined && !base.ces[primary] && !base.units[primary].fixedCe) {
+        variants.push(...this.virtualSpecs())
+        variants.push(...this.ceCandidates(room, base.units[primary].isSupport, undefined, gaugeDeficit(base.units, base.npOrder as NpAssign, this.input, primary), base.units[primary].allowedCes).map((c) => c.spec))
+      }
       for (const ce of variants) {
         const b = ce ? { ...cloneplan(base), ces: base.ces.map((c, i) => (i === primary ? ce : c)) } : base
         const p0 = this.maxPlan(b, mc)
@@ -937,10 +974,22 @@ export class Planner {
       }
     }
     const s0 = this.sims
-    let res =
-      this.full || near >= scr
-        ? this.search(this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base, this.full || leaving, this.full ? FULL_BEAM : leaving ? 16 : 4, this.full ? FULL_ITER : leaving ? 20 : 8)
-        : []
+    const beamBase = this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base
+    const allowCeBeam = this.full || leaving
+    const beam = () => this.search(beamBase, allowCeBeam, this.full ? FULL_BEAM : leaving ? 16 : 4, this.full ? FULL_ITER : leaving ? 20 : 8)
+    let res: { plan: Plan; res: SimResult }[] = []
+    if (this.full || near >= scr) {
+      // 礼装を足すときは、仮想礼装だけで解けるかを先に見て、解けなければ所持礼装を足す
+      if (allowCeBeam && this.input.settings.virtualCe !== false) {
+        this.ceStage = 'virtual'
+        try {
+          res = beam()
+        } finally {
+          this.ceStage = 'owned'
+        }
+      }
+      if (!res.length) res = beam()
+    }
     if (!res.length && focusUseful && bestP && (this.full || near >= 0.7)) res = this.repair(bestP, this.full ? 16 : 8)
     { const g = globalThis as any; if (g.__prof) { g.__prof.beam = (g.__prof.beam ?? 0) + (this.sims - s0); g.__prof.solves = (g.__prof.solves ?? 0) + 1; if (near >= 0.85) g.__prof.beamN = (g.__prof.beamN ?? 0) + 1 } }
     if (!res.length && near >= (this.full ? 0.5 : 0.8) && this.nears.length < (this.full ? 4000 : 400)) this.nears.push({ base, progress: near })
@@ -963,15 +1012,64 @@ export class Planner {
     return (this.gaugeCeCache = best)
   }
 
+  /** 仮想礼装（ATK だけ・NP だけ・両方）。最大の値で試し、解が見つかったあとに必要な最小の値まで下げる */
+  private virtualSpecCache: CeSpec[] | null = null
+  private virtualSpecs(): CeSpec[] {
+    if (this.input.settings.virtualCe === false) return []
+    return (this.virtualSpecCache ??= VIRTUAL_KINDS.map((k) => virtualCeSpec(k, k === 'np' ? 0 : VIRTUAL_ATK, k === 'atk' ? 0 : VIRTUAL_NP)))
+  }
+
+  /** 仮想礼装を使った解の、仮想礼装に求める値を必要な最小まで下げる（ATK は 50 刻み、NP は 5% 刻みの二分探索） */
+  refineVirtual(plan: Plan): { plan: Plan; res: SimResult; info: NonNullable<Solution['virtualCe']> } {
+    let cur = plan
+    let res = this.run(cur)
+    const info: NonNullable<Solution['virtualCe']> = []
+    plan.ces.forEach((ce, i) => {
+      if (!ce?.virtual) return
+      const kind = ce.virtual
+      let atk = ce.atk
+      let np = startNpOf(ce)
+      const ok = (a: number, n: number) => {
+        const p = { ...cloneplan(cur), ces: cur.ces.map((c, j) => (j === i ? virtualCeSpec(kind, a, n) : c)) }
+        const r = this.run(p)
+        return r.ok ? p : null
+      }
+      const minimize = (hi: number, step: number, test: (v: number) => Plan | null) => {
+        let lo = -1
+        let h = Math.ceil(hi / step)
+        while (h - lo > 1) {
+          const mid = Math.floor((lo + h) / 2)
+          if (test(mid * step)) h = mid
+          else lo = mid
+        }
+        return Math.min(hi, h * step)
+      }
+      if (kind !== 'np') atk = minimize(atk, 50, (v) => ok(v, np))
+      if (kind !== 'atk') np = minimize(np, 500, (v) => ok(atk, v))
+      const fin = ok(atk, np)
+      if (fin) {
+        cur = fin
+        res = this.run(cur)
+      }
+      const spec = cur.ces[i]!
+      const matches = this.cePool
+        .map((c) => c.spec)
+        .filter((c) => !c.virtual && c.atk >= (kind === 'np' ? 0 : atk) && startNpOf(c) >= (kind === 'atk' ? 0 : np) && (!plan.units[i].allowedCes || plan.units[i].allowedCes!.includes(c.equipId)))
+        .map((c) => c.name)
+      info.push({ unit: i, label: spec.name, matches: [...new Set(matches)].slice(0, 12) })
+    })
+    return { plan: cur, res, info }
+  }
+
   private virtuals: { own?: CeSpec; support?: CeSpec } = {}
   /** 礼装プールの各効果の最大値を合成した仮想の礼装（足切り用。条件・コストは無視する） */
   private virtualCe(support: boolean): CeSpec {
     const k = support ? 'support' : 'own'
-    return (this.virtuals[k] ??= makeVirtualCe(support ? this.supportCes : this.cePool.map((c) => c.spec)))
+    return (this.virtuals[k] ??= makeVirtualCe([...(support ? this.supportCes : this.cePool.map((c) => c.spec)), ...this.virtualSpecs()]))
   }
 
   private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null } = { own: null, support: null }
-  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5, deficit?: number): { spec: CeSpec }[] {
+  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5, deficit?: number, allowed?: number[]): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       // 礼装の見込みの価値（与ダメージの %換算）。ATK は攻撃役の ATK を 1.1 万程度とみなして割る
@@ -995,7 +1093,7 @@ export class Planner {
       if (this.full) for (const c of specs) if (!merged.includes(c)) merged.push(c)
       this.ceRank[k] = merged.slice(0, lim).map((spec) => ({ spec }))
     }
-    const list = this.ceRank[k]!.filter((c) => support || (c.spec.cost ?? 0) <= room)
+    const list = this.ceRank[k]!.filter((c) => (support || (c.spec.cost ?? 0) <= room) && (!allowed || allowed.includes(c.spec.equipId)))
     if (deficit === undefined) return list.slice(0, n)
     // NP 礼装の段階づけ（並べ替えだけで、候補は減らさない）：
     // 礼装なしで NP が足りないなら、足りる NP 礼装を先に。最初から足りるなら、火力の礼装を先に（NP だけの礼装は後ろ）
@@ -1741,7 +1839,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const maxResults = full ? Infinity : settings.maxResults
   const cuts = { cost: 0, damage: 0, supply: 0, db: 0 }
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
-  const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes])
+  const virtualCe = makeVirtualCe([...cePool.map((c) => c.spec), ...input.supportCes, ...(settings.virtualCe === false ? [] : [virtualCeSpec('both', VIRTUAL_ATK, VIRTUAL_NP)])])
   const planner = new Planner(input, cePool, input.supportCes)
   const tracer = settings.trace && input.onTrace ? new Tracer(input.onTrace) : null
   planner.tracer = tracer
@@ -1859,17 +1957,22 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
 
   const record = function* (plan0: Plan, res0: SimResult): Generator<Solution> {
     // 全件探索は、手番だけ違う同じ意味の解を 1 つにまとめる（スキルの使用を後ろへずらした形に揃える）
-    const shifted = full ? planner.lateShift(plan0) : { plan: plan0, res: res0 }
+    const shifted0 = full ? planner.lateShift(plan0) : { plan: plan0, res: res0 }
+    // 仮想礼装を使った解は、仮想礼装に求める値を必要な最小まで下げる
+    const hasVirtual = shifted0.plan.ces.some((c) => c?.virtual)
+    const refined = hasVirtual ? planner.refineVirtual(shifted0.plan) : null
+    const shifted = refined ? { plan: refined.plan, res: refined.res } : shifted0
     const plan = shifted.plan
     const res = shifted.res
     const sig = planSignature(plan)
     if (seen.has(sig)) return
     seen.add(sig)
     const sol: Solution = { plan, sim: res, metrics: computeMetrics(plan, res, settings), signature: sig }
-    if (plan.ces.some((c) => c)) {
+    if (plan.ces.some((c) => c && !c.virtual)) {
       const alt = planner.ceAlternatives(plan)
       if (alt.length) sol.ceAlt = alt
     }
+    if (refined?.info.length) sol.virtualCe = refined.info
     solutions.push(sol)
     yield sol
   }

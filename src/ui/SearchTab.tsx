@@ -5,6 +5,8 @@ import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planC
 import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from '../engine/search'
 import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
+import { PresetSelect } from './PresetBar'
+import { useBasicServants } from './common'
 import { clearSaved, loadLast, loadSaved, saveLast, saveSearch, searchSignature } from '../searchResume'
 import type { LastSaved } from '../searchResume'
 import type { WorkerMessage } from '../search.worker'
@@ -35,7 +37,9 @@ function workerCount(setting: number | undefined): number {
 
 const NEAR_FAIL: Record<string, string> = { gauge: 'NP が足りず', damage: '火力が足りず', cooldown: 'スキルの CT が足りず', invalid: '行動できず' }
 
-export function SearchTab({ state }: { state: AppState }) {
+export function SearchTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
+  const { data: basicList } = useBasicServants()
+  const basicMap = useMemo(() => new Map((basicList ?? []).map((b) => [b.id, b])), [basicList])
   const [status, setStatus] = useState('')
   const [progress, setProgress] = useState<SearchProgress | null>(null)
   const [solutions, setSolutions] = useState<Solution[]>([])
@@ -269,6 +273,7 @@ export function SearchTab({ state }: { state: AppState }) {
   return (
     <div>
       <Section title="編成を探す">
+        <PresetSelect state={state} update={update} byId={basicMap} />
         <p className="muted">
           1 Wave 1 ターンずつ倒しきれる編成を探します。乱数は設定の値（既定は最低乱数）、オーバーキルは保守的に計算します。見つからないとき・もっと良い編成が少しの強化で出せるときは、提案も出します。
         </p>

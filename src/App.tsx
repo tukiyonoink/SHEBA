@@ -49,7 +49,7 @@ export default function App() {
         {tab === 'master' && <MasterTab state={state} update={update} />}
         {tab === 'calc' && <CalcTab state={state} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
-        {tab === 'search' && <SearchTab state={state} />}
+        {tab === 'search' && <SearchTab state={state} update={update} />}
       </main>
       <footer className="muted">
         ゲームデータ: <a href="https://atlasacademy.io/">Atlas Academy</a>。非公式ツールです。

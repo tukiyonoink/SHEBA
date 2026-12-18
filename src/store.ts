@@ -21,6 +21,8 @@ export interface ServantEntry {
   bond?: number
   /** サポートの概念礼装（図鑑の礼装 ID。0 = なし、未設定 = 探索が選ぶ。完凸 Lv 最大として扱う） */
   ceId?: number
+  /** 礼装プリセットの ID（設定すると、その礼装リストの中から探索が選ぶ。ceId が 0 以外ならそちらが優先） */
+  cePresetId?: string
   /** 使う宝具の ID（宝具タイプ変更・形態変化のあるサーヴァントだけ。未設定は既定） */
   npId?: number
   /** スキル番号（1〜3）ごとに使うスキルの ID（形態変化のあるサーヴァントだけ。未設定は既定） */
@@ -43,6 +45,21 @@ export interface CeEntry {
   count: number
   /** レベル（未設定なら限凸は最大レベル、未凸は Lv1。古い登録だけ） */
   level?: number
+}
+
+/** 上書きできる項目（プリセットの騎ごとに、所持の値を一時的に変えて試す） */
+export type ServantOverride = Partial<Pick<ServantEntry, 'level' | 'npLevel' | 'skills' | 'appends' | 'fou' | 'grand' | 'bond' | 'npId' | 'skillIds' | 'npSeconds' | 'ceId' | 'cePresetId'>>
+
+/** サーヴァントのプリセット：所持サーヴァントの中から（所持外も可）探索に使う騎を選ぶ。人数の制限は無い */
+export interface PresetMember {
+  svtId: number
+  /** 所持の値の上書き（所持外の騎は、既定値への上書き） */
+  override?: ServantOverride
+}
+export interface SvtPreset {
+  id: string
+  name: string
+  members: PresetMember[]
 }
 
 export interface McEntry {
@@ -81,6 +98,10 @@ export interface Settings {
   workers: number
   maxResults: number
   criteria: Criterion[]
+  /** 仮想礼装（ATK・開始時 NP だけで効果は自由）で解けるかを、所持礼装より先に調べる（既定 ON） */
+  virtualCe?: boolean
+  /** 同じ礼装を、所持している枚数より多く使ってよい（既定 OFF） */
+  ceOverCount?: boolean
   /** サポートの礼装は所持礼装（限凸扱い）から選ぶ */
   supportCeFromOwned: boolean
   /** 礼装スキルのオーダーチェンジを使う編成も探す */
@@ -109,6 +130,10 @@ export interface AppState {
   settings: Settings
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
   seededMcs?: number[]
+  /** サーヴァントのプリセット（所持サーヴァントは大元。探索に使う騎の選び方） */
+  svtPresets?: SvtPreset[]
+  /** 使っているプリセットの ID（未設定 = 所持サーヴァント全部） */
+  activeSvtPreset?: string | null
   /** お気に入り（サーヴァントは図鑑の ID、礼装は礼装の ID）。一覧の一番上に並べる */
   favorites?: { owned: number[]; supports: number[]; ces: number[] }
 }

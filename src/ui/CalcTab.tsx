@@ -85,7 +85,7 @@ function useEnemies(state: AppState) {
   return data ?? []
 }
 
-function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) => void; onClose: () => void }) {
+export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) => void; onClose: () => void }) {
   const { data, loading } = useAsync(getBasicServants, [])
   const [q, setQ] = useState('')
   const [rarities, setRarities] = useState<number[]>([])
