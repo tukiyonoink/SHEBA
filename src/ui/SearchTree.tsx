@@ -236,22 +236,30 @@ const NODE_W = 172
 const NODE_H = 86
 const GAP_X = 44
 const GAP_Y = 12
+/** 縦に流すとき（上から下）の、深さ方向の間隔と、同じ深さの横の間隔 */
+const GAP_DOWN = 40
+const GAP_SIDE = 14
+const ZOOM_MIN = 0.25
+const ZOOM_MAX = 2.5
+const PAD = 14
 
 interface Laid {
   node: TNode
   depth: number
+  /** 深さに直交する方向の位置（横に流すときは上端 y、縦に流すときは左端 x） */
   y: number
   kids: Laid[]
 }
 
-function layout(node: TNode, depth: number, isOpen: (n: TNode) => boolean, cursor: { y: number }): Laid {
+/** step = 同じ深さのノードの間隔（横に流すとき NODE_H + GAP_Y、縦に流すとき NODE_W + GAP_SIDE） */
+function layout(node: TNode, depth: number, isOpen: (n: TNode) => boolean, cursor: { y: number }, step: number): Laid {
   const kids = isOpen(node) && node.kids ? node.kids() : []
   if (!kids.length) {
     const y = cursor.y
-    cursor.y += NODE_H + GAP_Y
+    cursor.y += step
     return { node, depth, y, kids: [] }
   }
-  const ks = kids.map((k) => layout(k, depth + 1, isOpen, cursor))
+  const ks = kids.map((k) => layout(k, depth + 1, isOpen, cursor, step))
   return { node, depth, y: (ks[0].y + ks[ks.length - 1].y) / 2, kids: ks }
 }
 
@@ -275,40 +283,53 @@ function flatten(l: Laid, out: Laid[] = []): Laid[] {
   return out
 }
 
-function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boolean>; onToggle: (n: TNode, open: boolean) => void }) {
+function Canvas({ root, over, onToggle, down, zoom }: { root: TNode; over: Map<string, boolean>; onToggle: (n: TNode, open: boolean) => void; down: boolean; zoom: number }) {
   const isOpen = (n: TNode) => over.get(n.key) ?? !!n.open
-  const laid = layout(root, 0, isOpen, { y: 0 })
-  // 選んだときに、根のノードが見える位置までスクロールしておく（木が縦に長いと、根が画面の外になるため）
+  const laid = layout(root, 0, isOpen, { y: 0 }, down ? NODE_W + GAP_SIDE : NODE_H + GAP_Y)
+  // 選んだときに、根のノードが見える位置までスクロールしておく（木が長いと、根が画面の外になるため）。縦横を切り替えたときも
   const ref = useRef<HTMLDivElement>(null)
   const rootY = laid.y
   useLayoutEffect(() => {
-    const box = ref.current?.parentElement
-    if (box) box.scrollTop = Math.max(0, rootY - box.clientHeight / 2 + NODE_H / 2)
-    // 選び直したとき（key が変わって作り直されたとき）だけ。開閉では動かさない
+    const box = ref.current?.parentElement?.parentElement
+    if (!box) return
+    if (down) {
+      box.scrollLeft = Math.max(0, (rootY + NODE_W / 2) * zoom - box.clientWidth / 2)
+      box.scrollTop = 0
+    } else {
+      box.scrollTop = Math.max(0, (rootY + NODE_H / 2) * zoom - box.clientHeight / 2)
+      box.scrollLeft = 0
+    }
+    // 選び直したとき（key が変わって作り直されたとき）と、縦横の切り替えだけ。開閉・拡大では動かさない
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [down])
   const all = flatten(laid)
   const anyHot = all.some((l) => l.node.hot)
   const maxDepth = Math.max(...all.map((l) => l.depth))
-  const width = (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
-  const height = Math.max(...all.map((l) => l.y)) + NODE_H
-  const x = (d: number) => d * (NODE_W + GAP_X)
-  const edges: { id: string; d: string; x1: number; x2: number; c1: string; c2: string; hot: boolean }[] = []
+  const maxB = Math.max(...all.map((l) => l.y))
+  // 横に流す：深さ = x、幅方向 = y。縦に流す：深さ = y、幅方向 = x
+  const width = down ? maxB + NODE_W : (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
+  const height = down ? (maxDepth + 1) * (NODE_H + GAP_DOWN) - GAP_DOWN : maxB + NODE_H
+  const pos = (l: Laid) => (down ? { x: l.y, y: l.depth * (NODE_H + GAP_DOWN) } : { x: l.depth * (NODE_W + GAP_X), y: l.y })
+  const edges: { id: string; d: string; x1: number; y1: number; x2: number; y2: number; c1: string; c2: string; hot: boolean }[] = []
   for (const l of all)
     for (const k of l.kids) {
-      const x1 = x(l.depth) + NODE_W
-      const x2 = x(k.depth)
-      const y1 = l.y + NODE_H / 2
-      const y2 = k.y + NODE_H / 2
-      const mx = (x1 + x2) / 2
-      edges.push({ id: `${l.node.key}>${k.node.key}`, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, x1, x2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0], hot: !!l.node.hot && !!k.node.hot })
+      const a = pos(l)
+      const b = pos(k)
+      const x1 = down ? a.x + NODE_W / 2 : a.x + NODE_W
+      const y1 = down ? a.y + NODE_H : a.y + NODE_H / 2
+      const x2 = down ? b.x + NODE_W / 2 : b.x
+      const y2 = down ? b.y : b.y + NODE_H / 2
+      const d = down ? `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}` : `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`
+      edges.push({ id: `${l.node.key}>${k.node.key}`, d, x1, y1, x2, y2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0], hot: !!l.node.hot && !!k.node.hot })
     }
   return (
-    <div ref={ref} className="tree-canvas" style={{ width, height }}>
+    // 外側は拡大後の大きさ（スクロール範囲のため）、内側は拡大前の大きさを scale で拡大する
+    <div style={{ width: width * zoom, height: height * zoom }}>
+    <div ref={ref} className="tree-canvas" style={{ width, height, transform: `scale(${zoom})`, transformOrigin: '0 0' }}>
       <svg className="tree-edges" width={width} height={height}>
         <defs>
           {edges.map((e, i) => (
-            <linearGradient key={e.id} id={`tg${i}`} gradientUnits="userSpaceOnUse" x1={e.x1} y1="0" x2={e.x2} y2="0">
+            <linearGradient key={e.id} id={`tg${i}`} gradientUnits="userSpaceOnUse" x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}>
               <stop offset="0" style={{ stopColor: e.c1 }} />
               <stop offset="1" style={{ stopColor: e.c2 }} />
             </linearGradient>
@@ -322,7 +343,8 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
         const n = l.node
         const [c1, c2] = colorsOf(n)
         const open = isOpen(n)
-        const style = { left: x(l.depth), top: l.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2 } as CSSProperties
+        const p = pos(l)
+        const style = { left: p.x, top: p.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2 } as CSSProperties
         return (
           <button key={n.key} className={`tn ${n.kids ? 'has-kids' : ''} ${n.tone === 'mute' ? 'is-mute' : ''} ${anyHot ? (n.hot ? 'hot' : 'dim') : ''}`} style={style} title={n.text ?? (typeof n.label === 'string' ? n.label : undefined)} onClick={() => n.kids && onToggle(n, !open)}>
             {n.badge && <span className="tn-badge">{n.badge}</span>}
@@ -340,6 +362,7 @@ function Canvas({ root, over, onToggle }: { root: TNode; over: Map<string, boole
           </button>
         )
       })}
+    </div>
     </div>
   )
 }
@@ -362,6 +385,11 @@ export function SearchTree({
   const [limit, setLimit] = useState(PAGE)
   const [over, setOver] = useState<Map<string, boolean>>(new Map())
   const [full, setFull] = useState(false)
+  // 縦横の向き（down = 上から下へ流す）と拡大率
+  const [down, setDown] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(1)
+  const pendingScroll = useRef<{ left: number; top: number } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const dragged = useRef(false)
 
@@ -377,6 +405,47 @@ export function SearchTree({
       document.body.style.overflow = prev
     }
   }, [full])
+
+  // 拡大・縮小：(px, py) = スクロール枠の左上からの位置（省略は枠の中央）を中心にして、その点の下の内容が動かないようにする
+  const zoomBy = (factor: number, px?: number, py?: number) => {
+    const box = scrollRef.current
+    const z0 = zoomRef.current
+    const z1 = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z0 * factor))
+    if (!box || z1 === z0) return
+    const cx = px ?? box.clientWidth / 2
+    const cy = py ?? box.clientHeight / 2
+    pendingScroll.current = { left: ((box.scrollLeft + cx - PAD) / z0) * z1 - cx + PAD, top: ((box.scrollTop + cy - PAD) / z0) * z1 - cy + PAD }
+    zoomRef.current = z1
+    setZoom(z1)
+  }
+  const zoomReset = () => {
+    zoomRef.current = 1
+    setZoom(1)
+  }
+  useLayoutEffect(() => {
+    const box = scrollRef.current
+    const p = pendingScroll.current
+    pendingScroll.current = null
+    if (box && p) {
+      box.scrollLeft = Math.max(0, p.left)
+      box.scrollTop = Math.max(0, p.top)
+    }
+  }, [zoom])
+  // Ctrl + スクロール（トラックパッドのピンチも同じ）で拡大・縮小。ふつうのスクロールはそのまま
+  const hasBox = !!sel
+  useEffect(() => {
+    const box = scrollRef.current
+    if (!box) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      const r = box.getBoundingClientRect()
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top)
+    }
+    box.addEventListener('wheel', onWheel, { passive: false })
+    return () => box.removeEventListener('wheel', onWheel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasBox])
 
   // マウスの左ボタンのドラッグで移動する（動かしたあとのクリックは、ノードの開閉にしない）
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -522,6 +591,20 @@ export function SearchTree({
         </label>
         {tree && mine.filter((p) => p.status === 'viable').length > limit && <button onClick={() => setLimit((n) => n + PAGE)}>通った編成をさらに表示</button>}
         <span className="muted">記録した編成 {parties.length.toLocaleString()} 件{overflow ? `（上限で ${overflow.toLocaleString()} 件は省略）` : ''}</span>
+        <span className="tree-tools">
+          <button onClick={() => setDown((d) => !d)} title="木を流す向きを、左から右・上から下で切り替えます">
+            {down ? '横に流す（左→右）' : '縦に流す（上→下）'}
+          </button>
+          <button onClick={() => zoomBy(1 / 1.25)} disabled={zoom <= ZOOM_MIN} title="縮小（Ctrl + スクロールでも）">
+            −
+          </button>
+          <button onClick={zoomReset} title="拡大率を 100% に戻します">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={() => zoomBy(1.25)} disabled={zoom >= ZOOM_MAX} title="拡大（Ctrl + スクロールでも）">
+            ＋
+          </button>
+        </span>
         <button className="tree-full-btn" onClick={() => setFull((f) => !f)}>
           {full ? '元に戻す' : '全画面表示'}
         </button>
@@ -549,7 +632,7 @@ export function SearchTree({
             }
           }}
         >
-          <Canvas key={tree.key} root={tree} over={over} onToggle={(n, open) => setOver((m) => new Map(m).set(n.key, open))} />
+          <Canvas key={tree.key} root={tree} over={over} down={down} zoom={zoom} onToggle={(n, open) => setOver((m) => new Map(m).set(n.key, open))} />
         </div>
       ) : (
         <p className="muted">サーヴァントを選ぶと、その騎を含む編成の探索結果と、ビームサーチの手の木が出ます。ノードを押すと開閉します。</p>

@@ -321,7 +321,9 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tree-scroll.dragging { cursor: grabbing; }
 .tree-scroll.dragging .tn { pointer-events: none; }
 .tree-canvas { position: relative; }
-.tree-full-btn { margin-left: auto; }
+.tree-tools { margin-left: auto; display: inline-flex; gap: 4px; }
+.tree-tools button { min-width: 2.2em; }
+.tree-full-btn { margin-left: 4px; }
 .search-tree.tree-full { position: fixed; inset: 0; z-index: 100; padding: 12px; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
 .search-tree.tree-full .tree-scroll { flex: 1; max-height: none; min-height: 0; }
 .tn-skill-box { position: relative; display: inline-flex; width: 30px; height: 30px; flex: none; }
