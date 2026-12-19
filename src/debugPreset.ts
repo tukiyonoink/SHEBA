@@ -18,16 +18,19 @@ export const DEBUG_SERVANTS: { svtId: number; name: string; npLevel: number; lev
 ]
 
 /** 選べるプリセット（3 = カーマ・リリス・ロウヒ、4 = 水着伊吹童子・キャストリア・サポートキャストリア・オベロン） */
-export const DEBUG_SIZES = [3, 4, 5, 6, 7, 8] as const
+export const DEBUG_SIZES = [3, 4, 5, 6, 7, 8, 9] as const
+const MIX5_NAMES = ['カーマ', 'リリス〔水着〕', 'ロウヒ', 'ポール・バニヤン', 'オベロン']
 const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
 const HAWAII5_NAMES = ['アーラシュ（宝具5・エアリアル・ドライブ・フォウ1180）', 'アルジュナ〔オルタ〕（宝具2・黒の聖杯・フォウ1000）', 'オベロン', '光のコヤンスカヤ', '光のコヤンスカヤ（サポート）']
 const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル（Lv120・フォウ3000）', 'オベロン']
 const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
 const POST5_NAMES = ['ヴァン・ゴッホ（アペンド2）', '謎の代行者C.I.E.L', '蘆屋道満（アペンド2）', 'ＢＢドバイ（水着BB）']
-export const debugServantNames = (n: number) => (n === 8 ? POST5_NAMES : n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
-export const debugPresetLabel = (n: number) => (n === 8 ? '4 騎（掲示板の投稿「混沌・悪 5 積み 3t 周回」：ゴッホ・シエル・道満・水着BB。ゴールデン相撲・戦闘服）' : n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
+export const debugServantNames = (n: number) => (n === 9 ? MIX5_NAMES : n === 8 ? POST5_NAMES : n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
+export const debugPresetLabel = (n: number) => (n === 9 ? '5 騎（カーマ・リリス・ロウヒ＋バニヤン・オベロン。仮想礼装・黒の聖杯 5 枚・カレイドスコープ 5 枚・マスター礼装 3 種）' : n === 8 ? '4 騎（掲示板の投稿「混沌・悪 5 積み 3t 周回」：ゴッホ・シエル・道満・水着BB。ゴールデン相撲・戦闘服）' : n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
-  n === 8
+  n === 9
+    ? '礼装は仮想礼装（設定ON）に加えて、黒の聖杯とカレイドスコープ（どちらも完凸 Lv100 を 5 枚ずつ）。マスター礼装はノーマル・カルデア制服・決戦用カルデア制服・極地用カルデア制服（「なし」は所持に入れず、使わない選択は探索任せ）。バニヤン・オベロンは Lv90・スキル 10/10/10。'
+    : n === 8
     ? '全員 Lv90・フォウ 1000・宝具 1。スキルの「-」は Lv1（シエルは全部 Lv1）。礼装はゴールデン相撲（完凸 Lv100）、マスター礼装はカルデア戦闘服 Lv10。殴り判定・クリティカル・オーダーチェンジ・敵への即死を許可。投稿の再現は src/engine/__tests__/post-live.test.ts（今の SHEBA では解 0 件）。'
     : n === 7
     ? '全員 Lv は聖杯なしの最大。スキルの「-」は Lv1。礼装は名探偵フォウムズ・エアリアル・ドライブ・黒の聖杯（完凸 Lv100）、マスター礼装は決戦用カルデア制服 Lv10、クラススコアはエクストラⅡ。エレシュキガルは Lv120・フォウ3000で、宝具を使わない支援役（好感度ゲージの宝具は未対応）。'
@@ -159,6 +162,7 @@ function hawaii4State(state: AppState): AppState {
 
 /** プリセットの状態。ユーザーの設定は、並列数と制限時間だけ引き継ぐ */
 export function debugPresetState(state: AppState, n: number): AppState {
+  if (n === 9) return mix5State(state)
   if (n === 8) return post5State(state)
   if (n === 7) return santa4State(state)
   if (n === 6) return hawaii6State(state)
@@ -221,5 +225,27 @@ function post5State(state: AppState): AppState {
       allowOrderChange: true,
       allowInstantDeath: true,
     },
+  }
+}
+
+/** カーマ・リリス・ロウヒ＋バニヤン・オベロン。礼装（黒の聖杯・カレイドスコープ各 5 枚）とマスター礼装 3 種を持たせ、仮想礼装は設定どおり ON */
+function mix5State(state: AppState): AppState {
+  const base = debugPresetState(state, 3)
+  const extra = (svtId: number, rarity: number): ServantEntry => ({
+    ...newServantEntry(svtId, false, 1, rarity),
+    uid: `debug-${svtId}`,
+    level: 90,
+    fou: 1000,
+    skills: [10, 10, 10],
+  })
+  return {
+    ...base,
+    owned: [...base.owned, extra(702800, 5), extra(2800100, 5)],
+    ces: [
+      { uid: 'debug-ce-9400480', equipId: 9400480, mlb: true, limit: 4, count: 5, level: 100 }, // 黒の聖杯
+      { uid: 'debug-ce-9400340', equipId: 9400340, mlb: true, limit: 4, count: 5, level: 100 }, // カレイドスコープ
+    ],
+    mcs: [{ mcId: 440, level: 10 }, { mcId: 210, level: 10 }, { mcId: 110, level: 10 }],
+    settings: { ...base.settings, virtualCe: true },
   }
 }
