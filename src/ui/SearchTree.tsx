@@ -59,6 +59,25 @@ function Who({ k, lookup, size = 24 }: { k: string; lookup: Lookup; size?: numbe
 }
 
 /** 編成：前衛 3 騎の顔と、控えの顔（「｜」の右） */
+/** 宝具担当の並び：ターンごとに、宝具を撃つ騎の顔。宝具を撃たず殴るターンは殴る騎の顔と「殴」 */
+function OrderFaces({ s, lookup }: { s: TraceSolve; lookup: Lookup }) {
+  const n = Math.max(s.order?.length ?? 0, s.cards?.length ?? 0)
+  return (
+    <span className="order-faces">
+      {Array.from({ length: n }, (_, i) => {
+        const np = s.order?.[i] ?? []
+        const card = s.cards?.[i] ?? ''
+        return (
+          <span key={i} className="order-turn">
+            {i > 0 && <span className="order-sep">›</span>}
+            {np.length ? np.map((k, j) => <Who key={`${k}${j}`} k={k} lookup={lookup} size={24} />) : card ? <><Who k={card} lookup={lookup} size={24} /><b className="order-punch">殴</b></> : <span className="order-sep">－</span>}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
 function PartyFaces({ keys, lookup, size = 28 }: { keys: string[]; lookup: Lookup; size?: number }) {
   return (
     <span className="tn-faces">
@@ -434,6 +453,7 @@ export function SearchTree({
 }) {
   // 選んだ編成（前衛 → 控えの並びを `,` でつないだもの）と、選択欄の絞り込み・表示数
   const [sel, setSel] = useState('')
+  const [optSel, setOptSel] = useState('')
   const [filter, setFilter] = useState<PickFilter>('all')
   const [pick, setPick] = useState(PICK_PAGE)
   const [over, setOver] = useState<Map<string, boolean>>(new Map())
@@ -549,36 +569,35 @@ export function SearchTree({
   }, [parties, version])
   const filtered = useMemo(() => groups.filter((g) => (filter === 'solved' ? g.solved : filter === 'viable' ? g.viable : true)), [groups, filter])
 
+  // 選んだ編成（未選択・見えなくなったときは一番左）
+  const group = useMemo(() => groups.find((g) => g.key === sel) ?? filtered[0], [groups, filtered, sel])
+  // 宝具担当の並び（編成の記録 × 解決ごと）。一番左が既定
+  const options = useMemo(
+    () =>
+      (group?.records ?? [])
+        .filter((p) => p.status === 'viable')
+        .flatMap((p) => p.solves.map((s, j) => ({ id: `p:${p.id}:${j}`, p, s })))
+        .sort((a, b) => Number(b.s.ok) - Number(a.s.ok)),
+    [group],
+  )
+  const opt = options.find((o) => o.id === optSel) ?? options[0]
+
   const tree = useMemo((): TNode | null => {
-    const group = sel ? groups.find((g) => g.key === sel) : undefined
     if (!group) return null
     const name = (k: string) => byKey.get(k)?.name ?? k
-    const partyLabel = (p: TraceParty) => {
-      const front = p.units.slice(0, 3).map(name).join(' ＋ ')
-      const bench = p.units.slice(3).map(name).join('・')
-      return `${front}${bench ? ` ｜控え ${bench}` : ''}`
-    }
-    const status = (p: TraceParty) => (p.status === 'viable' ? (partySolved(p) ? '解あり' : '解なし') : STATUS_LABEL[p.status])
-    const solveKids = (p: TraceParty) => () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves, byKey))
-    // 同じ編成で、オーダーチェンジ・自爆の穴埋めなどの手段（note）が違う記録が複数あるときだけ、記録ごとに枝を分ける
-    const recordNode = (p: TraceParty): TNode =>
-      p.status === 'viable'
-        ? { key: `p:${p.id}`, badge: p.note ?? '通過', label: status(p), tone: partySolved(p) ? 'ok' : 'warn', hot: partySolved(p), open: partySolved(p), kids: p.solves.length ? solveKids(p) : undefined }
-        : { key: `cut:${p.id}`, badge: p.note ?? '足切り', label: status(p), tone: 'bad' }
     const first = group.records[0]
-    const single = group.records.length === 1
+    const status = group.solved ? '解あり' : group.viable ? '解なし' : (first.status === 'viable' ? '' : STATUS_LABEL[first.status])
     return {
-      key: `root:${sel}`,
-      // 根は編成の顔だけ（名前は出さない）
+      key: `root:${group.key}`,
       label: <PartyFaces keys={group.units} lookup={byKey} size={20} />,
-      text: partyLabel(first),
-      sub: single ? status(first) : `${group.records.length} 通り`,
+      text: group.units.map(name).join(' ＋ '),
+      sub: status,
       tone: 'root',
       hot: group.solved,
       open: true,
-      kids: single ? (first.status === 'viable' && first.solves.length ? solveKids(first) : undefined) : () => group.records.map(recordNode),
+      kids: opt ? () => [solveNode(opt.s, opt.id, turnWaves, byKey)] : undefined,
     }
-  }, [sel, groups, byKey, turnWaves])
+  }, [group, opt, byKey, turnWaves])
 
   return (
     <div className={`search-tree ${full ? 'tree-full' : ''}`}>
@@ -624,10 +643,11 @@ export function SearchTree({
         {filtered.slice(0, pick).map((g) => (
           <button
             key={g.key}
-            className={`party-chip ${g.solved ? 'solved' : g.viable ? 'viable' : 'cut'} ${g.key === sel ? 'sel' : ''}`}
+            className={`party-chip ${g.solved ? 'solved' : g.viable ? 'viable' : 'cut'} ${g.key === group?.key ? 'sel' : ''}`}
             title={g.units.map((k) => byKey.get(k)?.name ?? k).join('・')}
             onClick={() => {
               setSel(g.key)
+              setOptSel('')
               setOver(new Map())
             }}
           >
@@ -636,6 +656,23 @@ export function SearchTree({
         ))}
         {filtered.length > pick && <button onClick={() => setPick((n) => n + PICK_PAGE)}>＋{Math.min(PICK_PAGE, filtered.length - pick)}</button>}
       </div>
+      {options.length > 0 && (
+        <div className="party-pick order-pick">
+          {options.map((o) => (
+            <button
+              key={o.id}
+              className={`party-chip ${o.s.ok ? 'solved' : 'viable'} ${o.id === opt?.id ? 'sel' : ''}`}
+              title={`${o.s.label}${o.p.note ? `（${o.p.note}）` : ''}`}
+              onClick={() => {
+                setOptSel(o.id)
+                setOver(new Map())
+              }}
+            >
+              <OrderFaces s={o.s} lookup={byKey} />
+            </button>
+          ))}
+        </div>
+      )}
       {tree ? (
         <div
           className="tree-scroll"

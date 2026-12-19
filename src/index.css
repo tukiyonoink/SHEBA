@@ -424,3 +424,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .party-chip.viable { border-color: #c98a1b; }
 .party-chip.cut { opacity: 0.55; }
 .party-chip.sel { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); opacity: 1; }
+.order-faces { display: inline-flex; align-items: center; gap: 2px; }
+.order-turn { display: inline-flex; align-items: center; gap: 2px; }
+.order-sep { color: var(--muted, #888); font-size: 12px; padding: 0 2px; }
+.order-punch { font-size: 12px; color: #b3402e; margin-left: 1px; }
