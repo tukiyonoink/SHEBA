@@ -176,13 +176,13 @@ export function debugPresetState(state: AppState, n: number): AppState {
     ...state,
     owned,
     supports: [],
-    // 礼装・マスター礼装なし（仮想礼装も使わない。礼装なしの解を見るため）
+    // 礼装・マスター礼装なし
     ces: [],
     mcs: [],
     classBoards: [],
     quest: DEBUG_QUEST,
     customWaves: null,
-    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0, virtualCe: false },
+    settings: { ...DEFAULT_SETTINGS, workers: state.settings.workers, timeLimitSec: state.settings.timeLimitSec, exhaustiveLimitMin: state.settings.exhaustiveLimitMin, maxCost: 0 },
   }
 }
 

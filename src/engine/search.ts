@@ -678,7 +678,8 @@ export class Planner {
       })
     }
 
-    if (allowCe) {
+    // NP 不足のときは、まずスキルで補い、使えるスキルが尽きた（すべて使用済み・CT 中）ときだけ NP 礼装を検討する
+    if (allowCe && !(gaugeFail && out.length)) {
       const room = costLimit(this.input.settings) - planCost(plan)
       // 同じ礼装でも凸・レベルが違えば別の礼装（spec.key が違う）として枚数を数える
       const usedCount = new Map<string, number>()
