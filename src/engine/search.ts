@@ -56,6 +56,11 @@ export interface SearchSettings extends SimOptions {
   npDb?: boolean
   /** 探索木を記録する（デバッグ用。`SearchInput.onTrace` に送る） */
   trace?: boolean
+  /**
+   * ステップ実行（デバッグ用）：探索の区切りごとに `StepEvent` を出す。呼び出し側（Worker）が次を引くまで探索は進まない。
+   * 区切りを待つ間に時間が経つので、制限時間は無効にする
+   */
+  stepMode?: boolean
   /** 解が見つからなかったとき、自動で追加探索（許容育成まで上げて探す）を行う。既定 OFF（ボタンで行える） */
   autoExtra?: boolean
   /** 追加探索で、乱数 1.0（最高乱数ではなく平均）の場合も探す。既定 OFF */
@@ -1826,7 +1831,35 @@ function* extraSearch(input: SearchInput): Generator<SearchProgress | Suggestion
   yield prog(true)
 }
 
-export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion | NearMiss | SearchCheckpoint, void, unknown> {
+/** ステップ実行のフェーズ（番号は 1 から。画面に「フェーズ k / STEP_PHASES.length」と出す） */
+export const STEP_PHASES = [
+  '編成の足切り',
+  '通常探索（宝具担当ごとの手順探し）',
+  '控えのある編成の候補づくり',
+  '控えのある編成（4 騎）の探索',
+  '控えのある編成（5〜6 騎）の探索',
+  '惜しい編成の集計',
+  '終了',
+] as const
+
+/** ステップ実行の 1 区切り：フェーズ番号とそのフェーズの中のステップ番号、何をしたか */
+export interface StepInfo {
+  phase: number
+  phaseName: string
+  /** フェーズの中のステップ番号（1 から） */
+  step: number
+  /** フェーズの中のステップ数の見込み（分かるときだけ） */
+  stepTotal?: number
+  title: string
+  lines: string[]
+  /** ここまでに見つかった解の数 */
+  found: number
+}
+export interface StepEvent {
+  stepInfo: StepInfo
+}
+
+export function* searchParties(input: SearchInput): Generator<SearchProgress | Solution | Suggestion | NearMiss | SearchCheckpoint | StepEvent, void, unknown> {
   const doneKeys = new Set(input.resume?.done ?? [])
   if (input.settings.extraOnly) {
     yield* extraSearch(input)
@@ -1835,7 +1868,8 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const started = Date.now()
   const { settings } = input
   const full = !!settings.exhaustive
-  const T = full ? (settings.exhaustiveLimitMs ?? 600_000) : settings.timeLimitMs
+  const stepMode = !!settings.stepMode
+  const T = stepMode ? Infinity : full ? (settings.exhaustiveLimitMs ?? 600_000) : settings.timeLimitMs
   const maxResults = full ? Infinity : settings.maxResults
   const cuts = { cost: 0, damage: 0, supply: 0, db: 0 }
   const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
@@ -1915,6 +1949,20 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     tracer?.flush()
     return true
   }
+
+  // ステップ実行：区切りで探索木と進み具合を送ってから、StepEvent を出して止まる（stepMode のときだけ）
+  const stepCount = new Map<number, number>()
+  const nameOf = (us: UnitSpec[]) => us.map((u) => u.name + (u.isSupport ? '（サポート）' : '')).join('・')
+  const stepEv = function* (phase: number, make: () => { title: string; lines: string[]; total?: number }): Generator<SearchProgress | StepEvent> {
+    if (!stepMode) return
+    const n = (stepCount.get(phase) ?? 0) + 1
+    stepCount.set(phase, n)
+    tracer?.flush()
+    yield progress(false)
+    const { title, lines, total: stepTotal } = make()
+    yield { stepInfo: { phase, phaseName: STEP_PHASES[phase - 1], step: n, ...(stepTotal !== undefined ? { stepTotal } : {}), title, lines, found: solutions.length } }
+  }
+  const CUT_LABEL = { cost: 'コスト超過で足切り', db: '宝具火力 DB で足切り（どの wave も撃てる騎がいない）', damage: '火力不足で足切り（1 wave 目を倒せる攻撃役がいない）', supply: 'NP 供給不足で足切り（宝具担当を割り当てられない）', viable: '通過（宝具担当の割り当てあり）' } as const
 
   // 上限チェックの結果（同じ並びの前衛・同じ wave なら共通）
   const ubCache = new Map<string, boolean>()
@@ -2017,26 +2065,26 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     cutNear.sort((a, b) => b.score - a.score)
     if (cutNear.length > 40) cutNear.pop()
   }
-  const consider = (party: UnitSpec[]) => {
+  const consider = (party: UnitSpec[]): keyof typeof CUT_LABEL => {
     checked++
     if (unitsCost(party) > maxCost) {
       cuts.cost++
       tracer?.cut(keysOf(party), 'cost')
-      return
+      return 'cost'
     }
     // 宝具火力 DB：どれかの wave を撃てる騎が編成にいなければ、宝具担当を決められない
     if (npDb && !npDb.covers(party, waveCount)) {
       cuts.db++
       tracer?.cut(keysOf(party), 'damage')
       noteCut(party)
-      return
+      return 'db'
     }
     // 1 wave 目を倒せる攻撃役がいなければ、前衛としても控えありの編成の前衛としても使えない
     if (!party.some((u, i) => possible(u, 0) && ubFor(party, initialFront(party.length), i, 0))) {
       cuts.damage++
       tracer?.cut(keysOf(party), 'damage')
       noteCut(party)
-      return
+      return 'damage'
     }
     front0.push(party)
     const { assigns, surplus } = withSurplus(party, assignsFor(party, null))
@@ -2044,10 +2092,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       viable.push({ party, assigns, surplus, margin: partyMargin(party) })
       if (tracer) viableRec.set(party, tracer.party(keysOf(party), 'viable'))
       candidates++
+      return 'viable'
     } else {
       cuts.supply++
       tracer?.cut(keysOf(party), 'supply')
       noteCut(party)
+      return 'supply'
     }
   }
   const partyGen = function* (): Generator<UnitSpec[]> {
@@ -2059,10 +2109,12 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   let partyNo = 0
   for (const party of partyGen()) {
     if (shardCount > 1 && partyNo++ % shardCount !== shardIndex) continue
-    consider(party)
+    const verdict = consider(party)
+    if (stepMode) yield* stepEv(1, () => ({ title: `編成 ${nameOf(party)}`, lines: [`判定：${CUT_LABEL[verdict]}`, `ここまで：調べた ${checked}・通過 ${candidates}・コスト ${cuts.cost}・火力 ${cuts.damage}・NP ${cuts.supply}${cuts.db ? `・DB ${cuts.db}` : ''}`], total: total + 1 }))
     if (due()) yield progress(false)
     if (Date.now() - started > enumLimit) break
   }
+  if (stepMode) yield* stepEv(1, () => ({ title: '足切りの集計', lines: [`調べた編成 ${checked} 件のうち、通過 ${viable.length} 件`, `落とした編成：コスト ${cuts.cost}・火力 ${cuts.damage}・NP ${cuts.supply}${cuts.db ? `・DB ${cuts.db}` : ''}`, '次のフェーズ：通過した編成を、供給の余裕などの順に並べて、宝具担当の並びごとに手順を探します'], total: total + 1 }))
 
   // 宝具担当が少ない（同じ人が撃ち続けられる）編成を先に
   // 供給の余裕が大きい（NP を回しやすい）編成を先に。有限値どうしで比べる
@@ -2072,13 +2124,18 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   )
 
   let detailed = 0
+  const npCap = full ? Infinity : input.quest.carry?.some(Boolean) ? 8 : 4
+  const planTotal = viable.reduce((n, v) => n + Math.min(v.assigns.length, npCap), 0)
   for (const { party, assigns } of viable) {
     detailed++
     const ckey = `p:${party.map((u) => u.key).join('|')}`
     if (full && doneKeys.has(ckey)) continue
     if (Date.now() - started > regularLimit || solutions.length >= maxResults) break
-    for (const npOrder of assigns.slice(0, full ? assigns.length : input.quest.carry?.some(Boolean) ? 8 : 4)) {
+    let orderNo = 0
+    const orders = assigns.slice(0, npCap === Infinity ? assigns.length : npCap)
+    for (const npOrder of orders) {
       if (Date.now() - started > regularLimit) break
+      orderNo++
       const base: Plan = { units: party, ces: party.map(() => null), mc: null, npOrder, skillUses: [], ...(npOrder.cards ? { cards: npOrder.cards } : {}) }
       const tp = viableRec.get(party)
       const ts = tp ? tracer!.begin(tp, npLabel(party, npOrder), npOrder.map((o) => o.map((i) => party[i]?.key ?? '')), (npOrder.cards ?? []).map((c) => (c === null || c === undefined ? '' : (party[c]?.key ?? '')))) : null
@@ -2086,6 +2143,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       if (ts) ts.ok = results.length > 0
       tracer?.end()
       for (const r of results) yield* record(r.plan, r.res)
+      if (stepMode) yield* stepEv(2, () => ({ title: `${nameOf(party)} ／ 宝具担当 ${npLabel(party, npOrder)}`, lines: [`通った編成 ${detailed} / ${viable.length}・この編成の宝具担当の並び ${orderNo} / ${orders.length}`, `手順探し（最大限の支援 → 不要な手を削る → 惜しければビームサーチ）：${results.length ? `解 ${results.length} 件` : '解なし'}・見つかった解の累計 ${solutions.length}`], total: planTotal }))
       if (due()) yield progress(false)
     }
     const tp = viableRec.get(party)
@@ -2195,13 +2253,20 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       q.est = Math.min(q.raw, 10)
     }
     quads.sort((x, y) => y.est - x.est || cap(y.surplus) - cap(x.surplus) || y.raw - x.raw)
+    if (stepMode)
+      yield* stepEv(3, () => ({
+        title: `4 騎の候補 ${quads.length} 組を作って並べ替え`,
+        lines: [`攻撃役 ${attackers.length} 騎・支援役 ${helpers.length} 騎・自爆する騎 ${suiciders.length} 騎から、NP の供給が足りる組を集めました`, ...quads.slice(0, 3).map((q, i) => `上位 ${i + 1}：${nameOf(q.units)}（見積もり ${q.est.toFixed(2)}）`), '次のフェーズ：上位から順に、前衛 3 騎＋控え 1 騎の並びごとに入れ替え・自爆のしかたを試します'],
+        total: 1,
+      }))
     // 進み具合は、これ以降は調べる 4 騎の組の数で数える
     checked = 0
     total = quads.length
+    let stepP = 4
     // 1 つの編成（前衛 3 騎＋控え 1〜3 騎。控えの並びが自爆の穴埋めの順）について、入れ替え・自爆のしかたごとにプランを探す
     // 前衛の並びと、自爆の穴埋めが無いときの控えの並びは結果に影響しないので、同じ組は 1 回だけ調べる
     const ranParty = new Set<string>()
-    const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution | SearchCheckpoint> {
+    const runParty = function* (units: UnitSpec[], primary: UnitSpec, deadline: number): Generator<SearchProgress | Solution | SearchCheckpoint | StepEvent> {
       if (unitsCost(units) > maxCost) {
         tracer?.cut(keysOf(units), 'cost')
         return
@@ -2262,6 +2327,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
         const note = arr.sleaves ? `スキルで退場 ${arr.sleaves.map((l) => `T${l.useWave + 1} ${units[l.actor].name}S${l.slot + 1}${l.target !== undefined ? `→${units[l.target].name}` : ''}`).join('・')}` : arr.swap ? `T${arr.swap.wave + 1} オーダーチェンジ ${units[arr.swap.out].name}⇄${units[arr.swap.inn].name}` : units.some((u) => leaverOf(u)) ? '自爆の穴埋め' : undefined
         if (!assigns.length) {
           tracer?.cut(keysOf(units), 'supply', note)
+          if (stepMode) yield* stepEv(stepP, () => ({ title: nameOf(units), lines: [`4 騎の組 ${checked} / ${total}・${note ?? '通常の並び'}`, '判定：NP 供給不足で足切り（宝具担当を割り当てられない）'] }))
           continue
         }
         candidates++
@@ -2280,6 +2346,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
                 foundHere++
                 yield* record(r.plan, r.res)
               }
+            if (stepMode) yield* stepEv(stepP, () => ({ title: `${nameOf(units)} ／ 宝具担当 ${npLabel(units, npOrder)}`, lines: [`4 騎の組 ${checked} / ${total}・${note ?? '通常の並び'}`, `手順探し：${results.length ? `解 ${results.length} 件` : '解なし'}・見つかった解の累計 ${solutions.length}`] }))
             if (due()) yield progress(false)
           }
         } finally {
@@ -2321,6 +2388,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       const tops = [...quads.filter((q) => q.units.some((u) => leaverOf(u))).slice(0, 100000), ...quads.slice(0, full ? quads.length : 20)]
       checked = 0
       total = tops.length
+      stepP = 5
       extended: for (const quad of tops) {
         checked++
         const primary = primaryOf(quad.units)
@@ -2352,6 +2420,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   }
   // 解が無かったとき：惜しい編成（全スキルを使った最良の形で、どこまで届いたか）
   if (!solutions.length) {
+    if (stepMode) yield* stepEv(6, () => ({ title: '解が無いので、惜しい編成を集計', lines: [`足切りで落とした編成のうち余裕の大きいもの ${cutNear.length} 件などから、全スキルを使った最良の形を作り、進み具合の高い順に上位 5 件を出します`], total: 1 }))
     const cutBases: Plan[] = cutNear.map(({ party }) => {
       let bi = 0
       party.forEach((u, i) => {
@@ -2376,13 +2445,14 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   }
   // 追加探索（許容育成まで上げて探す）：解が無く、設定で自動にしているときだけ、本探索のあとに続けて行う（制限時間の最大 5 割まで）。
   // それ以外は「追加探索」ボタン（extraOnly）で行う
-  if (settings.autoExtra && !solutions.length) {
+  if (settings.autoExtra && !stepMode && !solutions.length) {
     phase = 'suggest'
     tracer?.flush()
     planner.tracer = null
     yield progress(false)
     yield* suggest(input, planner, solutions, Date.now() - started + T * 0.5, started)
   }
+  if (stepMode) yield* stepEv(7, () => ({ title: '探索の終了', lines: [`見つかった解 ${solutions.length} 件`], total: 1 }))
   tracer?.flush()
   yield progress(true)
 }

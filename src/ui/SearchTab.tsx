@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SkillUse } from '../engine/battle'
 import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planCost } from '../engine/search'
-import type { NearMiss, SearchInput, SearchProgress, Solution, Suggestion } from '../engine/search'
+import { STEP_PHASES } from '../engine/search'
+import type { NearMiss, SearchInput, SearchProgress, Solution, StepInfo, Suggestion } from '../engine/search'
 import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
 import { PresetSelect } from './PresetBar'
 import { useBasicServants } from './common'
 import { clearSaved, loadLast, loadSaved, saveLast, saveSearch, searchSignature } from '../searchResume'
 import type { LastSaved } from '../searchResume'
-import type { WorkerMessage } from '../search.worker'
+import type { StepMode, WorkerCommand, WorkerMessage } from '../search.worker'
 import type { AppState } from '../store'
 import type { TraceParty } from '../engine/trace'
 import { isCarry } from '../engine/types'
@@ -60,6 +61,11 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
   // 探索木（デバッグ）：記録は Worker から少しずつ届くので ref に溜め、画面は版の番号で更新する
   const [trace, setTrace] = useState(false)
   const [presetSize, setPresetSize] = useState<number>(3)
+  // ステップ実行（デバッグ）：止まっている区切りと、これまでの区切りの記録。stepBusy は「進む」を送って次の区切りを待っている間
+  const [stepInfo, setStepInfo] = useState<StepInfo | null>(null)
+  const [stepLog, setStepLog] = useState<StepInfo[]>([])
+  const [stepBusy, setStepBusy] = useState(false)
+  const [stepMode, setStepMode] = useState(false)
   const [traceView, setTraceView] = useState<{ parties: TraceParty[]; overflow: number; version: number } | null>(null)
   const [traceUnits, setTraceUnits] = useState<TraceUnit[]>([])
   // 通算の経過ターン（1 始まり）→ ウェーブ（1 始まり）。最後の Wave を複数ターンで戦うときは、続きのターンが同じウェーブになる
@@ -116,8 +122,12 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
     void loadLast().then(setLastSaved)
   }, [])
 
-  const start = async (exhaustive: boolean, presetSize?: number, extra = false, resume = false) => {
+  const start = async (exhaustive: boolean, presetSize?: number, extra = false, resume = false, step = false) => {
     setError('')
+    setStepInfo(null)
+    setStepLog([])
+    setStepBusy(step)
+    setStepMode(step)
     if (!extra) {
       setSolutions([])
       setNears([])
@@ -136,7 +146,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
       const prepared = await prepareSearch(presetSize ? debugPresetState(state, presetSize) : state, setStatus)
       const input: SearchInput = {
         ...prepared,
-        settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize, ...(extra ? { extraOnly: true, autoExtra: false } : {}) },
+        settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize, ...(step ? { stepMode: true } : {}), ...(extra ? { extraOnly: true, autoExtra: false } : {}) },
         ...(extra && sortedRef.current[0] ? { knownBest: sortedRef.current[0].metrics } : {}),
       }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
@@ -146,7 +156,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
       }
       setTraceUnits([...input.owned, ...input.supports].map((u) => ({ key: u.key, name: u.name, face: u.face, support: u.isSupport })))
       stopWorkers()
-      const count = workerCount(state.settings.workers)
+      const count = step ? 1 : workerCount(state.settings.workers)
       const workers = Array.from({ length: count }, () => new Worker(new URL('../search.worker.ts', import.meta.url), { type: 'module' }))
       workersRef.current = workers
       // 全件探索の再開：入力が同じ（署名が一致）なら、調べ終えた編成を飛ばし、見つかっていた解を引き継ぐ
@@ -235,6 +245,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
             if (agg.done) {
               flush()
               setRunning(false)
+              setStepBusy(false)
               const cut = progresses.some((p) => p?.timedOut)
               if (resumable) {
                 if (cut) persist(true)
@@ -247,6 +258,11 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
               setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
+          } else if (m.type === 'step') {
+            setStepInfo(m.step)
+            setStepLog((log) => [...log.slice(-199), m.step])
+            setStepBusy(false)
+            flush()
           } else if (m.type === 'error') {
             setError(m.message)
             setRunning(false)
@@ -255,12 +271,19 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
         }
         worker.postMessage({ ...input, shard: { index, count }, ...(saved ? { resume: { done: [...doneKeys] } } : {}) })
       })
-      setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
+      setStatus(step ? 'ステップ実行中…' : `${extra ? '追加探索' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setRunning(false)
       setStatus('')
     }
+  }
+
+  const nextStep = (mode: StepMode) => {
+    const w = workersRef.current[0]
+    if (!w || stepBusy) return
+    setStepBusy(true)
+    w.postMessage({ cmd: 'next', mode } satisfies WorkerCommand)
   }
 
   const stop = () => {
@@ -318,7 +341,75 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
           <button onClick={() => start(true, presetSize)} disabled={running} title="固定のステージ・サーヴァントで全件探索します（探索木を記録）">
             全件探索
           </button>
+          <button onClick={() => start(false, presetSize, false, false, true)} disabled={running} title="簡易探索の設定で、ボタンを押すたびに 1 ステップずつ進めます（制限時間なし・1 つの Worker）">
+            ステップ実行（簡易）
+          </button>
+          <button onClick={() => start(true, presetSize, false, false, true)} disabled={running} title="全件探索の設定で、ボタンを押すたびに 1 ステップずつ進めます（制限時間なし・1 つの Worker）">
+            ステップ実行（全件）
+          </button>
         </div>
+        {stepMode && (
+          <div className="step-panel">
+            <ol className="step-phases">
+              {STEP_PHASES.map((name, i) => (
+                <li key={name} className={stepInfo?.phase === i + 1 ? 'on' : stepInfo && stepInfo.phase > i + 1 ? 'done' : ''}>
+                  フェーズ {i + 1}：{name}
+                </li>
+              ))}
+            </ol>
+            <div className="row wrap">
+              <button className="primary" onClick={() => nextStep('step')} disabled={!running || stepBusy}>
+                次のステップ
+              </button>
+              <button onClick={() => nextStep(10)} disabled={!running || stepBusy}>
+                10 ステップ進む
+              </button>
+              <button onClick={() => nextStep(100)} disabled={!running || stepBusy}>
+                100 ステップ進む
+              </button>
+              <button onClick={() => nextStep('phase')} disabled={!running || stepBusy} title="次のフェーズの最初のステップまで進みます">
+                次のフェーズへ
+              </button>
+              <button onClick={() => nextStep('all')} disabled={!running || stepBusy} title="最後のフェーズ（終了）まで一気に進めます（途中の区切りは飛ばします）">
+                最後まで
+              </button>
+              {stepBusy && <span className="muted">計算中…</span>}
+            </div>
+            {stepInfo ? (
+              <div className="step-now">
+                <b>
+                  フェーズ {stepInfo.phase} / {STEP_PHASES.length}：{stepInfo.phaseName}
+                </b>
+                <br />
+                <b>
+                  ステップ {stepInfo.step}
+                  {stepInfo.stepTotal !== undefined ? ` / ${stepInfo.stepTotal}` : ''}
+                </b>
+                （このフェーズの中）・見つかった解 {stepInfo.found} 件
+                <div>{stepInfo.title}</div>
+                {stepInfo.lines.map((l, i) => (
+                  <div key={i} className="muted">
+                    {l}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted">最初のステップまで進めています…</p>
+            )}
+            {stepLog.length > 1 && (
+              <details>
+                <summary>これまでのステップ（{stepLog.length} 件。「進む」で飛ばしたものは含みません）</summary>
+                <ul className="step-log">
+                  {[...stepLog].reverse().map((x, i) => (
+                    <li key={i}>
+                      F{x.phase}-S{x.step}：{x.title}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
         <p className="muted">
           ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。{debugPresetNote(presetSize)}
         </p>

@@ -363,6 +363,12 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tree-chip { padding: 1px 10px; border-radius: 999px; border: 2px solid transparent; font-size: 0.75rem; font-weight: 600; color: var(--c1);
   background: linear-gradient(color-mix(in srgb, var(--c1) 12%, var(--panel)), color-mix(in srgb, var(--c1) 12%, var(--panel))) padding-box, linear-gradient(135deg, var(--c1), var(--c2)) border-box; }
 .preset-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.step-panel { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.step-phases { margin: 0 0 8px; padding-left: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85em; opacity: 0.55; }
+.step-phases li.on { opacity: 1; font-weight: bold; }
+.step-phases li.done { opacity: 0.8; }
+.step-now { margin-top: 8px; word-break: break-all; }
+.step-log { max-height: 200px; overflow: auto; margin: 4px 0 0; padding-left: 18px; font-size: 0.85em; }
 
 /* お気に入り・一括選択・礼装のポップアップ */
 .svt-tile .fav-mark { position: absolute; right: 1px; top: 0; color: #f5b301; font-size: 0.85rem; line-height: 1; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
