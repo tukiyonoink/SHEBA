@@ -340,6 +340,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .tn.is-mute { --tn-bg: var(--panel); box-shadow: none; color: var(--muted); cursor: default; }
 .tn-badge { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.04em; color: var(--c1); white-space: nowrap; }
 .tn-label { font-size: 0.82rem; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tn-moves { display: flex; flex-direction: column; gap: 4px; }
+.tn-label:has(.tn-moves) { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .tn-sub { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-caret { position: absolute; right: 8px; top: 50%; margin-top: -10px; font-size: 1.1rem; line-height: 1; color: var(--c1); transition: transform 0.15s; }
 .tn-caret.open { transform: rotate(90deg); }

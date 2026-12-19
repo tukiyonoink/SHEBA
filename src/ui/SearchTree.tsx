@@ -31,6 +31,8 @@ interface TNode {
   wavePct?: { wave: number; v: number }
   /** 成功までの道の上にある（強調する） */
   hot?: boolean
+  /** ノードの高さ（px。省略は NODE_H）。同じターンのスキルをまとめたノードは、スキルの数だけ高くなる */
+  h?: number
   /** 子を作る関数（あれば開閉できる） */
   kids?: () => TNode[]
   open?: boolean
@@ -38,6 +40,8 @@ interface TNode {
 
 const STATUS_LABEL = { cost: 'コスト超過', damage: '火力不足', supply: 'NP 不足' } as const
 const PAGE = 30
+/** まとめたスキルの 1 行（顔 26px・スキル画像 30px）の高さ */
+const MOVE_ROW_H = 39
 
 /** 騎の key → 顔画像・名前の引き当て（画面の部品に渡す） */
 type Lookup = Map<string, TraceUnit>
@@ -170,10 +174,22 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
     const m = /^T(\d+) /.exec(n.move)
     return n.info?.turn ?? (m ? Number(m[1]) : undefined)
   }
-  const make = (n: TraceNode): TNode => {
+  const make = (head: TraceNode): TNode => {
+    // 同じターンのスキルが 1 手ずつ続くところ（途中で枝分かれしない）は、順不同の組として 1 ノードにまとめる
+    const chain = [head]
+    for (let tail = head; ; ) {
+      const next = kids.get(tail.id) ?? []
+      const t0 = turnOf(tail)
+      if (next.length !== 1 || t0 === undefined || turnOf(next[0]) !== t0 || !tail.info?.actor || !next[0].info?.actor) break
+      chain.push(next[0])
+      tail = next[0]
+    }
+    const n = chain[chain.length - 1]
+    const merged = chain.length > 1
     const children = kids.get(n.id) ?? []
     const sub = n.success ? '成功' : n.fail ? (FAIL_LABEL[n.fail] ?? n.fail) : ''
-    const dropped = n.dropped ? ` ・他 ${n.dropped} 手は残らず` : ''
+    const droppedN = chain.reduce((a, c) => a + (c.dropped ?? 0), 0)
+    const dropped = droppedN ? ` ・他 ${droppedN} 手は残らず` : ''
     // 手の先頭の「T3 」は通算の経過ターン。ターン → ウェーブは turnWaves で引く
     const m = /^T(\d+) (.*)$/.exec(n.move)
     const turn = turnOf(n)
@@ -200,18 +216,33 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
     if (n.success && !children.length && lastTurn >= cur) {
       kidsFn = () => attackChain(solve, cur, lastTurn, `${keyPrefix}:${n.id}`, turnWaves, lookup, true, true)
     }
+    // まとめたスキルは、順を問わない組なので、騎・スキル番号の順に並べて出す
+    const infos = merged ? chain.map((c) => c.info!).sort((x, y) => (x.actor === 'mc' ? 1 : 0) - (y.actor === 'mc' ? 1 : 0) || (x.actor ?? '').localeCompare(y.actor ?? '') || (x.slot ?? 0) - (y.slot ?? 0) || (x.target ?? '').localeCompare(y.target ?? '')) : []
     return {
-      key: `${keyPrefix}:${n.id}`,
-      label: n.info ? <MoveView info={n.info} lookup={lookup} /> : m ? m[2] : n.move,
-      text: `${n.move}\n${sub}${dropped}`,
+      key: `${keyPrefix}:${head.id}`,
+      label: merged ? (
+        <span className="tn-moves">
+          {infos.map((info, i) => (
+            <MoveView key={i} info={info} lookup={lookup} />
+          ))}
+        </span>
+      ) : n.info ? (
+        <MoveView info={n.info} lookup={lookup} />
+      ) : m ? (
+        m[2]
+      ) : (
+        n.move
+      ),
+      h: merged ? NODE_H + (chain.length - 1) * MOVE_ROW_H : undefined,
+      text: `${chain.map((c) => c.move).join('\n')}\n${sub}${dropped}`,
       badge: turn !== undefined ? `T${turn}・Wave ${wave}` : undefined,
       wave,
       sub: sub + dropped,
       tone: n.success ? 'ok' : 'step',
       wavePct: wave !== undefined && n.waves ? { wave, v: n.success ? 1 : (n.waves[wave - 1] ?? 0) } : undefined,
-      hot: hot.has(n.id),
+      hot: chain.some((c) => hot.has(c.id)),
       kids: kidsFn,
-      open: path.has(n.id),
+      open: chain.some((c) => path.has(c.id)),
     }
   }
   return make(nodes[0])
@@ -246,21 +277,25 @@ const PAD = 14
 interface Laid {
   node: TNode
   depth: number
-  /** 深さに直交する方向の位置（横に流すときは上端 y、縦に流すときは左端 x） */
-  y: number
+  /** 深さに直交する方向の中心の位置（横に流すときは y、縦に流すときは x） */
+  c: number
+  /** ノードの高さ */
+  h: number
   kids: Laid[]
 }
 
-/** step = 同じ深さのノードの間隔（横に流すとき NODE_H + GAP_Y、縦に流すとき NODE_W + GAP_SIDE） */
-function layout(node: TNode, depth: number, isOpen: (n: TNode) => boolean, cursor: { y: number }, step: number): Laid {
+/** gap = 同じ深さのノードの間隔。ノードの高さが違うので、位置は中心で持つ（横に流すときは高さ、縦に流すときは幅 NODE_W で並べる） */
+function layout(node: TNode, depth: number, isOpen: (n: TNode) => boolean, cursor: { y: number }, gap: number, down: boolean): Laid {
+  const h = node.h ?? NODE_H
   const kids = isOpen(node) && node.kids ? node.kids() : []
   if (!kids.length) {
-    const y = cursor.y
-    cursor.y += step
-    return { node, depth, y, kids: [] }
+    const size = down ? NODE_W : h
+    const c = cursor.y + size / 2
+    cursor.y += size + gap
+    return { node, depth, c, h, kids: [] }
   }
-  const ks = kids.map((k) => layout(k, depth + 1, isOpen, cursor, step))
-  return { node, depth, y: (ks[0].y + ks[ks.length - 1].y) / 2, kids: ks }
+  const ks = kids.map((k) => layout(k, depth + 1, isOpen, cursor, gap, down))
+  return { node, depth, c: (ks[0].c + ks[ks.length - 1].c) / 2, h, kids: ks }
 }
 
 const TONE_COLOR: Record<Exclude<Tone, 'step'>, [string, string]> = {
@@ -285,40 +320,53 @@ function flatten(l: Laid, out: Laid[] = []): Laid[] {
 
 function Canvas({ root, over, onToggle, down, zoom }: { root: TNode; over: Map<string, boolean>; onToggle: (n: TNode, open: boolean) => void; down: boolean; zoom: number }) {
   const isOpen = (n: TNode) => over.get(n.key) ?? !!n.open
-  const laid = layout(root, 0, isOpen, { y: 0 }, down ? NODE_W + GAP_SIDE : NODE_H + GAP_Y)
+  const laid = layout(root, 0, isOpen, { y: 0 }, down ? GAP_SIDE : GAP_Y, down)
+  const all = flatten(laid)
+  // 深さに直交する方向のノードの大きさ。親の高さが子の並びより大きいと上にはみ出すので、全体を寄せる
+  const size = (l: Laid) => (down ? NODE_W : l.h)
+  const shift = Math.min(...all.map((l) => l.c - size(l) / 2))
+  const bTop = (l: Laid) => l.c - size(l) / 2 - shift
+  const maxB = Math.max(...all.map((l) => bTop(l) + size(l)))
+  // 縦に流すときの、深さごとの上端（その深さの一番高いノードに合わせる）
+  const levelH: number[] = []
+  for (const l of all) levelH[l.depth] = Math.max(levelH[l.depth] ?? 0, l.h)
+  const levelTop: number[] = []
+  let acc = 0
+  levelH.forEach((hh, d) => {
+    levelTop[d] = acc
+    acc += hh + GAP_DOWN
+  })
   // 選んだときに、根のノードが見える位置までスクロールしておく（木が長いと、根が画面の外になるため）。縦横を切り替えたときも
   const ref = useRef<HTMLDivElement>(null)
-  const rootY = laid.y
+  const rootC = laid.c - shift
   useLayoutEffect(() => {
     const box = ref.current?.parentElement?.parentElement
     if (!box) return
     if (down) {
-      box.scrollLeft = Math.max(0, (rootY + NODE_W / 2) * zoom - box.clientWidth / 2)
+      box.scrollLeft = Math.max(0, rootC * zoom - box.clientWidth / 2)
       box.scrollTop = 0
     } else {
-      box.scrollTop = Math.max(0, (rootY + NODE_H / 2) * zoom - box.clientHeight / 2)
+      box.scrollTop = Math.max(0, rootC * zoom - box.clientHeight / 2)
       box.scrollLeft = 0
     }
     // 選び直したとき（key が変わって作り直されたとき）と、縦横の切り替えだけ。開閉・拡大では動かさない
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [down])
-  const all = flatten(laid)
   const anyHot = all.some((l) => l.node.hot)
   const maxDepth = Math.max(...all.map((l) => l.depth))
-  const maxB = Math.max(...all.map((l) => l.y))
   // 横に流す：深さ = x、幅方向 = y。縦に流す：深さ = y、幅方向 = x
-  const width = down ? maxB + NODE_W : (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
-  const height = down ? (maxDepth + 1) * (NODE_H + GAP_DOWN) - GAP_DOWN : maxB + NODE_H
-  const pos = (l: Laid) => (down ? { x: l.y, y: l.depth * (NODE_H + GAP_DOWN) } : { x: l.depth * (NODE_W + GAP_X), y: l.y })
+  const width = down ? maxB : (maxDepth + 1) * (NODE_W + GAP_X) - GAP_X
+  const height = down ? acc - GAP_DOWN : maxB
+  const pos = (l: Laid) => (down ? { x: bTop(l), y: levelTop[l.depth] } : { x: l.depth * (NODE_W + GAP_X), y: bTop(l) })
   const edges: { id: string; d: string; x1: number; y1: number; x2: number; y2: number; c1: string; c2: string; hot: boolean }[] = []
   for (const l of all)
     for (const k of l.kids) {
       const a = pos(l)
       const b = pos(k)
       const x1 = down ? a.x + NODE_W / 2 : a.x + NODE_W
-      const y1 = down ? a.y + NODE_H : a.y + NODE_H / 2
+      const y1 = down ? a.y + l.h : a.y + l.h / 2
       const x2 = down ? b.x + NODE_W / 2 : b.x
-      const y2 = down ? b.y : b.y + NODE_H / 2
+      const y2 = down ? b.y : b.y + k.h / 2
       const d = down ? `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}` : `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`
       edges.push({ id: `${l.node.key}>${k.node.key}`, d, x1, y1, x2, y2, c1: colorsOf(l.node)[0], c2: colorsOf(k.node)[0], hot: !!l.node.hot && !!k.node.hot })
     }
@@ -344,7 +392,7 @@ function Canvas({ root, over, onToggle, down, zoom }: { root: TNode; over: Map<s
         const [c1, c2] = colorsOf(n)
         const open = isOpen(n)
         const p = pos(l)
-        const style = { left: p.x, top: p.y, width: NODE_W, height: NODE_H, '--c1': c1, '--c2': c2 } as CSSProperties
+        const style = { left: p.x, top: p.y, width: NODE_W, height: l.h, '--c1': c1, '--c2': c2 } as CSSProperties
         return (
           <button key={n.key} className={`tn ${n.kids ? 'has-kids' : ''} ${n.tone === 'mute' ? 'is-mute' : ''} ${anyHot ? (n.hot ? 'hot' : 'dim') : ''}`} style={style} title={n.text ?? (typeof n.label === 'string' ? n.label : undefined)} onClick={() => n.kids && onToggle(n, !open)}>
             {n.badge && <span className="tn-badge">{n.badge}</span>}
