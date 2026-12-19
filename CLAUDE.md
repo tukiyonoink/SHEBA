@@ -60,6 +60,8 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 
 ## 計算と探索の前提
 
+- **探索ロジックの現行仕様のまとめは `docs/search-logic.md`**（流れ・足切り・`solve`・ビームサーチ・評価・デバッグ機能。ロジックを変えたらここも更新する）。
+
 - 乱数は設定で選ぶ（既定は最低値 0.9。`SimOptions.randomRate`）。ダメージは hit ごとに切り捨てる。オーバーキル判定は下の「ゲームのオーバーキル判定」参照。
 - バフ値は千分率。NP ゲージは 10000 = 100%。成功率 1000 未満のバフは無視する。
 - **プリセット**：所持サーヴァント（`AppState.owned`）が大元。サーヴァントのプリセット（`SvtPreset`：騎の一覧 `PresetMember` ＋騎ごとの上書き `ServantOverride`。`src/presets.ts`、画面は `PresetBar.tsx`）は、所持サーヴァントタブで編集し（所持外の騎・育成の一時上書きも可、警告が出る）、探索欄と所持サーヴァントタブで `activeSvtPreset` を選ぶ。`prepare.ts` は `searchOwned` で探索に使う騎を決める（未選択 = 所持全部）。概念礼装のプリセット（`CePreset`：`CeEntry` のリスト。`CePresetPanel.tsx`、礼装タブ）は、騎ごとの詳細の礼装行（`SupportCePicker`。所持・サポート・プリセットの上書きのどれにも出る）で「おまかせ／なし／固定／プリセット」を選ぶ（`ServantEntry.ceId` / `cePresetId`）。プリセットを選んだ騎は `UnitSpec.allowedCes` でそのリストの礼装だけを足せ、プリセットの礼装は探索の礼装プールにも入る。設定 `ceOverCount`（既定 OFF）で、同じ礼装を所持数より多く使える。
