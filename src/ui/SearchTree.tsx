@@ -39,7 +39,10 @@ interface TNode {
 }
 
 const STATUS_LABEL = { cost: 'コスト超過', damage: '火力不足', supply: 'NP 不足' } as const
-const PAGE = 30
+const PICK_PAGE = 48
+type PickFilter = 'all' | 'viable' | 'solved'
+const partySolved = (p: TraceParty) => p.solves.some((s) => s.ok)
+const partyBest = (p: TraceParty) => Math.max(0, ...p.solves.flatMap((s) => s.nodes.map((n) => n.progress)))
 /** まとめたスキルの 1 行（顔 26px・スキル画像 30px）の高さ */
 const MOVE_ROW_H = 39
 
@@ -56,13 +59,13 @@ function Who({ k, lookup, size = 24 }: { k: string; lookup: Lookup; size?: numbe
 }
 
 /** 編成：前衛 3 騎の顔と、控えの顔（「｜」の右） */
-function PartyFaces({ keys, lookup }: { keys: string[]; lookup: Lookup }) {
+function PartyFaces({ keys, lookup, size = 28 }: { keys: string[]; lookup: Lookup; size?: number }) {
   return (
     <span className="tn-faces">
       {keys.map((k, i) => (
         <span key={`${k}${i}`} className="tn-face-wrap">
           {i === 3 && <span className="tn-sep">｜</span>}
-          <Who k={k} lookup={lookup} size={28} />
+          <Who k={k} lookup={lookup} size={size} />
         </span>
       ))}
     </span>
@@ -429,8 +432,10 @@ export function SearchTree({
   /** 通算の経過ターン（1 始まり）→ ウェーブ（1 始まり）の対応。ターン t のウェーブは turnWaves[t - 1] */
   turnWaves: number[]
 }) {
+  // 選んだ編成（前衛 → 控えの並びを `,` でつないだもの）と、選択欄の絞り込み・表示数
   const [sel, setSel] = useState('')
-  const [limit, setLimit] = useState(PAGE)
+  const [filter, setFilter] = useState<PickFilter>('all')
+  const [pick, setPick] = useState(PICK_PAGE)
   const [over, setOver] = useState<Map<string, boolean>>(new Map())
   const [full, setFull] = useState(false)
   // 縦横の向き（down = 上から下へ流す）と拡大率
@@ -524,120 +529,68 @@ export function SearchTree({
   const byKey = useMemo(() => new Map(units.map((u) => [u.key, u])), [units])
   const waveList = useMemo(() => [...new Set(turnWaves)], [turnWaves])
 
-  // 各騎が入った編成の数
-  const counts = useMemo(() => {
+  // 編成（前衛 → 控えの並びが同じもの）ごとにまとめる。解のある編成 → 通過した編成（進んだ順）→ 足切りの順
+  const groups = useMemo(() => {
     void version
-    const m = new Map<string, number>()
-    for (const p of parties) for (const k of new Set(p.units)) m.set(k, (m.get(k) ?? 0) + 1)
-    return m
+    const m = new Map<string, TraceParty[]>()
+    for (const p of parties) {
+      const k = p.units.join(',')
+      const g = m.get(k)
+      if (g) g.push(p)
+      else m.set(k, [p])
+    }
+    const list = [...m.entries()].map(([key, records]) => {
+      const solved = records.some(partySolved)
+      const viable = records.some((p) => p.status === 'viable')
+      return { key, units: records[0].units, records, solved, viable, rank: solved ? 0 : viable ? 1 : 2, best: viable ? Math.max(...records.map(partyBest)) : 0 }
+    })
+    list.sort((a, b) => a.rank - b.rank || b.best - a.best)
+    return list
   }, [parties, version])
-  const options = useMemo(() => units.filter((u) => counts.has(u.key)).sort((a, b) => (counts.get(b.key) ?? 0) - (counts.get(a.key) ?? 0)), [units, counts])
-
-  const mine = useMemo(() => {
-    void version
-    return sel ? parties.filter((p) => p.units.includes(sel)) : []
-  }, [parties, sel, version])
+  const filtered = useMemo(() => groups.filter((g) => (filter === 'solved' ? g.solved : filter === 'viable' ? g.viable : true)), [groups, filter])
 
   const tree = useMemo((): TNode | null => {
-    if (!sel) return null
-    const u = byKey.get(sel)
-    const cut = { cost: [] as TraceParty[], damage: [] as TraceParty[], supply: [] as TraceParty[] }
-    const through: TraceParty[] = []
-    for (const p of mine) {
-      if (p.status === 'viable') through.push(p)
-      else cut[p.status].push(p)
-    }
-    const solved = (p: TraceParty) => p.solves.some((s) => s.ok)
-    const best = (p: TraceParty) => Math.max(0, ...p.solves.flatMap((s) => s.nodes.map((n) => n.progress)))
-    through.sort((a, b) => Number(solved(b)) - Number(solved(a)) || best(b) - best(a))
+    const group = sel ? groups.find((g) => g.key === sel) : undefined
+    if (!group) return null
     const name = (k: string) => byKey.get(k)?.name ?? k
     const partyLabel = (p: TraceParty) => {
       const front = p.units.slice(0, 3).map(name).join(' ＋ ')
       const bench = p.units.slice(3).map(name).join('・')
       return `${front}${bench ? ` ｜控え ${bench}` : ''}`
     }
-    const partyView = (p: TraceParty) => <PartyFaces keys={p.units} lookup={byKey} />
-    const groups: TNode[] = []
-    for (const st of ['cost', 'damage', 'supply'] as const) {
-      const list = cut[st]
-      if (!list.length) continue
-      groups.push({
-        key: `cut:${st}`,
-        badge: '足切り',
-        label: STATUS_LABEL[st],
-        sub: `${list.length.toLocaleString()} 件`,
-        tone: 'bad',
-        kids: () => [
-          ...list.slice(0, PAGE).map((p) => ({ key: `cut:${st}:${p.id}`, label: partyView(p), text: partyLabel(p), sub: p.note, tone: 'mute' as const })),
-          ...(list.length > PAGE ? [{ key: `cut:${st}:more`, label: `他 ${(list.length - PAGE).toLocaleString()} 件`, tone: 'mute' as const }] : []),
-        ],
-      })
-    }
-    if (through.length) {
-      const shownList = through.slice(0, limit)
-      groups.unshift({
-        key: 'through',
-        badge: '足切りを通過',
-        label: `${through.length.toLocaleString()} 件の編成`,
-        sub: `解あり ${through.filter(solved).length.toLocaleString()} 件`,
-        tone: 'ok',
-        hot: through.some(solved),
-        open: true,
-        kids: () => [
-          ...shownList.map((p, i) => ({
-            key: `p:${p.id}`,
-            badge: '編成',
-            label: partyView(p),
-            text: partyLabel(p),
-            sub: `${solved(p) ? '解あり' : '解なし'}${p.note ? `・${p.note}` : ''}`,
-            tone: solved(p) ? ('ok' as const) : ('warn' as const),
-            hot: solved(p),
-            open: i === 0 && solved(p),
-            kids: () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves, byKey)),
-          })),
-          ...(through.length > limit ? [{ key: 'through:more', label: `他 ${(through.length - limit).toLocaleString()} 件`, tone: 'mute' as const }] : []),
-        ],
-      })
-    }
+    const status = (p: TraceParty) => (p.status === 'viable' ? (partySolved(p) ? '解あり' : '解なし') : STATUS_LABEL[p.status])
+    const solveKids = (p: TraceParty) => () => p.solves.map((s, j) => solveNode(s, `p:${p.id}:${j}`, turnWaves, byKey))
+    // 同じ編成で、オーダーチェンジ・自爆の穴埋めなどの手段（note）が違う記録が複数あるときだけ、記録ごとに枝を分ける
+    const recordNode = (p: TraceParty): TNode =>
+      p.status === 'viable'
+        ? { key: `p:${p.id}`, badge: p.note ?? '通過', label: status(p), tone: partySolved(p) ? 'ok' : 'warn', hot: partySolved(p), open: partySolved(p), kids: p.solves.length ? solveKids(p) : undefined }
+        : { key: `cut:${p.id}`, badge: p.note ?? '足切り', label: status(p), tone: 'bad' }
+    const first = group.records[0]
+    const single = group.records.length === 1
     return {
       key: `root:${sel}`,
-      label: (
-        <span className="tree-root-label">
-          <Face src={u?.face} size={40} />
-        </span>
-      ),
-      text: u?.name ?? sel,
-      sub: `編成 ${mine.length.toLocaleString()} 件`,
+      // 根は編成の顔だけ（名前は出さない）
+      label: <PartyFaces keys={group.units} lookup={byKey} size={20} />,
+      text: partyLabel(first),
+      sub: single ? status(first) : `${group.records.length} 通り`,
       tone: 'root',
-      hot: through.some(solved),
+      hot: group.solved,
       open: true,
-      kids: () => groups,
+      kids: single ? (first.status === 'viable' && first.solves.length ? solveKids(first) : undefined) : () => group.records.map(recordNode),
     }
-  }, [sel, mine, byKey, limit, turnWaves])
+  }, [sel, groups, byKey, turnWaves])
 
   return (
     <div className={`search-tree ${full ? 'tree-full' : ''}`}>
       <div className="row wrap">
         <label>
-          サーヴァント
-          <select
-            value={sel}
-            onChange={(e) => {
-              setSel(e.target.value)
-              setLimit(PAGE)
-              setOver(new Map())
-            }}
-          >
-            <option value="">選んでください</option>
-            {options.map((u) => (
-              <option key={u.key} value={u.key}>
-                {u.name}
-                {u.support ? '（サポート）' : ''}・編成 {(counts.get(u.key) ?? 0).toLocaleString()}
-              </option>
-            ))}
+          表示
+          <select value={filter} onChange={(e) => { setFilter(e.target.value as PickFilter); setPick(PICK_PAGE) }}>
+            <option value="all">すべての編成</option>
+            <option value="viable">足切りを通った編成</option>
+            <option value="solved">解のある編成</option>
           </select>
         </label>
-        {tree && mine.filter((p) => p.status === 'viable').length > limit && <button onClick={() => setLimit((n) => n + PAGE)}>通った編成をさらに表示</button>}
         <span className="muted">記録した編成 {parties.length.toLocaleString()} 件{overflow ? `（上限で ${overflow.toLocaleString()} 件は省略）` : ''}</span>
         <span className="tree-tools">
           <button onClick={() => setDown((d) => !d)} title="木を流す向きを、左から右・上から下で切り替えます">
@@ -667,6 +620,22 @@ export function SearchTree({
           ))}
         </div>
       )}
+      <div className="party-pick">
+        {filtered.slice(0, pick).map((g) => (
+          <button
+            key={g.key}
+            className={`party-chip ${g.solved ? 'solved' : g.viable ? 'viable' : 'cut'} ${g.key === sel ? 'sel' : ''}`}
+            title={g.units.map((k) => byKey.get(k)?.name ?? k).join('・')}
+            onClick={() => {
+              setSel(g.key)
+              setOver(new Map())
+            }}
+          >
+            <PartyFaces keys={g.units} lookup={byKey} size={24} />
+          </button>
+        ))}
+        {filtered.length > pick && <button onClick={() => setPick((n) => n + PICK_PAGE)}>＋{Math.min(PICK_PAGE, filtered.length - pick)}</button>}
+      </div>
       {tree ? (
         <div
           className="tree-scroll"
@@ -683,7 +652,7 @@ export function SearchTree({
           <Canvas key={tree.key} root={tree} over={over} down={down} zoom={zoom} onToggle={(n, open) => setOver((m) => new Map(m).set(n.key, open))} />
         </div>
       ) : (
-        <p className="muted">サーヴァントを選ぶと、その騎を含む編成の探索結果と、ビームサーチの手の木が出ます。ノードを押すと開閉します。</p>
+        <p className="muted">編成の顔を選ぶと、その編成の探索結果と、ビームサーチの手の木が出ます。ノードを押すと開閉します。</p>
       )}
     </div>
   )

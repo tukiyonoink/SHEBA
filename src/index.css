@@ -417,3 +417,10 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .calc-result-table td, .calc-result-table th { text-align: right; }
 .calc-result-table td:first-child, .calc-result-table th:first-child { text-align: left; }
 @media (max-width: 600px) { .calc-table th { font-size: 0.7rem; padding: 2px; } }
+
+.party-pick { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow: auto; margin-top: 8px; padding: 2px; }
+.party-chip { padding: 4px 8px; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; }
+.party-chip.solved { border-color: #2e9e5b; }
+.party-chip.viable { border-color: #c98a1b; }
+.party-chip.cut { opacity: 0.55; }
+.party-chip.sel { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); opacity: 1; }
