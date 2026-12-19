@@ -96,7 +96,6 @@ function MoveView({ info, lookup }: { info: MoveInfo; lookup: Lookup }) {
   if (info.ce) {
     return (
       <span className="tn-move">
-        <span className="tn-skill">礼装</span>
         <span className="tn-skill-name">{info.ce.name}</span>
         <span className="tn-sep">→</span>
         <Who k={info.ce.unit} lookup={lookup} />
@@ -179,7 +178,7 @@ function attackChain(s: TraceSolve, from: number, to: number, key: string, turnW
  * ビームサーチの木を TNode にする。成功があれば成功までの道を、なければ一番進んだ手までの道を、最初から開く。
  * 各ターンのスキルを使い終えたところに、そのターンの攻撃（宝具・カード）ノードを挟む。
  */
-function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], lookup: Lookup): TNode | null {
+function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], lookup: Lookup): TNode[] | null {
   const nodes = solve.nodes
   if (!nodes.length) return null
   const lastTurn = solve.order?.length ?? 0
@@ -267,7 +266,9 @@ function beamTree(solve: TraceSolve, keyPrefix: string, turnWaves: number[], loo
       open: chain.some((c) => path.has(c.id)),
     }
   }
-  return make(nodes[0])
+  // 出発点のノードは出さず、その子（最初の手）を並べる
+  const rootKids = make(nodes[0]).kids
+  return rootKids ? rootKids() : []
 }
 
 /** 宝具担当の並び 1 つ分の根。ビームの木があればそれを、無ければ（最大限の支援で解決）ターンごとの攻撃の鎖をつなぐ */
@@ -280,8 +281,26 @@ function solveNode(s: TraceSolve, key: string, turnWaves: number[], lookup: Look
     : tree
       ? `解なし（手 ${s.nodes.length}${s.truncated ? '＋省略' : ''}）`
       : '解なし（最大限の支援で届かず）'
-  const kids = tree ? () => [tree] : s.ok ? () => attackChain(s, 1, s.order?.length ?? 0, `${key}:all`, turnWaves, lookup, true, true) : undefined
+  const kids = tree?.length ? () => tree : s.ok ? () => attackChain(s, 1, s.order?.length ?? 0, `${key}:all`, turnWaves, lookup, true, true) : undefined
   return { key, badge: '宝具担当', label: s.label, text: `宝具担当 ${s.label}`, sub, tone: s.ok ? 'ok' : 'warn', hot: s.ok, kids, open: s.ok && !!kids }
+}
+
+/** 全部のノードを開く指定（key → true）。多すぎると描画が重いので上限まで */
+const EXPAND_MAX = 4000
+function expandAll(root: TNode): { map: Map<string, boolean>; capped: boolean } {
+  const map = new Map<string, boolean>()
+  let capped = false
+  const walk = (n: TNode) => {
+    if (!n.kids) return
+    if (map.size >= EXPAND_MAX) {
+      capped = true
+      return
+    }
+    map.set(n.key, true)
+    for (const c of n.kids()) walk(c)
+  }
+  walk(root)
+  return { map, capped }
 }
 
 // ---- 配置と描画 ----
@@ -454,6 +473,7 @@ export function SearchTree({
   // 選んだ編成（前衛 → 控えの並びを `,` でつないだもの）と、選択欄の絞り込み・表示数
   const [sel, setSel] = useState('')
   const [optSel, setOptSel] = useState('')
+  const [capped, setCapped] = useState(false)
   const [filter, setFilter] = useState<PickFilter>('all')
   const [pick, setPick] = useState(PICK_PAGE)
   const [over, setOver] = useState<Map<string, boolean>>(new Map())
@@ -615,6 +635,28 @@ export function SearchTree({
           <button onClick={() => setDown((d) => !d)} title="木を流す向きを、左から右・上から下で切り替えます">
             {down ? '横に流す（左→右）' : '縦に流す（上→下）'}
           </button>
+          <button
+            disabled={!tree}
+            onClick={() => {
+              if (!tree) return
+              const r = expandAll(tree)
+              setOver(r.map)
+              setCapped(r.capped)
+            }}
+            title="いま出ている木のノードを全部開きます（多いときは先頭の 4000 個まで）"
+          >
+            全展開
+          </button>
+          <button
+            disabled={!tree}
+            onClick={() => {
+              setOver(new Map())
+              setCapped(false)
+            }}
+            title="開閉を最初の状態に戻します"
+          >
+            初期表示
+          </button>
           <button onClick={() => zoomBy(1 / 1.25)} disabled={zoom <= ZOOM_MIN} title="縮小（Ctrl + スクロールでも）">
             −
           </button>
@@ -673,6 +715,7 @@ export function SearchTree({
           ))}
         </div>
       )}
+      {capped && <div className="muted">ノードが多いので、全展開は先頭の {EXPAND_MAX} 個までです。</div>}
       {tree ? (
         <div
           className="tree-scroll"
