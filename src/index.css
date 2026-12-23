@@ -477,7 +477,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-step { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 16px; padding: 2px 6px; font-size: 0.8rem; }
 .qc-step.bad { border-color: var(--danger); }
 .qc-choose { border: 1px solid var(--accent); border-radius: 8px; padding: 6px; margin: 4px 0; }
-.qc-result { font-size: 0.8rem; margin: 4px 0 0; padding-left: 1.2em; }
 /* クエスト計算：乱数の切り替えと、選んだカードの見出しは折り返さない */
 .qc-rate button { white-space: nowrap; padding: 4px 8px; }
 .qc-pick-head { display: flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 0.72rem; }
@@ -487,3 +486,19 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .result-table.qc-party th { font-size: 0.7rem; padding: 2px 0; position: static; }
 .result-table.qc-party .mc-cell { min-width: 44px; padding: 2px; }
 .result-table.qc-party .mc-cell small { display: block; font-size: 0.65rem; }
+/* クエスト計算：スキルは前衛 3 騎を横に並べ、騎ごとに S1〜S3 */
+.qc-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.qc-column { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.qc-owner { display: flex; align-items: center; gap: 4px; }
+.qc-skills { display: flex; gap: 2px; width: 100%; justify-content: center; }
+.qc-skills .qc-skill { flex: 1; min-width: 0; max-width: 46px; padding: 1px; }
+.qc-skills .qc-skill img { width: 100%; max-width: 32px; height: auto; aspect-ratio: 1; }
+.qc-picks.with-ex { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.qc-pick.ex { justify-content: center; }
+/* 編成欄のドラッグ */
+.qc-face, .qc-ce { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.qc-party .slot-face img { pointer-events: none; }
+.qc-party td.qc-over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.qc-ghost { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -70%); width: 52px; min-height: 22px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); font-size: 0.7rem; text-align: center; line-height: 1.6; }
+.qc-ghost img { display: block; width: 100%; border-radius: 4px; }
+.qc-ghost.ce img { height: 22px; object-fit: cover; }

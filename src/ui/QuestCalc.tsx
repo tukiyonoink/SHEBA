@@ -1,5 +1,6 @@
 // 手動のクエスト計算：選んでいるクエストの全 Wave を並べて、スキル（順番・対象）とカード 3 枚を手で組み、敵の残り HP をその場で見る。
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
 import { buildCe, buildMc, buildUnit } from '../engine/parse'
@@ -214,6 +215,21 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
     if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
     setCePicking(null)
   }
+  /** ドラッグで入れ替える：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
+  const drop = (kind: DragKind, from: number, to: number) =>
+    setSaved((s) => {
+      const list = [...s.members]
+      if (!list[from] || from === to) return s
+      if (list[to]) {
+        if (kind === 'ce') [list[from], list[to]] = [{ ...list[from], ce: list[to].ce }, { ...list[to], ce: list[from].ce }]
+        else [list[from], list[to]] = [list[to], list[from]]
+      } else if (kind === 'svt') {
+        // 空の枠へは一番後ろへ移す（編成は前から詰める）
+        list.push(...list.splice(from, 1))
+      }
+      return { ...s, members: list }
+    })
+  const { drag, handlers, moved } = useSlotDrag(drop)
   const current = saved.members.find((m) => m.entry.uid === open)
   const basic = (id: number) => data?.basics.get(id)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
@@ -237,16 +253,21 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
                 const m = saved.members[i]
                 const e = equip(m?.ce ?? null)
                 return (
-                  <td key={i} className="slot-cell">
+                  <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''}`}>
                     {m ? (
                       <div className={`slot-face ${open === m.entry.uid ? 'on' : ''}`}>
-                        <button className="qc-face" title={basic(m.entry.svtId)?.name} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
+                        <button
+                          className="qc-face"
+                          title={basic(m.entry.svtId)?.name}
+                          {...handlers('svt', i, basic(m.entry.svtId)?.face)}
+                          onClick={() => !moved() && setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}
+                        >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
                         {m.support && <span className="tag">サポ</span>}
                         <div className="ce-wrap">
-                          <button className="qc-ce" title={e?.name ?? '概念礼装を選ぶ'} onClick={() => setCePicking(m.entry.uid)}>
-                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
+                          <button className="qc-ce" title={e?.name ?? '概念礼装を選ぶ'} {...handlers('ce', i, e?.face)} onClick={() => !moved() && setCePicking(m.entry.uid)}>
+                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
                           {m.ce?.mlb && <span className="ce-star">★</span>}
                         </div>
@@ -269,6 +290,12 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
           </tbody>
         </table>
       </div>
+
+      {drag && (
+        <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>
+          {drag.image ? <img src={drag.image} alt="" /> : drag.kind === 'ce' ? '礼装' : '騎'}
+        </div>
+      )}
 
       {current && (
         <div className="qc-editor">
@@ -376,6 +403,57 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
       )}
     </>
   )
+}
+
+type DragKind = 'svt' | 'ce'
+interface Drag {
+  kind: DragKind
+  from: number
+  over: number | null
+  image?: string
+  x: number
+  y: number
+}
+
+/** 指・マウスのドラッグで枠を入れ替える。少し動かすまではドラッグにせず、タップはそのまま押せる */
+function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number) => void) {
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const start = useRef<{ x: number; y: number; dragging: boolean; over: number | null } | null>(null)
+  const dragged = useRef(false)
+  const slotAt = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest('[data-slot]')
+    return el ? Number(el.getAttribute('data-slot')) : null
+  }
+  const end = () => {
+    start.current = null
+    setDrag(null)
+  }
+  const handlers = (kind: DragKind, from: number, image?: string) => ({
+    onPointerDown: (ev: PointerEvent<HTMLElement>) => {
+      if (ev.button !== 0) return
+      dragged.current = false
+      start.current = { x: ev.clientX, y: ev.clientY, dragging: false, over: null }
+      ev.currentTarget.setPointerCapture(ev.pointerId)
+    },
+    onPointerMove: (ev: PointerEvent<HTMLElement>) => {
+      const p = start.current
+      if (!p) return
+      if (!p.dragging && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < 8) return
+      p.dragging = true
+      dragged.current = true
+      p.over = slotAt(ev.clientX, ev.clientY)
+      setDrag({ kind, from, over: p.over, image, x: ev.clientX, y: ev.clientY })
+    },
+    onPointerUp: () => {
+      const p = start.current
+      if (p?.dragging && p.over !== null) onDrop(kind, from, p.over)
+      end()
+    },
+    onPointerCancel: end,
+  })
+  /** 直前の操作がドラッグだったか（ドラッグの後の click は無視する） */
+  const moved = () => dragged.current
+  return { drag, handlers, moved }
 }
 
 interface Choosing {
@@ -491,39 +569,21 @@ function TurnView({
         )}
       </h4>
 
-      <div className="qc-enemies">
-        {enemies.map((e, i) => {
-          const s = r.enemies[i]
+      <div className="qc-board">
+        {r.front.map((uid) => {
+          const m = byUid.get(uid)!
+          const entry = saved.find((s) => s.entry.uid === uid)?.entry
           return (
-            <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
-              <Face src={e.face} size={32} />
-              <span className="qc-name">{e.name}</span>
-              <small className="muted">
-                {CLASS_LABEL[e.className] ?? e.className}
-                {s.active ? '' : '・控え'}
-              </small>
-              {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
-              <span className="qc-bar">
-                <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
-                <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+            <div key={uid} className="qc-column">
+              <span className="qc-owner">
+                {face(uid, 36)}
+                <span className={`qc-gauge ${r.gauges[uid] >= 10000 ? 'full' : ''}`}>{pct(r.gauges[uid])}</span>
               </span>
-              <small className="muted">/ {e.hp.toLocaleString()}</small>
-            </button>
+              <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
+            </div>
           )
         })}
       </div>
-
-      {r.front.map((uid) => {
-        const m = byUid.get(uid)!
-        const entry = saved.find((s) => s.entry.uid === uid)?.entry
-        return (
-          <div key={uid} className="qc-row">
-            {face(uid, 36)}
-            <span className={`qc-gauge ${r.gauges[uid] >= 10000 ? 'full' : ''}`}>{pct(r.gauges[uid])}</span>
-            {m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}
-          </div>
-        )
-      })}
       {mcSkills.length > 0 && (
         <div className="qc-row">
           <span className="step-mc">マスター</span>
@@ -589,7 +649,7 @@ function TurnView({
         </div>
       ))}
 
-      <div className="qc-picks">
+      <div className={`qc-picks ${extra ? 'with-ex' : ''}`}>
         {[0, 1, 2].map((i) => {
           const p = picked[i]
           if (!p)
@@ -625,20 +685,40 @@ function TurnView({
             </div>
           )
         })}
+        {extra && (
+          <div className="qc-pick ex">
+            <span className="qc-pick-head">
+              {face(extra.actor, 24)}
+              <b>EX</b>
+            </span>
+            <span>{total(extra)}</span>
+          </div>
+        )}
       </div>
 
-      {r.attacks.length > 0 && (
-        <ul className="qc-result">
-          {r.attacks.map((a, i) => (
-            <li key={i}>
-              {byUid.get(a.actor)?.spec.name}の{a.card === 'extra' ? 'Extra Attack' : CARD_NAME[a.card]}
-              {a.crit ? '（クリティカル）' : ''}
-              {a.targets.map((t) => ` → ${enemies[t.index]?.name} ${t.damage.toLocaleString()}${t.damage >= t.hp ? '（撃破）' : ''}`).join('')}
-            </li>
-          ))}
-        </ul>
-      )}
-      {extra && <small className="muted">同じ騎の 3 枚なので Extra Attack が付きます。</small>}
+      <div className="qc-enemies">
+        {enemies.map((e, i) => {
+          const s = r.enemies[i]
+          return (
+            <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
+              <Face src={e.face} size={32} />
+              <span className="qc-name">{e.name}</span>
+              <small className="muted">
+                {CLASS_LABEL[e.className] ?? e.className}
+                {s.active ? '' : '・控え'}
+              </small>
+              {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
+              <span className="qc-bar">
+                <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
+                <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+              </span>
+              <small className="muted">/ {e.hp.toLocaleString()}</small>
+            </button>
+          )
+        })}
+      </div>
+
+
       {r.attacks.length > 0 && (
         <div className="qc-row">
           <small className="muted">攻撃後の NP：</small>
