@@ -1,6 +1,7 @@
 import { getClassBoards, getMysticCodes } from '../data/atlas'
 import type { AppState } from '../store'
 import { NumberInput, Section, useAsync } from './common'
+import { McSkills } from './McSkills'
 import { CLASS_ICON_ID, ClassIcon } from './ServantGrid'
 
 export function MasterTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
@@ -44,7 +45,7 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
                     />
                   </label>
                 )}
-                <small className="muted">{m.skills.map((s) => s.name).join(' / ')}</small>
+                <McSkills skills={m.skills} level={entry?.level} />
               </div>
             )
           })}

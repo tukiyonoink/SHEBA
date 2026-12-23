@@ -99,7 +99,7 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
   }
 }
 
-/** サーヴァントのスキルだけ説明文（詳細表示用）を残す */
+/** サーヴァントとマスター礼装のスキルは説明文（詳細表示用）も残す */
 const withDetail = (x: NiceSkill): NiceSkill => ({ ...slimSkill(x), detail: x.detail })
 
 export function slimServant(s: NiceServant): NiceServant {
@@ -200,7 +200,7 @@ export function slimMysticCode(m: NiceMysticCode): MysticCodeSummary {
     // 服だけのアイコン（無ければマスターの顔）
     icon: m.extraAssets?.item?.male ?? m.extraAssets?.masterFace?.male,
     maxLv: m.maxLv,
-    skills: m.skills.map((s) => slimSkill(s)),
+    skills: m.skills.map(withDetail),
   }
 }
 

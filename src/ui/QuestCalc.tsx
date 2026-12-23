@@ -1,8 +1,10 @@
 // 手動のクエスト計算：選んでいるクエストの全 Wave を並べて、スキル（順番・対象）とカード 3 枚を手で組み、敵の残り HP をその場で見る。
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
+import type { MysticCodeSummary } from '../data/slim'
 import { buildCe, buildMc, buildUnit } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
 import { defaultNpLevel } from '../seed'
@@ -12,6 +14,8 @@ import { runQuestCalc } from '../questCalc'
 import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
+import { McSkills } from './McSkills'
+import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
@@ -59,6 +63,19 @@ function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
 }
 
 const pct = (g: number) => `${Math.floor(g / 100)}%`
+
+/** 左に敵、右に詳細を並べられる幅（PC） */
+const WIDE = '(min-width: 1200px)'
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const m = window.matchMedia(WIDE)
+      m.addEventListener('change', onChange)
+      return () => m.removeEventListener('change', onChange)
+    },
+    () => window.matchMedia(WIDE).matches,
+  )
+}
 
 export function QuestCalc({ state }: { state: AppState }) {
   const [saved, setSaved] = useState<Saved>(load)
@@ -108,13 +125,18 @@ export function QuestCalc({ state }: { state: AppState }) {
     return runQuestCalc(members, mc, q, base.data.rel, opts, turns)
   }, [q, members, mc, base.data, turns, saved.rate, state.settings.overkillOnKillingHit])
 
+  const wide = useWide()
+  /** PC で右に詳細を出す場所 */
+  const [side, setSide] = useState<HTMLElement | null>(null)
   const setTurns = (fn: (t: QcTurn[]) => QcTurn[]) => setSaved((s) => ({ ...s, quest: questKey, turns: fn(turns) }))
 
   if (!questKey) return <p className="muted">クエストタブでクエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
 
   const error = quest.error ?? base.error ?? svts.error
   return (
-    <section className="section">
+    <section className={`section ${wide ? 'qc-wide' : ''}`}>
+      <div className="qc-main">
+      <div className="qc-head">
       <div className="row wrap">
         <strong>{q?.name ?? '読み込み中…'}</strong>
       </div>
@@ -133,15 +155,17 @@ export function QuestCalc({ state }: { state: AppState }) {
       </div>
       {error && <p className="error">読み込み失敗: {error}</p>}
 
-      <Party state={state} saved={saved} setSaved={setSaved} data={base.data} />
+      <Party state={state} saved={saved} setSaved={setSaved} data={base.data} side={wide ? side : null} />
 
       {!saved.members.length && <p className="muted">「＋」をタップしてサーヴァントを編成すると、手順を組めます。</p>}
+      </div>
       {q &&
         members &&
         results &&
         results.map((r, i) => (
           <TurnView
             key={i}
+            wide={wide}
             quest={q}
             turn={turns[i]}
             no={turns.slice(0, i).filter((t) => t.wave === turns[i].wave).length + 1}
@@ -158,13 +182,15 @@ export function QuestCalc({ state }: { state: AppState }) {
       <p className="muted">
         配られるカードは考えず、前衛の宝具と持っているカードから自由に選びます。敵の攻撃やスキルはありません。スターは数だけを表示し、クリティカルは手で指定します。
       </p>
+      </div>
+      {wide && <aside className="qc-side" ref={setSide} />}
     </section>
   )
 }
 
 type PartyData = {
   basics: Map<number, BasicServant>
-  mcs: { id: number; name: string; icon?: string }[]
+  mcs: MysticCodeSummary[]
   equips: Map<number, { id: number; name: string; face?: string }>
 }
 
@@ -177,7 +203,20 @@ function dropUnit(turns: QcTurn[], uid: string): QcTurn[] {
   }))
 }
 
-function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved; setSaved: (fn: (s: Saved) => Saved) => void; data?: PartyData }) {
+function Party({
+  state,
+  saved,
+  setSaved,
+  data,
+  side,
+}: {
+  state: AppState
+  saved: Saved
+  setSaved: (fn: (s: Saved) => Saved) => void
+  data?: PartyData
+  /** PC の右の列。ここに選択中の詳細を出す（null = 編成欄の下に出す） */
+  side: HTMLElement | null
+}) {
   const [open, setOpen] = useState<string | null>(null)
   /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
   const [picking, setPicking] = useState<string | null>(null)
@@ -230,10 +269,12 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
       return { ...s, members: list }
     })
   const { drag, handlers, moved } = useSlotDrag(drop)
-  const current = saved.members.find((m) => m.entry.uid === open)
+  // PC では右の列が空かないように、何も選んでいなければ先頭の騎を出す
+  const current = saved.members.find((m) => m.entry.uid === open) ?? (side ? saved.members[0] : undefined)
   const basic = (id: number) => data?.basics.get(id)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
+  const place = (node: ReactNode) => (side ? createPortal(node, side) : node)
 
   return (
     <>
@@ -255,12 +296,12 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
                 return (
                   <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''}`}>
                     {m ? (
-                      <div className={`slot-face ${open === m.entry.uid ? 'on' : ''}`}>
+                      <div className={`slot-face ${current?.entry.uid === m.entry.uid ? 'on' : ''}`}>
                         <button
                           className="qc-face"
                           title={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, basic(m.entry.svtId)?.face)}
-                          onClick={() => !moved() && setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}
+                          onClick={() => !moved() && setOpen((o) => (o === m.entry.uid && !side ? null : m.entry.uid))}
                         >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -297,7 +338,7 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
         </div>
       )}
 
-      {current && (
+      {current && place(
         <div className="qc-editor">
           <div className="qc-row">
             <button onClick={() => setPicking(current.entry.uid)}>サーヴァントを選び直す</button>
@@ -311,9 +352,11 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
               <input type="checkbox" checked={current.support} onChange={(ev) => patchMember(current.entry.uid, (m) => ({ ...m, support: ev.target.checked }))} />
               サポート
             </label>
-            <button className="mini" onClick={() => setOpen(null)}>
-              閉じる
-            </button>
+            {!side && (
+              <button className="mini" onClick={() => setOpen(null)}>
+                閉じる
+              </button>
+            )}
           </div>
           <ServantFields
             entry={current.entry}
@@ -341,7 +384,8 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
               </div>
             }
           />
-        </div>
+          {side && <ServantInfo key={current.entry.uid} svtId={current.entry.svtId} entry={current.entry} open />}
+        </div>,
       )}
 
       {picking && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
@@ -393,8 +437,11 @@ function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved
                     setMcPicking(false)
                   }}
                 >
-                  {m.icon && <img src={m.icon} alt="" width={36} height={36} loading="lazy" />}
-                  <small>{m.name}</small>
+                  <span className="qc-mc-name">
+                    {m.icon && <img src={m.icon} alt="" width={36} height={36} loading="lazy" />}
+                    <b>{m.name}</b>
+                  </span>
+                  <McSkills skills={m.skills} level={saved.mc?.level ?? state.mcs.find((x) => x.mcId === m.id)?.level ?? 10} />
                 </button>
               ))}
             </div>
@@ -460,11 +507,13 @@ interface Choosing {
   actor: string | 'mc'
   slot: number
   orderChange: boolean
-  /** オーダーチェンジで下げる前衛（選んだあと） */
+  /** オーダーチェンジで下げる前衛と、出す控え */
   out?: string
+  sub?: string
 }
 
 function TurnView({
+  wide,
   quest,
   turn,
   no,
@@ -477,6 +526,7 @@ function TurnView({
   onAdd,
   onRemove,
 }: {
+  wide: boolean
   quest: QuestSpec
   turn: QcTurn
   no: number
@@ -509,12 +559,9 @@ function TurnView({
   }
   const tapTarget = (uid: string) => {
     if (!choosing) return
-    const { actor, slot, orderChange, out } = choosing
-    if (!orderChange) addSkill({ actor, slot, target: uid })
-    else if (!out) setChoosing({ ...choosing, out: uid })
-    else addSkill({ actor, slot, target: out, swapIn: uid })
+    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid })
   }
-  const subs = members.filter((m) => !r.front.includes(m.uid) && !m.spec.isSupport)
+  const subs = members.filter((m) => !r.front.includes(m.uid))
 
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean) => (
     <button key={slot} className="qc-skill" title={sk.name} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot)}>
@@ -555,7 +602,41 @@ function TurnView({
   const extra = r.attacks.find((a) => a.card === 'extra')
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
 
+  const enemyList = (
+    <div className="qc-enemies">
+      {enemies.map((e, i) => {
+        const s = r.enemies[i]
+        return (
+          <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
+            <Face src={e.face} size={32} />
+            <span className="qc-name">{e.name}</span>
+            <small className="muted">
+              {CLASS_LABEL[e.className] ?? e.className}
+              {s.active ? '' : '・控え'}
+            </small>
+            {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
+            <span className="qc-bar">
+              <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
+              <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+            </span>
+            <small className="muted">/ {e.hp.toLocaleString()}</small>
+          </button>
+        )
+      })}
+    </div>
+  )
+
   return (
+    <div className="qc-turnrow">
+      {wide && (
+        <div className="qc-foes">
+          <small className="muted">
+            Wave {turn.wave + 1}
+            {count > 1 && ` - ${no} ターン目`} の敵
+          </small>
+          {enemyList}
+        </div>
+      )}
     <div className={`qc-turn ${r.skipped ? 'skipped' : ''}`}>
       <h4>
         Wave {turn.wave + 1}
@@ -595,20 +676,60 @@ function TurnView({
         <div className="qc-choose">
           <div className="qc-row">
             <small>
-              {skillOf(choosing.actor, choosing.slot)?.name}：
-              {!choosing.orderChange ? '対象を選ぶ' : choosing.out ? '前衛に出す控えを選ぶ' : '控えに下げる前衛を選ぶ'}
+              {skillOf(choosing.actor, choosing.slot)?.name}：{choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
             </small>
             <button className="mini" onClick={() => setChoosing(null)}>
               やめる
             </button>
           </div>
-          <div className="qc-row">
-            {(choosing.orderChange && choosing.out ? subs.map((m) => m.uid) : r.front).map((uid) => (
-              <button key={uid} onClick={() => tapTarget(uid)}>
-                {face(uid, 40)}
+          {choosing.orderChange ? (
+            <>
+              <div className="qc-swap">
+                <div>
+                  <small className="muted">前衛</small>
+                  <div className="qc-row">
+                    {r.front.map((uid) => (
+                      <button key={uid} className={choosing.out === uid ? 'on' : ''} aria-pressed={choosing.out === uid} onClick={() => setChoosing({ ...choosing, out: uid })}>
+                        {face(uid, 40)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <small className="muted">控え</small>
+                  <div className="qc-row">
+                    {subs.map((m) => (
+                      <button
+                        key={m.uid}
+                        className={choosing.sub === m.uid ? 'on' : ''}
+                        aria-pressed={choosing.sub === m.uid}
+                        disabled={m.spec.isSupport}
+                        title={m.spec.isSupport ? '控えのサポートは出せません' : m.spec.name}
+                        onClick={() => setChoosing({ ...choosing, sub: m.uid })}
+                      >
+                        {face(m.uid, 40)}
+                      </button>
+                    ))}
+                    {!subs.length && <small className="muted">控えがいません</small>}
+                  </div>
+                </div>
+              </div>
+              <button
+                disabled={!choosing.out || !choosing.sub}
+                onClick={() => addSkill({ actor: choosing.actor, slot: choosing.slot, target: choosing.out, swapIn: choosing.sub })}
+              >
+                交代する
               </button>
-            ))}
-          </div>
+            </>
+          ) : (
+            <div className="qc-row">
+              {r.front.map((uid) => (
+                <button key={uid} onClick={() => tapTarget(uid)}>
+                  {face(uid, 40)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -696,27 +817,7 @@ function TurnView({
         )}
       </div>
 
-      <div className="qc-enemies">
-        {enemies.map((e, i) => {
-          const s = r.enemies[i]
-          return (
-            <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
-              <Face src={e.face} size={32} />
-              <span className="qc-name">{e.name}</span>
-              <small className="muted">
-                {CLASS_LABEL[e.className] ?? e.className}
-                {s.active ? '' : '・控え'}
-              </small>
-              {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
-              <span className="qc-bar">
-                <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
-                <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
-              </span>
-              <small className="muted">/ {e.hp.toLocaleString()}</small>
-            </button>
-          )
-        })}
-      </div>
+      {!wide && enemyList}
 
 
       {r.attacks.length > 0 && (
@@ -733,6 +834,7 @@ function TurnView({
       <button className="mini" onClick={onAdd}>
         ＋この Wave にターンを追加
       </button>
+    </div>
     </div>
   )
 }

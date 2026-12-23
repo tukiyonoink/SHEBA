@@ -44,7 +44,7 @@ function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
 }
 
 /** サーヴァントの詳細（ステータス・スキル・宝具・パッシブ）。入力済みのレベルに合わせて表示する */
-export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEntry }) {
+export function ServantInfo({ svtId, entry, open }: { svtId: number; entry?: ServantEntry; open?: boolean }) {
   const { data: s, error, loading } = useAsync<NiceServant>(() => getServant(svtId), [svtId])
   if (loading && !s) return <p className="muted">詳細を読み込み中…</p>
   if (!s) return <p className="error">詳細を読み込めませんでした{error ? `（${error}）` : ''}。</p>
@@ -58,7 +58,7 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
   const skills = latest(s.skills)
   const appends = [...s.appendPassive].sort((a, b) => a.num - b.num)
   return (
-    <details className="svt-info">
+    <details className="svt-info" open={open}>
       <summary>詳細（ステータス・スキル・宝具）</summary>
       <div className="info-body">
         <div className="info-stats">

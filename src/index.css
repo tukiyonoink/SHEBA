@@ -438,9 +438,13 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-party .tag { pointer-events: none; }
 .qc-empty { width: 52px; height: 52px; padding: 0; border-style: dashed; color: var(--muted); }
 .qc-mc { padding: 2px; border: 0; background: none; }
-.qc-mc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.qc-mc-list button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px; }
+.qc-mc-list { display: flex; flex-direction: column; gap: 6px; }
+.qc-mc-list button { text-align: left; padding: 8px; }
 .qc-mc-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.qc-mc-name { display: flex; align-items: center; gap: 8px; }
+.mc-skills { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.mc-skills li { display: flex; gap: 6px; align-items: flex-start; }
+.mc-skills .info-detail { display: block; }
 /* サーヴァント選択：クラスは 3 行 × 5 列 */
 .picker-classes .chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 320px; margin: 6px 0; }
 .picker-classes .chip { justify-content: center; }
@@ -502,3 +506,17 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-ghost { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -70%); width: 52px; min-height: 22px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); font-size: 0.7rem; text-align: center; line-height: 1.6; }
 .qc-ghost img { display: block; width: 100%; border-radius: 4px; }
 .qc-ghost.ce img { height: 22px; object-fit: cover; }
+/* オーダーチェンジ：前衛と控えを一度に出す */
+.qc-swap { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 6px; }
+.qc-swap button { padding: 3px; }
+.qc-swap button.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.qc-swap button:disabled { opacity: 0.35; }
+/* PC：左に敵、中央に手順、右に選択中の詳細。本文の幅（1080px）より外へ広げる */
+.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 12px; align-items: start; width: min(calc(100vw - 40px), 1640px); margin-left: calc((100% - min(calc(100vw - 40px), 1640px)) / 2); box-sizing: border-box; }
+.qc-main { min-width: 0; }
+.qc-wide .qc-head { margin-left: 252px; }
+.qc-wide .qc-turnrow { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; align-items: start; }
+.qc-wide .qc-main > p { margin-left: 252px; }
+.qc-foes .qc-enemies { grid-template-columns: 1fr; margin: 4px 0 10px; }
+.qc-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+.qc-side .qc-editor { margin: 0; }
