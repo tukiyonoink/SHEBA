@@ -79,7 +79,6 @@ export function ServantInfo({ svtId, entry, open }: { svtId: number; entry?: Ser
           </span>
           <span>HP {hp?.toLocaleString() ?? '-'}</span>
         </div>
-        {s.traits.length > 0 && <div className="info-traits muted">{s.traits.map((t) => t.name).join('・')}</div>}
         {np && (
           <div className="info-block">
             <h4>宝具</h4>

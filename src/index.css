@@ -272,7 +272,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .svt-info summary { cursor: pointer; font-weight: 600; }
 .info-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .info-stats { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
-.info-traits { font-size: 12px; line-height: 1.5; }
 .info-block h4 { margin: 0 0 2px; font-size: 12px; color: var(--muted); }
 .info-block ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .info-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
@@ -470,21 +469,12 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-skill { display: inline-flex; flex-direction: column; align-items: center; padding: 2px; min-width: 42px; font-size: 0.65rem; }
 .qc-skill img { width: 32px; height: 32px; border-radius: 4px; }
 .qc-skill:disabled { opacity: 0.35; }
-.qc-card { min-width: 52px; font-weight: bold; }
-.qc-card.buster, .qc-pick.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
-.qc-card.arts, .qc-pick.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
-.qc-card.quick, .qc-pick.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
-.qc-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
-.qc-pick { border: 2px solid var(--line); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.75rem; min-height: 78px; }
-.qc-pick.empty { border-style: dashed; justify-content: center; color: var(--muted); }
-.qc-seq { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
-.qc-step { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 16px; padding: 2px 6px; font-size: 0.8rem; }
-.qc-step.bad { border-color: var(--danger); }
+.qc-card.buster, .qc-step.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
+.qc-card.arts, .qc-step.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
+.qc-card.quick, .qc-step.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
 .qc-choose { border: 1px solid var(--accent); border-radius: 8px; padding: 6px; margin: 4px 0; }
 /* クエスト計算：乱数の切り替えと、選んだカードの見出しは折り返さない */
 .qc-rate button { white-space: nowrap; padding: 4px 8px; }
-.qc-pick-head { display: flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 0.72rem; }
-.qc-pick-head button { padding: 0 6px; }
 /* クエスト計算の編成：検索結果の表と同じ見た目で、画面の幅に収める */
 .result-table.qc-party { min-width: 0; width: auto; }
 .result-table.qc-party th { font-size: 0.7rem; padding: 2px 0; position: static; }
@@ -497,8 +487,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-skills { display: flex; gap: 2px; width: 100%; justify-content: center; }
 .qc-skills .qc-skill { flex: 1; min-width: 0; max-width: 46px; padding: 1px; }
 .qc-skills .qc-skill img { width: 100%; max-width: 32px; height: auto; aspect-ratio: 1; }
-.qc-picks.with-ex { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.qc-pick.ex { justify-content: center; }
 /* 編成欄のドラッグ */
 .qc-face, .qc-ce { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .qc-party .slot-face img { pointer-events: none; }
@@ -511,12 +499,42 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-swap button { padding: 3px; }
 .qc-swap button.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
 .qc-swap button:disabled { opacity: 0.35; }
-/* PC：左に敵、中央に手順、右に選択中の詳細。本文の幅（1080px）より外へ広げる */
-.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 12px; align-items: start; width: min(calc(100vw - 40px), 1640px); margin-left: calc((100% - min(calc(100vw - 40px), 1640px)) / 2); box-sizing: border-box; }
-.qc-main { min-width: 0; }
-.qc-wide .qc-head { margin-left: 252px; }
-.qc-wide .qc-turnrow { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; align-items: start; }
-.qc-wide .qc-main > p { margin-left: 252px; }
-.qc-foes .qc-enemies { grid-template-columns: 1fr; margin: 4px 0 10px; }
+/* クエスト計算：宝具とカードはスキルと同じ幅で騎の下に並べる */
+.qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.qc-mccol .qc-owner { min-height: 36px; }
+.qc-mccol .qc-skills { flex-direction: column; align-items: center; }
+.qc-mccol .qc-skills .qc-skill { flex: none; width: 36px; }
+.qc-turn { container-type: inline-size; }
+@container (max-width: 620px) {
+  .qc-board { gap: 5px; }
+  .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
+  .qc-skills .qc-card small { font-size: 0.6rem; }
+  .qc-mccol .step-mc { font-size: 0.6rem; }
+}
+.qc-card { font-weight: bold; min-height: 34px; padding: 2px; }
+.qc-card.np { width: 100%; max-width: 142px; }
+.qc-skills .qc-card { flex: 1; min-width: 0; max-width: 46px; }
+.qc-card small { font-weight: normal; }
+/* 手順：縦に並べる */
+.qc-seq { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; min-width: 0; }
+.qc-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font-size: 0.8rem; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.qc-step img { pointer-events: none; }
+.qc-step button { margin-left: auto; padding: 0 6px; }
+.qc-step.bad { border-color: var(--danger); }
+.qc-step.ex { cursor: default; }
+.qc-step.qc-over { outline: 2px dashed var(--accent); }
+.qc-no { color: var(--muted); min-width: 1.2em; }
+/* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */
+.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 12px; align-items: start; width: min(calc(100vw - 32px), 1720px); margin-left: calc((100% - min(calc(100vw - 32px), 1720px)) / 2); box-sizing: border-box; }
+.qc-main { min-width: 0; --foes: 228px; --seq: 184px; }
+.qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
+.qc-wide .qc-head, .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
+.qc-foes .qc-enemies { margin: 4px 0 10px; }
 .qc-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
-.qc-side .qc-editor { margin: 0; }
+.qc-side .qc-editor { margin: 6px 0 0; }
+.qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin-bottom: 6px; }
+.qc-panel > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.qc-panel > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.qc-panel[open] > summary::after { content: '▾'; }
+.qc-panel .qc-editor { border: 0; padding: 0; }
+@media (min-width: 1500px) { .qc-main { --foes: 264px; --seq: 200px; } }

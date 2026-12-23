@@ -1,6 +1,6 @@
 // 手動のクエスト計算：選んでいるクエストの全 Wave を並べて、スキル（順番・対象）とカード 3 枚を手で組み、敵の残り HP をその場で見る。
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { PointerEvent, ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
@@ -65,7 +65,7 @@ function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
 const pct = (g: number) => `${Math.floor(g / 100)}%`
 
 /** 左に敵、右に詳細を並べられる幅（PC） */
-const WIDE = '(min-width: 1200px)'
+const WIDE = '(min-width: 1280px)'
 function useWide(): boolean {
   return useSyncExternalStore(
     (onChange) => {
@@ -218,6 +218,9 @@ function Party({
   side: HTMLElement | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
+  /** PC の右の列で開いている詳細（最初は全部閉じておく） */
+  const [opened, setOpened] = useState<string[]>([])
+  const toggle = (uid: string) => setOpened((o) => (o.includes(uid) ? o.filter((x) => x !== uid) : [...o, uid]))
   /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
   const [picking, setPicking] = useState<string | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
@@ -269,12 +272,68 @@ function Party({
       return { ...s, members: list }
     })
   const { drag, handlers, moved } = useSlotDrag(drop)
-  // PC では右の列が空かないように、何も選んでいなければ先頭の騎を出す
-  const current = saved.members.find((m) => m.entry.uid === open) ?? (side ? saved.members[0] : undefined)
+  const current = saved.members.find((m) => m.entry.uid === open)
   const basic = (id: number) => data?.basics.get(id)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
-  const place = (node: ReactNode) => (side ? createPortal(node, side) : node)
+  const editor = (m: SavedMember) => (
+    <div className="qc-editor">
+      <div className="qc-row">
+        <button onClick={() => setPicking(m.entry.uid)}>サーヴァントを選び直す</button>
+        <button className="mini" onClick={() => move(m.entry.uid, -1)}>
+          ← 前へ
+        </button>
+        <button className="mini" onClick={() => move(m.entry.uid, 1)}>
+          後ろへ →
+        </button>
+        <label>
+          <input type="checkbox" checked={m.support} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, support: ev.target.checked }))} />
+          サポート
+        </label>
+        {!side && (
+          <button className="mini" onClick={() => setOpen(null)}>
+            閉じる
+          </button>
+        )}
+      </div>
+      <ServantFields
+        entry={m.entry}
+        servant={basic(m.entry.svtId)}
+        defaultNpSeconds={state.settings.defaultNpSeconds}
+        showVariants
+        onPatch={(p) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, ...p } }))}
+        onDelete={() => {
+          setSaved((s) => ({ ...s, turns: dropUnit(s.turns, m.entry.uid), members: s.members.filter((x) => x.entry.uid !== m.entry.uid) }))
+          setOpen(null)
+        }}
+        ceRow={
+          <div className="qc-row">
+            <strong>概念礼装</strong>
+            <button className="ce-chip-btn" onClick={() => setCePicking(m.entry.uid)}>
+              {equip(m.ce) ? (
+                <>
+                  <Face src={equip(m.ce)!.face} size={28} />
+                  {equip(m.ce)!.name}
+                </>
+              ) : (
+                '礼装を選ぶ…'
+              )}
+            </button>
+          </div>
+        }
+      />
+      {side && <ServantInfo key={m.entry.uid} svtId={m.entry.svtId} entry={m.entry} open />}
+    </div>
+  )
+
+  const mcCell = (
+    <td key="mc" className="mc-cell">
+      <button className="qc-mc" title={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(true)}>
+        {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc ? mc.name : 'なし'}</small>}
+      </button>
+      {saved.mc && <small className="muted">Lv{saved.mc.level}</small>}
+    </td>
+  )
 
   return (
     <>
@@ -282,10 +341,9 @@ function Party({
         <table className="result-table qc-party">
           <thead>
             <tr>
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <th key={n}>{n <= 3 ? `前衛${n}` : `控え${n - 3}`}</th>
+              {['前衛1', '前衛2', '前衛3', 'マスター', '控え1', '控え2', '控え3'].map((label) => (
+                <th key={label}>{label}</th>
               ))}
-              <th>マスター</th>
             </tr>
           </thead>
           <tbody>
@@ -293,15 +351,15 @@ function Party({
               {Array.from({ length: MAX_MEMBERS }, (_, i) => {
                 const m = saved.members[i]
                 const e = equip(m?.ce ?? null)
-                return (
+                const cell = (
                   <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''}`}>
                     {m ? (
-                      <div className={`slot-face ${current?.entry.uid === m.entry.uid ? 'on' : ''}`}>
+                      <div className={`slot-face ${(side ? opened.includes(m.entry.uid) : open === m.entry.uid) ? 'on' : ''}`}>
                         <button
                           className="qc-face"
                           title={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, basic(m.entry.svtId)?.face)}
-                          onClick={() => !moved() && setOpen((o) => (o === m.entry.uid && !side ? null : m.entry.uid))}
+                          onClick={() => !moved() && (side ? toggle(m.entry.uid) : setOpen((o) => (o === m.entry.uid ? null : m.entry.uid)))}
                         >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -320,13 +378,8 @@ function Party({
                     )}
                   </td>
                 )
+                return i === 3 ? [mcCell, cell] : cell
               })}
-              <td className="mc-cell">
-                <button className="qc-mc" title={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(true)}>
-                  {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc ? mc.name : 'なし'}</small>}
-                </button>
-                {saved.mc && <small className="muted">Lv{saved.mc.level}</small>}
-              </td>
             </tr>
           </tbody>
         </table>
@@ -338,55 +391,29 @@ function Party({
         </div>
       )}
 
-      {current && place(
-        <div className="qc-editor">
-          <div className="qc-row">
-            <button onClick={() => setPicking(current.entry.uid)}>サーヴァントを選び直す</button>
-            <button className="mini" onClick={() => move(current.entry.uid, -1)}>
-              ← 前へ
-            </button>
-            <button className="mini" onClick={() => move(current.entry.uid, 1)}>
-              後ろへ →
-            </button>
-            <label>
-              <input type="checkbox" checked={current.support} onChange={(ev) => patchMember(current.entry.uid, (m) => ({ ...m, support: ev.target.checked }))} />
-              サポート
-            </label>
-            {!side && (
-              <button className="mini" onClick={() => setOpen(null)}>
-                閉じる
-              </button>
-            )}
-          </div>
-          <ServantFields
-            entry={current.entry}
-            servant={basic(current.entry.svtId)}
-            defaultNpSeconds={state.settings.defaultNpSeconds}
-            showVariants
-            onPatch={(p) => patchMember(current.entry.uid, (m) => ({ ...m, entry: { ...m.entry, ...p } }))}
-            onDelete={() => {
-              setSaved((s) => ({ ...s, turns: dropUnit(s.turns, current.entry.uid), members: s.members.filter((m) => m.entry.uid !== current.entry.uid) }))
-              setOpen(null)
-            }}
-            ceRow={
-              <div className="qc-row">
-                <strong>概念礼装</strong>
-                <button className="ce-chip-btn" onClick={() => setCePicking(current.entry.uid)}>
-                  {equip(current.ce) ? (
-                    <>
-                      <Face src={equip(current.ce)!.face} size={28} />
-                      {equip(current.ce)!.name}
-                    </>
-                  ) : (
-                    '礼装を選ぶ…'
-                  )}
-                </button>
-              </div>
-            }
-          />
-          {side && <ServantInfo key={current.entry.uid} svtId={current.entry.svtId} entry={current.entry} open />}
-        </div>,
-      )}
+      {!side && current && editor(current)}
+      {side &&
+        createPortal(
+          saved.members.length ? (
+            saved.members.map((m) => (
+              <details key={m.entry.uid} className="qc-panel" open={opened.includes(m.entry.uid)}>
+                <summary
+                  onClick={(ev) => {
+                    ev.preventDefault()
+                    toggle(m.entry.uid)
+                  }}
+                >
+                  <Face src={basic(m.entry.svtId)?.face} size={32} />
+                  <span className="qc-name">{basic(m.entry.svtId)?.name}</span>
+                </summary>
+                {opened.includes(m.entry.uid) && editor(m)}
+              </details>
+            ))
+          ) : (
+            <p className="muted">編成すると、ここに各サーヴァントの詳細が並びます。</p>
+          ),
+          side,
+        )}
 
       {picking && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
       {cePicking && (
@@ -503,6 +530,47 @@ function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number) => void)
   return { drag, handlers, moved }
 }
 
+function moveItem<T>(list: T[], from: number, to: number): T[] {
+  const next = [...list]
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+
+/** 手順の行をドラッグして並べ替える。ボタンやチェックの上からは始めない */
+function useListDrag(onMove: (from: number, to: number) => void) {
+  const [state, setState] = useState<{ from: number; over: number } | null>(null)
+  const start = useRef<{ from: number; y: number; over: number; dragging: boolean; list: string } | null>(null)
+  const list = useId()
+  const end = () => {
+    start.current = null
+    setState(null)
+  }
+  const item = (i: number) => ({
+    'data-list': list,
+    'data-index': i,
+    onPointerDown: (ev: PointerEvent<HTMLElement>) => {
+      if (ev.button !== 0 || (ev.target as Element).closest('button, input, label')) return
+      start.current = { from: i, y: ev.clientY, over: i, dragging: false, list }
+      ev.currentTarget.setPointerCapture(ev.pointerId)
+    },
+    onPointerMove: (ev: PointerEvent<HTMLElement>) => {
+      const p = start.current
+      if (!p || (!p.dragging && Math.abs(ev.clientY - p.y) < 6)) return
+      p.dragging = true
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-list]')
+      if (el?.getAttribute('data-list') === p.list) p.over = Number(el.getAttribute('data-index'))
+      setState({ from: p.from, over: p.over })
+    },
+    onPointerUp: () => {
+      const p = start.current
+      if (p?.dragging && p.over !== p.from) onMove(p.from, p.over)
+      end()
+    },
+    onPointerCancel: end,
+  })
+  return { item, over: state && state.over !== state.from ? state.over : null }
+}
+
 interface Choosing {
   actor: string | 'mc'
   slot: number
@@ -577,18 +645,20 @@ function TurnView({
     const used = (card: QcCard['card']) => turn.cards.filter((c) => c.actor === uid && c.card === card).length
     return (
       <>
-        <button className={`qc-card ${u.np.card}`} title={u.np.name} disabled={full || r.gauges[uid] < 10000 || used('np') > 0} onClick={() => addCard({ actor: uid, card: 'np' })}>
+        <button className={`qc-card np ${u.np.card}`} title={u.np.name} disabled={full || r.gauges[uid] < 10000 || used('np') > 0} onClick={() => addCard({ actor: uid, card: 'np' })}>
           宝具{CARD_NAME[u.np.card]}
         </button>
-        {(['buster', 'arts', 'quick'] as const).map((card) => {
-          const rest = u.cards.filter((x) => x === card).length - used(card)
-          return (
-            <button key={card} className={`qc-card ${card}`} disabled={full || rest <= 0} onClick={() => addCard({ actor: uid, card })}>
-              {CARD_NAME[card]}
-              <small>×{Math.max(rest, 0)}</small>
-            </button>
-          )
-        })}
+        <span className="qc-skills">
+          {(['buster', 'arts', 'quick'] as const).map((card) => {
+            const rest = u.cards.filter((x) => x === card).length - used(card)
+            return (
+              <button key={card} className={`qc-card ${card}`} disabled={full || rest <= 0} onClick={() => addCard({ actor: uid, card })}>
+                {CARD_NAME[card]}
+                <small>×{Math.max(rest, 0)}</small>
+              </button>
+            )
+          })}
+        </span>
       </>
     )
   }
@@ -601,6 +671,78 @@ function TurnView({
   }))
   const extra = r.attacks.find((a) => a.card === 'extra')
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
+
+  const sortSkills = useListDrag((from, to) => onChange((t) => ({ ...t, skills: moveItem(t.skills, from, to) })))
+  const sortCards = useListDrag((from, to) => onChange((t) => ({ ...t, cards: moveItem(t.cards, from, to) })))
+  const steps = (
+    <div className="qc-seq">
+      <small className="muted">手順（ドラッグで並べ替え）</small>
+      {!turn.skills.length && !turn.cards.length && <small className="muted qc-none">スキルやカードを押すと、ここに並びます。</small>}
+      {turn.skills.map((s, i) => {
+        const sk = skillOf(s.actor, s.slot)
+        const optional = sk?.effects.some((e) => e.kind === 'leave' && e.optional)
+        return (
+          <div key={`s${i}`} className={`qc-step ${r.skillErrors[i] ? 'bad' : ''} ${sortSkills.over === i ? 'qc-over' : ''}`} title={sk?.name} {...sortSkills.item(i)}>
+            <span className="qc-no">{i + 1}</span>
+            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}S{s.slot + 1}
+            {s.target !== undefined && <>→{face(s.target, 24)}</>}
+            {s.swapIn !== undefined && <>⇄{face(s.swapIn, 24)}</>}
+            {optional && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!s.choose}
+                  onChange={(ev) => onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === i ? { ...x, choose: ev.target.checked } : x)) }))}
+                />
+                任意効果
+              </label>
+            )}
+            <button className="mini" aria-label="このスキルを取り消す" onClick={() => onChange((t) => ({ ...t, skills: t.skills.filter((_, k) => k !== i) }))}>
+              ×
+            </button>
+            {r.skillErrors[i] && <small className="error">{r.skillErrors[i]}</small>}
+          </div>
+        )
+      })}
+      {picked.map((p, i) => {
+        const color = p.c.card === 'np' ? (byUid.get(p.c.actor)?.spec.np.card ?? 'arts') : p.c.card
+        return (
+          <div key={`c${i}`} className={`qc-step card ${color} ${sortCards.over === i ? 'qc-over' : ''}`} {...sortCards.item(i)}>
+            <span className="qc-no">{turn.skills.length + i + 1}</span>
+            {face(p.c.actor, 24)}
+            <b>
+              {p.c.card === 'np' ? '宝具' : ''}
+              {CARD_NAME[p.c.card === 'np' ? (color as 'arts') : p.c.card]}
+              {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
+            </b>
+            {p.attack && <span>{total(p.attack)}</span>}
+            {p.c.card !== 'np' && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!p.c.crit}
+                  onChange={(ev) => onChange((t) => ({ ...t, cards: t.cards.map((x, k) => (k === i ? { ...x, crit: ev.target.checked } : x)) }))}
+                />
+                クリ
+              </label>
+            )}
+            <button className="mini" aria-label="このカードを外す" onClick={() => onChange((t) => ({ ...t, cards: t.cards.filter((_, k) => k !== i) }))}>
+              ×
+            </button>
+            {p.error && <small className="error">{p.error}</small>}
+          </div>
+        )
+      })}
+      {extra && (
+        <div className="qc-step card ex">
+          <span className="qc-no">{turn.skills.length + picked.length + 1}</span>
+          {face(extra.actor, 24)}
+          <b>EX</b>
+          <span>{total(extra)}</span>
+        </div>
+      )}
+    </div>
+  )
 
   const enemyList = (
     <div className="qc-enemies">
@@ -637,6 +779,7 @@ function TurnView({
           {enemyList}
         </div>
       )}
+      {wide && steps}
     <div className={`qc-turn ${r.skipped ? 'skipped' : ''}`}>
       <h4>
         Wave {turn.wave + 1}
@@ -650,7 +793,7 @@ function TurnView({
         )}
       </h4>
 
-      <div className="qc-board">
+      <div className={`qc-board ${mcSkills.length ? 'with-mc' : ''}`}>
         {r.front.map((uid) => {
           const m = byUid.get(uid)!
           const entry = saved.find((s) => s.entry.uid === uid)?.entry
@@ -661,16 +804,19 @@ function TurnView({
                 <span className={`qc-gauge ${r.gauges[uid] >= 10000 ? 'full' : ''}`}>{pct(r.gauges[uid])}</span>
               </span>
               <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
+              {cardButtons(uid)}
             </div>
           )
         })}
+        {mcSkills.length > 0 && (
+          <div className="qc-column qc-mccol">
+            <span className="qc-owner">
+              <span className="step-mc">マスター</span>
+            </span>
+            <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>
+          </div>
+        )}
       </div>
-      {mcSkills.length > 0 && (
-        <div className="qc-row">
-          <span className="step-mc">マスター</span>
-          {mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}
-        </div>
-      )}
 
       {choosing && (
         <div className="qc-choose">
@@ -733,89 +879,7 @@ function TurnView({
         </div>
       )}
 
-      {turn.skills.length > 0 && (
-        <div className="qc-seq">
-          {turn.skills.map((s, i) => {
-            const sk = skillOf(s.actor, s.slot)
-            const optional = sk?.effects.some((e) => e.kind === 'leave' && e.optional)
-            return (
-              <span key={i} className={`qc-step ${r.skillErrors[i] ? 'bad' : ''}`} title={sk?.name}>
-                {i + 1}.{s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}S{s.slot + 1}
-                {s.target !== undefined && <>→{face(s.target, 24)}</>}
-                {s.swapIn !== undefined && <>⇄{face(s.swapIn, 24)}</>}
-                {optional && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={!!s.choose}
-                      onChange={(ev) => onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === i ? { ...x, choose: ev.target.checked } : x)) }))}
-                    />
-                    任意効果
-                  </label>
-                )}
-                {r.skillErrors[i] && <small className="error">{r.skillErrors[i]}</small>}
-                <button className="mini" aria-label="このスキルを取り消す" onClick={() => onChange((t) => ({ ...t, skills: t.skills.filter((_, k) => k !== i) }))}>
-                  ×
-                </button>
-              </span>
-            )
-          })}
-        </div>
-      )}
-
-      {r.front.map((uid) => (
-        <div key={uid} className="qc-row">
-          {face(uid, 36)}
-          {cardButtons(uid)}
-        </div>
-      ))}
-
-      <div className={`qc-picks ${extra ? 'with-ex' : ''}`}>
-        {[0, 1, 2].map((i) => {
-          const p = picked[i]
-          if (!p)
-            return (
-              <div key={i} className="qc-pick empty">
-                {i + 1} 枚目
-              </div>
-            )
-          const color = p.c.card === 'np' ? (byUid.get(p.c.actor)?.spec.np.card ?? 'arts') : p.c.card
-          return (
-            <div key={i} className={`qc-pick ${color}`}>
-              <span className="qc-pick-head">
-                {face(p.c.actor, 24)}
-                <b>
-                  {CARD_NAME[p.c.card]}
-                  {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
-                </b>
-                <button className="mini" aria-label="このカードを外す" onClick={() => onChange((t) => ({ ...t, cards: t.cards.filter((_, k) => k !== i) }))}>
-                  ×
-                </button>
-              </span>
-              {p.error ? <small className="error">{p.error}</small> : p.attack && <span>{total(p.attack)}</span>}
-              {p.c.card !== 'np' && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={!!p.c.crit}
-                    onChange={(ev) => onChange((t) => ({ ...t, cards: t.cards.map((x, k) => (k === i ? { ...x, crit: ev.target.checked } : x)) }))}
-                  />
-                  クリ
-                </label>
-              )}
-            </div>
-          )
-        })}
-        {extra && (
-          <div className="qc-pick ex">
-            <span className="qc-pick-head">
-              {face(extra.actor, 24)}
-              <b>EX</b>
-            </span>
-            <span>{total(extra)}</span>
-          </div>
-        )}
-      </div>
+      {!wide && steps}
 
       {!wide && enemyList}
 
