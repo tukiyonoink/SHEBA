@@ -4,7 +4,7 @@ import type { BasicServant } from '../data/atlasTypes'
 import { activePreset, memberEntry, newPresetId, presetWarnings } from '../presets'
 import type { AppState, ServantOverride } from '../store'
 import { Face } from './common'
-import { ServantPicker } from './CalcTab'
+import { ServantPicker } from './ServantPicker'
 import { ServantFields } from './ServantFields'
 import { SupportCePicker } from './SupportCePicker'
 

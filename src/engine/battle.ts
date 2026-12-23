@@ -83,7 +83,7 @@ interface UnitState {
   bp: number
 }
 
-interface EnemyState {
+export interface EnemyState {
   spec: EnemySpec
   hp: number
   traits: Set<number>
@@ -248,6 +248,8 @@ interface AttackParams {
   pierce: boolean
   position: number // 0-based（通常カードのみ）
   firstCard: CardType | null
+  /** NP 獲得の 1 枚目ボーナスの判定（省略は firstCard。マイティチェインは全色のボーナスが付く） */
+  npFirstCard?: CardType | null
   crit: boolean
 }
 
@@ -365,7 +367,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
       isNp: p.isNp,
       card: p.card,
       chainPos: p.position + 1,
-      firstCard: p.firstCard,
+      firstCard: p.npFirstCard !== undefined ? p.npFirstCard : p.firstCard,
       critical: p.crit,
       cardBuff: 1000 + cardNp,
       cardResist: 1000 + resistNp,
@@ -375,7 +377,28 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
   return { damage, gain }
 }
 
+/** 手で選ぶコマンドカード 1 枚（手動のクエスト計算） */
+export interface CommandPick {
+  actor: number
+  card: CardType | 'np'
+  crit?: boolean
+}
+
+export interface CommandRecord {
+  /** 'extra' は Extra Attack */
+  card: CardType | 'np' | 'extra'
+  actor: number
+  crit: boolean
+  oc?: number
+  targets: { enemy: EnemyState; hp: number; damage: number }[]
+}
+
 export class Battle {
+  /** 手動で狙う敵。undefined = 自動（HP が最も多い敵）。倒したら先頭の生きている敵に移る */
+  aim?: EnemyState | null
+  /** true の間は、倒した敵の枠に控えを出さない（ゲームでは 3 枚の攻撃が終わってから出る） */
+  holdRefill = false
+
   units: UnitState[]
   /** 現在の前衛（units の index）。スキル・宝具・全体バフは前衛にだけ働く */
   front: number[]
@@ -468,9 +491,16 @@ export class Battle {
   }
 
   refillEnemies() {
+    if (this.holdRefill) return
     const alive = this.enemies.filter((e) => e.hp > 0)
     while (alive.length < this.fieldSize && this.reserve.length) alive.push(this.reserve.shift()!)
     this.enemies = alive
+  }
+
+  /** 単体の攻撃・効果が向く敵 */
+  focusEnemy(): EnemyState | undefined {
+    if (this.aim === undefined) return this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+    return this.aim && this.aim.hp > 0 ? this.aim : this.aliveEnemies()[0]
   }
 
   /** 効果を 1 つ適用する。permanent は戦闘開始時の常時効果 */
@@ -530,7 +560,7 @@ export class Battle {
       if (!this.ctx.opts.allowInstantDeath) return
       const src = this.units[source]
       const up = src ? src.buffs.reduce((s, x) => (x.buffType === 'upGrantInstantdeath' && x.until >= t && x.count !== 0 ? s + x.value : s), 0) : 0
-      const targets = e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      const targets = e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
       for (const en of targets) {
         if (en.hp <= 0 || !traitOk(en.traits, e.targetTraits, en.buffs)) continue
         // 確殺（成功率 100% 以上）のときだけ倒す。敵の即死率が不明（undefined）なら効かない扱い
@@ -576,8 +606,7 @@ export class Battle {
     }
     if (b.buffType === 'charm' || b.buffType === 'confuse') {
       // 魅了：成功率（魅了耐性ダウンを足す。敵の耐性は 0 として）が 100% 以上なら敵に特性 3012 が付く
-      const targets =
-        b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      const targets = b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
       for (const en of targets) {
         const down = en.buffs.reduce((s, x) => (x.buffType === 'downTolerance' && x.cond.op.includes(CHARM_TRAIT) && x.until >= t && x.count !== 0 ? s + x.value : s), 0)
         if (b.rate + (b.buffType === 'charm' ? down : 0) < 1000) continue
@@ -601,12 +630,7 @@ export class Battle {
       ...(b.buffType === 'subIndividuality' ? { revokes: [b.value] } : {}),
     }
     if (b.target === 'enemy' || b.target === 'enemyAll') {
-      const targets =
-        b.target === 'enemyAll'
-          ? this.aliveEnemies()
-          : enemyTarget
-            ? [enemyTarget]
-            : this.aliveEnemies().sort((a, c) => c.hp - a.hp).slice(0, 1)
+      const targets = b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
       for (const en of targets) if (traitOk(en.traits, b.targetTraits, en.buffs)) en.buffs.push({ ...active })
       return
     }
@@ -731,14 +755,14 @@ export class Battle {
     for (const e of effects) {
       if (e.kind !== 'damage') {
         if ((e.kind === 'buff' || e.kind === 'kill') && e.target === 'enemy') {
-          stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+          stTarget ??= this.focusEnemy()
           this.applyEffect(e, actor, actor, false, stTarget)
         } else {
           this.applyEffect(e, actor, actor, false)
         }
         continue
       }
-      stTarget ??= this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+      stTarget ??= this.focusEnemy()
       const targets = e.target === 'enemyAll' ? this.aliveEnemies() : stTarget ? [stTarget] : []
       for (const en of targets) {
         const superCorr = e.bpPhase ? e.bpPhase.base + e.bpPhase.per * this.bpLevel(u) : e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
@@ -830,8 +854,68 @@ export class Battle {
     this.starsNext = Math.min(99, this.starsNext + starsFromRates(rates))
   }
 
+  private focusList(): EnemyState[] {
+    const e = this.focusEnemy()
+    return e ? [e] : []
+  }
+
   private biggestEnemy(): EnemyState | undefined {
     return this.aliveEnemies().sort((a, c) => c.hp - a.hp)[0]
+  }
+
+  /**
+   * 手で選んだ最大 3 枚で攻撃する（配られたカードは問わない）。
+   * 宝具の OC は、前に撃った宝具 1 枚ごとに +1。1 枚目の色のボーナス（3 色そろえば全色分）、
+   * 同色 3 枚のチェイン、同じ騎 3 枚の Extra Attack を計算する。撃てないカードは呼ぶ側で除くこと。
+   */
+  commandChain(picks: CommandPick[]): CommandRecord[] {
+    const out: CommandRecord[] = []
+    if (!picks.length) return out
+    const color = (p: CommandPick) => (p.card === 'np' ? this.units[p.actor].spec.np.card : p.card)
+    const colors = picks.map(color)
+    const full = picks.length === 3
+    const mighty = full && new Set(colors).size === 3
+    const same = full && new Set(colors).size === 1 ? colors[0] : null
+    const brave = full && picks.every((p) => p.actor === picks[0].actor)
+    const firstCard: CardType = mighty ? 'buster' : colors[0]
+    const npFirstCard: CardType = mighty ? 'arts' : colors[0]
+    const flat = (u: UnitState, card: CardType) => (same === 'buster' && card === 'buster' ? Math.floor(u.atk * 0.2) : 0)
+    const hit = (actor: number, p: Omit<AttackParams, 'isNp' | 'npMultiplier' | 'superCorrection' | 'pierce' | 'firstCard' | 'npFirstCard'>) => {
+      // 全滅していたら、最後に狙っていた敵をそのまま叩く（オーバーキル扱いで NP が入る）
+      const en = this.focusEnemy() ?? this.aim ?? this.enemies[0]
+      if (!en) return []
+      const r = this.strike(this.units[actor], en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, firstCard, npFirstCard })
+      return [{ enemy: en, hp: r.hp, damage: r.dealt }]
+    }
+    if (brave) {
+      this.addBp(this.units[picks[0].actor], 6)
+      for (const e of this.units[picks[0].actor].spec.braveEffects ?? []) this.applyEffect(e, picks[0].actor, picks[0].actor, false)
+    }
+    let nps = 0
+    picks.forEach((p, i) => {
+      const u = this.units[p.actor]
+      if (p.card === 'np') {
+        const before = [...this.enemies, ...this.reserve].map((e) => ({ e, hp: e.hp }))
+        const rec = this.fireNp(p.actor, nps++)
+        out.push({
+          card: 'np',
+          actor: p.actor,
+          crit: false,
+          oc: rec?.oc,
+          targets: before.filter((b) => b.e.hp !== b.hp).map((b) => ({ enemy: b.e, hp: b.hp, damage: b.hp - b.e.hp })),
+        })
+        return
+      }
+      this.addBp(u, 3)
+      out.push({ card: p.card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card: p.card, position: i, crit: !!p.crit, flatAdd: flat(u, p.card) }) })
+    })
+    if (brave) {
+      const a = picks[0].actor
+      out.push({ card: 'extra', actor: a, crit: false, targets: hit(a, { card: 'extra', position: 0, crit: false, extraRate: same ? 3500 : 2000 }) })
+    }
+    // アーツチェイン：カードを出した騎の NP ゲージ +20%
+    if (same === 'arts') for (const i of new Set(picks.map((p) => p.actor))) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+    return out
   }
 
   /**

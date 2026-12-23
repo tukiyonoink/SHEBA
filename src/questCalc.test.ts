@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { runQuestCalc } from './questCalc'
+import type { QcTurn } from './questCalc'
+import type { Effect, QuestSpec, Relations, UnitSpec } from './engine/types'
+
+const rel: Relations = {
+  classAttackRate: { saber: 1000 },
+  classRelation: { saber: { saber: 1000 } },
+  attributeRelation: { earth: { earth: 1000 } },
+}
+const opts = { allowPunch: false, allowCrit: true, allowStar: true, overkillOnKillingHit: true }
+
+function unit(key: string, passives: Effect[] = []): UnitSpec {
+  const dmg: Effect[] = [{ kind: 'damage', target: 'enemyAll', funcType: 'damageNp', multiplier: 4500, pierce: false }]
+  return {
+    key, svtId: 1, name: key, className: 'saber', attribute: 'earth', traits: [], atk: 10000, cost: 0, isSupport: false,
+    cards: ['arts', 'arts', 'buster', 'buster', 'quick'],
+    cardHits: { arts: [100], buster: [100], quick: [100] },
+    cardNpGain: 100,
+    np: { name: 'np', card: 'arts', hits: [100], npGain: 0, effectsByOc: Array(5).fill(dmg), damaging: true, aoe: true },
+    npLevel: 1, skills: [], passives, npSeconds: 10, hasCardFix: false,
+  }
+}
+const full: Effect = { kind: 'gainNp', target: 'self', value: 10000, rate: 1000, targetTraits: [] }
+const enemy = (name: string, hp: number) => ({ name, className: 'saber', attribute: 'earth', traits: [], hp, tdRate: 1000 })
+const quest = (hps: number[]): QuestSpec => ({ name: 't', fieldTraits: [], waves: [hps.map((h, i) => enemy(`e${i}`, h))] })
+const members = [unit('a', [full]), unit('b', [full]), unit('c')].map((spec) => ({ uid: spec.key, spec, ce: null }))
+const turn = (cards: QcTurn['cards'], target = 0): QcTurn => ({ wave: 0, skills: [], cards, target })
+const run = (q: QuestSpec, turns: QcTurn[]) => runQuestCalc(members, null, q, rel, opts, turns)
+
+describe('手動のクエスト計算', () => {
+  it('狙った敵を殴り、倒すと先頭の敵に移る', () => {
+    const [r] = run(quest([100000, 100, 100000]), [turn([{ actor: 'c', card: 'buster' }, { actor: 'a', card: 'arts' }], 1)])
+    expect(r.attacks[0].targets[0].index).toBe(1)
+    expect(r.attacks[1].targets[0].index).toBe(0)
+    expect(r.enemies[1].hpAfter).toBe(0)
+    expect(r.enemies[2].hpAfter).toBe(100000)
+  })
+
+  it('宝具は前に撃った宝具の数だけ OC が上がり、通常カードでは上がらない', () => {
+    const [r] = run(quest([1e7]), [turn([{ actor: 'c', card: 'arts' }, { actor: 'a', card: 'np' }, { actor: 'b', card: 'np' }])])
+    expect(r.attacks.map((a) => a.oc)).toEqual([undefined, 1, 2])
+  })
+
+  it('同じ騎の 3 枚で Extra Attack、アーツ 3 枚でカードを出した騎の NP +20%', () => {
+    const [r] = run(quest([1e7]), [turn([{ actor: 'c', card: 'arts' }, { actor: 'c', card: 'arts' }, { actor: 'c', card: 'np' }])])
+    // ゲージが足りない宝具は撃てない
+    expect(r.cardErrors[2]).toBe('NP 不足')
+    const [s] = run(quest([1e7]), [turn([{ actor: 'c', card: 'buster' }, { actor: 'c', card: 'buster' }, { actor: 'c', card: 'quick' }])])
+    expect(s.attacks.map((a) => a.card)).toEqual(['buster', 'buster', 'quick', 'extra'])
+    const [t] = run(quest([1e7]), [turn([{ actor: 'c', card: 'arts' }, { actor: 'c', card: 'arts' }, { actor: 'a', card: 'arts' }])])
+    expect(t.gaugesAfter.c).toBeGreaterThanOrEqual(2000)
+    expect(t.gaugesAfter.b).toBe(10000)
+  })
+
+  it('デッキの枚数を超えるカードは使えない', () => {
+    const [r] = run(quest([1e7]), [turn([{ actor: 'c', card: 'quick' }, { actor: 'c', card: 'quick' }])])
+    expect(r.cardErrors).toEqual([null, 'デッキの枚数を超えている'])
+  })
+
+  it('同じ wave の次のターンは HP を引き継ぎ、全滅後のターンは実行しない', () => {
+    const c = [{ actor: 'c', card: 'buster' as const }]
+    const [a, b] = run(quest([1e7]), [turn(c), turn(c)])
+    expect(b.enemies[0].hp).toBe(a.enemies[0].hpAfter)
+    const [, d] = run(quest([10]), [turn(c), turn(c)])
+    expect(d.skipped).toBe(true)
+  })
+})

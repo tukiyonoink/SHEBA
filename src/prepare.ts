@@ -25,6 +25,14 @@ export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
   return questFromPhase(await getQuestPhase(state.quest.questId, state.quest.phase))
 }
 
+/** チェックしたクラススコアを、騎の計算に渡す形にする */
+export function classBoardInputs(state: AppState, boards: Awaited<ReturnType<typeof getClassBoards>>): ClassBoardInput[] {
+  const locked = new Set(state.classLocked ?? [])
+  return boards
+    .filter((b) => state.classBoards.includes(b.id))
+    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(s.id)).map((s) => s.targetSkill!) }))
+}
+
 export async function prepareSearch(state: AppState, onProgress: (msg: string) => void): Promise<SearchInput> {
   const baseQuest = await loadQuest(state)
   const quest = baseQuest && withFinalWaveTurns(baseQuest, state.settings.finalWaveTurns ?? 1)
@@ -38,10 +46,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   ])
   const faces = new Map(basics.map((b) => [b.id, b.face]))
   const collectionNos = new Map(basics.map((b) => [b.id, b.collectionNo]))
-  const locked = new Set(state.classLocked ?? [])
-  const boardInputs: ClassBoardInput[] = boards
-    .filter((b) => state.classBoards.includes(b.id))
-    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(s.id)).map((s) => s.targetSkill!) }))
+  const boardInputs = classBoardInputs(state, boards)
 
   const entries = [
     ...searchOwned(state, new Map(basics.map((b) => [b.id, b]))).map((e) => ({ e, support: false })),
@@ -147,7 +152,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   }
 }
 
-function toBuild(e: ServantEntry, state: AppState, collectionNo: number | undefined) {
+export function toBuild(e: ServantEntry, state: AppState, collectionNo: number | undefined) {
   return {
     level: e.level,
     npLevel: e.npLevel,

@@ -428,3 +428,48 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .order-turn { display: inline-flex; align-items: center; gap: 2px; }
 .order-sep { color: var(--muted, #888); font-size: 12px; padding: 0 2px; }
 .order-punch { font-size: 12px; color: #b3402e; margin-left: 1px; }
+
+/* 手動のクエスト計算 */
+.calc-mode button { font-weight: bold; }
+.qc-party { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
+.qc-slot { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; min-height: 76px; justify-content: center; }
+.qc-slot.sub { border-style: dashed; }
+.qc-slot.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.qc-slot small { font-size: 0.65rem; color: var(--muted); }
+.qc-editor { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; text-align: left; }
+.qc-turn { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 10px; text-align: left; }
+.qc-turn.skipped { opacity: 0.55; }
+.qc-turn h4 { margin: 0 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
+.qc-enemy { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; font-size: 0.75rem; min-width: 0; }
+.qc-enemy.on { border-color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
+.qc-enemy.reserve { border-style: dashed; }
+.qc-enemy b { font-size: 0.9rem; }
+.qc-enemy .dead { color: var(--muted); }
+.qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qc-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
+.qc-bar i { position: absolute; inset: 0 auto 0 0; }
+.qc-bar i.was { background: rgba(194, 59, 59, 0.35); }
+.qc-bar i.now { background: var(--danger); }
+.qc-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.qc-gauge { width: 3.6em; font-size: 0.8rem; color: var(--muted); }
+.qc-gauge.full { color: var(--accent); font-weight: bold; }
+.qc-skill { display: inline-flex; flex-direction: column; align-items: center; padding: 2px; min-width: 42px; font-size: 0.65rem; }
+.qc-skill img { width: 32px; height: 32px; border-radius: 4px; }
+.qc-skill:disabled { opacity: 0.35; }
+.qc-card { min-width: 52px; font-weight: bold; }
+.qc-card.buster, .qc-pick.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
+.qc-card.arts, .qc-pick.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
+.qc-card.quick, .qc-pick.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
+.qc-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
+.qc-pick { border: 2px solid var(--line); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.75rem; min-height: 78px; }
+.qc-pick.empty { border-style: dashed; justify-content: center; color: var(--muted); }
+.qc-seq { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
+.qc-step { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 16px; padding: 2px 6px; font-size: 0.8rem; }
+.qc-step.bad { border-color: var(--danger); }
+.qc-choose { border: 1px solid var(--accent); border-radius: 8px; padding: 6px; margin: 4px 0; }
+.qc-result { font-size: 0.8rem; margin: 4px 0 0; padding-left: 1.2em; }
+/* クエスト計算：乱数の切り替えと、選んだカードの見出しは折り返さない */
+.qc-rate button { white-space: nowrap; padding: 4px 8px; }
+.qc-pick-head { display: flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 0.72rem; }
+.qc-pick-head button { padding: 0 6px; }

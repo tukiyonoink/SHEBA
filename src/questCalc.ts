@@ -1,0 +1,168 @@
+// 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
+import { Battle } from './engine/battle'
+import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
+import type { CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
+
+/** 騎は uid で指す（編成を並べ替えても手順が壊れないように） */
+export interface QcSkill {
+  actor: string | 'mc'
+  slot: number
+  target?: string
+  swapIn?: string
+  /** 任意効果（水着リリス S3 など）を発動する */
+  choose?: boolean
+  /** 使ったときに狙っていた敵（wave の敵の番号） */
+  enemy: number
+}
+
+export interface QcCard {
+  actor: string
+  card: CardType | 'np'
+  crit?: boolean
+}
+
+export interface QcTurn {
+  wave: number
+  skills: QcSkill[]
+  cards: QcCard[]
+  /** 攻撃で狙う敵（wave の敵の番号） */
+  target: number
+}
+
+export interface QcMember {
+  uid: string
+  spec: UnitSpec
+  ce: CeSpec | null
+}
+
+export interface QcTurnResult {
+  /** wave の敵が全滅済みで、このターンは実行しない */
+  skipped: boolean
+  /** スキルを使い終えた時点の前衛（uid） */
+  front: string[]
+  /** スキルを使い終えた時点の NP ゲージ（10000 = 100%） */
+  gauges: Record<string, number>
+  /** 攻撃とターン終了の後の NP ゲージ */
+  gaugesAfter: Record<string, number>
+  /** 騎ごとのスキルの残り CT（0 = 使える） */
+  cooldowns: Record<string, number[]>
+  mcCooldowns: number[]
+  stunned: string[]
+  stars: number
+  /** wave の敵（並びはクエストの順）。出ている敵だけ active */
+  enemies: { hp: number; hpAfter: number; active: boolean }[]
+  /** 実際に狙う敵の番号（指定した敵が倒れていれば先頭の敵） */
+  target: number
+  /** skills / cards と同じ並び。実行できなければ理由 */
+  skillErrors: (string | null)[]
+  cardErrors: (string | null)[]
+  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; targets: { index: number; hp: number; damage: number }[] }[]
+  cleared: boolean
+}
+
+export function runQuestCalc(
+  members: QcMember[],
+  mc: McSpec | null,
+  quest: QuestSpec,
+  rel: Relations,
+  opts: SimOptions,
+  turns: QcTurn[],
+): QcTurnResult[] {
+  const battle = new Battle(
+    { units: members.map((m) => m.spec), ces: members.map((m) => m.ce), mc, npOrder: [], skillUses: [] },
+    quest,
+    rel,
+    opts,
+  )
+  const index = new Map(members.map((m, i) => [m.uid, i]))
+  const uid = (i: number) => members[i].uid
+  const record = (f: (i: number) => number) => Object.fromEntries(members.map((m, i) => [m.uid, f(i)]))
+  let wave = -1
+  let all: EnemyState[] = []
+  let turn = 0
+  return turns.map((tn) => {
+    if (tn.wave !== wave) {
+      wave = tn.wave
+      battle.loadWave(wave)
+      all = [...battle.enemies, ...battle.reserve]
+    }
+    const skipped = all.length > 0 && all.every((e) => e.hp <= 0)
+    if (!skipped) turn++
+    battle.ctx.turn = Math.max(turn, 1)
+    battle.holdRefill = true
+
+    const skillErrors = tn.skills.map((s): string | null => {
+      if (skipped) return null
+      battle.aim = all[s.enemy] ?? null
+      const actor: number | 'mc' | undefined = s.actor === 'mc' ? 'mc' : index.get(s.actor)
+      const target = s.target === undefined ? undefined : index.get(s.target)
+      const swapIn = s.swapIn === undefined ? undefined : index.get(s.swapIn)
+      if (actor === undefined || (s.target !== undefined && target === undefined) || (s.swapIn !== undefined && swapIn === undefined))
+        return '編成にいない'
+      const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose }
+      if (battle.blockedByGauge(use)) return 'NP 不足'
+      return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
+    })
+
+    const front = battle.front.map(uid)
+    const gauges = record((i) => battle.units[i].gauge)
+    const cooldowns = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].cdReady.map((c) => Math.max(0, c - battle.ctx.turn))]))
+    const mcCooldowns = battle.mcReady.map((c) => Math.max(0, c - battle.ctx.turn))
+    const stunned = members.filter((_, i) => battle.units[i].stunUntil >= battle.ctx.turn).map((m) => m.uid)
+    const stars = battle.stars
+    const hpBefore = all.map((e) => e.hp)
+    const active = all.map((e) => battle.enemies.includes(e))
+    battle.aim = all[tn.target] ?? null
+    const aimed = battle.focusEnemy()
+    const target = aimed ? all.indexOf(aimed) : tn.target
+
+    const picks: CommandPick[] = []
+    const cardErrors = tn.cards.map((c): string | null => {
+      if (skipped) return null
+      const i = index.get(c.actor)
+      if (i === undefined || !battle.front.includes(i)) return '前衛にいない'
+      const u = battle.units[i]
+      if (u.stunUntil >= battle.ctx.turn) return '行動不能'
+      if (c.card === 'np') {
+        if (u.gauge < 10000) return 'NP 不足'
+        if (picks.some((p) => p.actor === i && p.card === 'np')) return '宝具は 1 ターン 1 回'
+      } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
+        return 'デッキの枚数を超えている'
+      }
+      picks.push({ actor: i, card: c.card, crit: c.crit })
+      return null
+    })
+    const attacks = battle.commandChain(picks).map((r) => ({
+      card: r.card,
+      actor: uid(r.actor),
+      crit: r.crit,
+      oc: r.oc,
+      targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage })),
+    }))
+    const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))
+    const cleared = all.every((e) => e.hp <= 0)
+
+    battle.holdRefill = false
+    if (!skipped) {
+      battle.refillEnemies()
+      battle.endTurn()
+    }
+    return {
+      skipped,
+      front,
+      gauges,
+      gaugesAfter: record((i) => battle.units[i].gauge),
+      cooldowns,
+      mcCooldowns,
+      stunned,
+      stars,
+      enemies,
+      target,
+      skillErrors,
+      cardErrors,
+      attacks,
+      cleared,
+    }
+  })
+}
+
