@@ -716,3 +716,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 @media (min-width: 900px) {
   .modal:has(.svt-grid-wrap), .modal:has(.qc-mc-list), .modal.quest-modal { max-width: 1200px; }
 }
+/* 後のターンで使うスキル：薄くして「〇W 使用」を重ねる */
+.qc-skill.reserved img { opacity: 0.3; }
+.qc-resv { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.7rem; font-weight: bold; line-height: 1.15; pointer-events: none; }
+.qc-setting select { max-width: 100%; margin: 2px 0; }

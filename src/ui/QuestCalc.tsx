@@ -54,8 +54,10 @@ interface Saved {
   showBuffs?: boolean
   /** 説明のチップ：すぐ（既定）・少し遅れて・出さない */
   tip?: 'now' | 'slow' | 'off'
-  /** CT中のスキルを押して取り消すのを、使った Wave の枠に限る */
-  undoSameWave?: boolean
+  /** 後のターンで使うスキルを、前のターンに「〇W 使用」と出す（既定 ON） */
+  reserve?: boolean
+  /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
+  reuse?: 'move' | 'undo' | 'undoSameWave'
 }
 
 const KEY = 'sheba:qcalc:v1'
@@ -140,17 +142,18 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
 
   const turns = useMemo(() => normalizeTurns(saved.quest === questKey ? saved.turns : [], q?.waves.length ?? 0), [saved.turns, saved.quest, questKey, q])
 
+  const calcOptions = () => ({
+    allowPunch: false,
+    allowCrit: true,
+    allowStar: true,
+    allowInstantDeath: true,
+    overkillOnKillingHit: state.settings.overkillOnKillingHit,
+    randomRate: saved.rate,
+  })
+
   const results = useMemo(() => {
     if (!q || !members?.length || !base.data) return null
-    const opts = {
-      allowPunch: false,
-      allowCrit: true,
-      allowStar: true,
-      allowInstantDeath: true,
-      overkillOnKillingHit: state.settings.overkillOnKillingHit,
-      randomRate: saved.rate,
-    }
-    return runQuestCalc(members, mc, q, base.data.rel, opts, turns, saved.ignoreNp)
+    return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), turns, saved.ignoreNp)
   }, [q, members, mc, base.data, turns, saved.rate, saved.ignoreNp, state.settings.overkillOnKillingHit])
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
@@ -186,9 +189,44 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
   const findUse = (turn: number, actor: string | 'mc', slot: number): { turn: number; skill: number } | null => {
     for (let k = turn; k >= 0; k--) {
       const skill = turns[k].skills.findLastIndex((s) => s.actor === actor && s.slot === slot)
-      if (skill >= 0) return saved.undoSameWave && turns[k].wave !== turns[turn].wave ? null : { turn: k, skill }
+      if (skill >= 0) return saved.reuse === 'undoSameWave' && turns[k].wave !== turns[turn].wave ? null : { turn: k, skill }
     }
     return null
+  }
+
+  /**
+   * i ターン目にスキルを足す。「使い直す」のときは、CT で使えなくなる分の使用（前のターン）と、
+   * これを足したことで使えなくなる使用（後のターン）を手順から消す
+   */
+  const addSkill = (i: number, apply: (t: QcTurn) => QcTurn, actor: string | 'mc', slot: number) => {
+    const before = turns[i].skills
+    const withNew = apply(turns[i])
+    let list = turns.map((t, k) => (k === i ? withNew : t))
+    const added = withNew.skills.find((s) => !before.includes(s))
+    if ((saved.reuse ?? 'move') === 'move' && added && q && members && base.data) {
+      const run = (l: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), l, saved.ignoreNp)
+      const same = (s: QcSkill) => s.actor === actor && s.slot === slot
+      const without = () => list.map((t, k) => (k === i ? { ...t, skills: t.skills.filter((s) => s !== added) } : t))
+      const drop = (k: number, gone: QcSkill) => (list = list.map((t, n) => (n === k ? { ...t, skills: t.skills.filter((s) => s !== gone) } : t)))
+      // CT が残っていれば、直前の使用を消す
+      for (;;) {
+        const r = run(without())[i]
+        if (!((actor === 'mc' ? r.mcCooldowns[slot] : r.cooldowns[actor]?.[slot]) > 0)) break
+        const k = list.findLastIndex((t, n) => n < i && t.skills.some(same))
+        if (k < 0) break
+        drop(k, list[k].skills.findLast(same)!)
+      }
+      // 後のターンで、この使用のせいで使えなくなったものを消す
+      for (;;) {
+        const old = without()
+        const failed = new Set(run(old).flatMap((r, k) => old[k].skills.filter((_, n) => r.skillErrors[n])))
+        const result = run(list)
+        const k = list.findIndex((t, n) => n > i && t.skills.some((s, m) => same(s) && result[n].skillErrors[m] && !failed.has(s)))
+        if (k < 0) break
+        drop(k, list[k].skills.find((s, m) => same(s) && result[k].skillErrors[m] && !failed.has(s))!)
+      }
+    }
+    setTurns(() => list)
   }
 
   return (
@@ -239,6 +277,10 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
               バフを表示
             </label>
             <label className="qc-ignore">
+              <input type="checkbox" checked={saved.reserve !== false} onChange={(ev) => setSaved((s) => ({ ...s, reserve: ev.target.checked }))} />
+              スキル使用予約
+            </label>
+            <label className="qc-ignore">
               説明の表示
               <select value={saved.tip ?? 'now'} onChange={(ev) => setSaved((s) => ({ ...s, tip: ev.target.value as Saved['tip'] }))}>
                 <option value="now">即</option>
@@ -261,6 +303,13 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
             wide={wide}
             ignoreNp={saved.ignoreNp}
             showBuffs={saved.showBuffs !== false}
+            moveUsed={(saved.reuse ?? 'move') === 'move'}
+            reservedAt={(actor, slot) => {
+              if (saved.reserve === false) return null
+              const later = turns.slice(i + 1).find((t) => t.skills.some((s) => s.actor === actor && s.slot === slot))
+              return later ? later.wave + 1 : null
+            }}
+            onUse={(apply, actor, slot) => addSkill(i, apply, actor, slot)}
             fresh={added === turns[i].id}
             onShown={() => setAdded(null)}
             quest={q}
@@ -300,10 +349,14 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
               <button onClick={() => setSettingsOpen(false)}>閉じる</button>
             </div>
             <label className="qc-setting">
-              <input type="checkbox" checked={!!saved.undoSameWave} onChange={(ev) => setSaved((s) => ({ ...s, undoSameWave: ev.target.checked }))} />
               <span>
-                <b>スキルの取り消しは、使ったWaveの枠でだけ</b>
-                <small className="muted">CT中のスキルを押すと、その使用が手順から消えます。オフならどのWaveの枠からでも、オンなら使ったWaveの枠からだけ取り消せます。</small>
+                <b>ほかのターンで使ったスキルを押したとき</b>
+                <select value={saved.reuse ?? 'move'} onChange={(ev) => setSaved((s) => ({ ...s, reuse: ev.target.value as Saved['reuse'] }))}>
+                  <option value="move">このターンで使う（前の使用は手順から自動で削除）</option>
+                  <option value="undo">前の使用を取り消す</option>
+                  <option value="undoSameWave">前の使用を取り消す（使ったWaveの枠でだけ）</option>
+                </select>
+                <small className="muted">後のターンで使う予定（薄い表示）のスキルを押したときも、「このターンで使う」なら CT が足りない方の使用を削除します。</small>
               </span>
             </label>
           </div>
@@ -775,6 +828,9 @@ function TurnView({
   wide,
   ignoreNp,
   showBuffs,
+  moveUsed,
+  reservedAt,
+  onUse,
   fresh,
   onShown,
   quest,
@@ -794,6 +850,11 @@ function TurnView({
   wide: boolean
   ignoreNp: boolean
   showBuffs: boolean
+  /** 使ったスキルを押すと、このターンで使い直す */
+  moveUsed: boolean
+  /** 後のターンで使う予定なら、その Wave の番号 */
+  reservedAt: (actor: string | 'mc', slot: number) => number | null
+  onUse: (apply: (t: QcTurn) => QcTurn, actor: string | 'mc', slot: number) => void
   fresh: boolean
   onShown: () => void
   quest: QuestSpec
@@ -847,12 +908,12 @@ function TurnView({
   const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : byUid.get(actor)?.spec.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
-    onChange((t) => {
+    onUse((t) => {
       const skill = { ...s, enemy: r.target }
       // 交代で下がった騎のスキルは、その交代より前に入れる
       const at = before ? t.skills.findIndex((x) => x.swapIn !== undefined && x.target === s.actor) : -1
       return { ...t, skills: at < 0 ? [...t.skills, skill] : [...t.skills.slice(0, at), skill, ...t.skills.slice(at)] }
-    })
+    }, s.actor, s.slot)
     setChoosing(null)
   }
   /** このターンのオーダーチェンジで下がった騎（交代の前に使うスキルをまだ押せるようにする） */
@@ -871,21 +932,30 @@ function TurnView({
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
-  // CT中（使用済み）のスキルは、取り消せるときだけ押せる。押すと手順から消える
+  // CT中（使用済み）のスキルは、このターンで使っていれば取り消し、ほかのターンなら設定に従う
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => {
     const used = ct > 0 && !locked
-    const undo = used && canUndo(actor, slot)
+    const move = used && moveUsed && !turn.skills.some((s) => s.actor === actor && s.slot === slot)
+    const undo = used && !move && canUndo(actor, slot)
+    const later = used || locked ? null : reservedAt(actor, slot)
     return (
       <button
         key={slot}
-        className={`qc-skill ${used ? 'used' : ''}`}
+        className={`qc-skill ${used ? 'used' : ''} ${later ? 'reserved' : ''}`}
         aria-label={sk.name}
         data-tip={sk.tip}
-        disabled={locked || r.skipped || (used && !undo)}
-        onClick={() => (used ? onUndo(actor, slot) : tapSkill(actor, slot, before))}
+        disabled={locked || r.skipped || (used && !move && !undo)}
+        onClick={() => (used && !move ? onUndo(actor, slot) : tapSkill(actor, slot, before))}
       >
         {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
         {used && <span className="qc-ct">CT{ct}</span>}
+        {later && (
+          <span className="qc-resv">
+            {later}W
+            <br />
+            使用
+          </span>
+        )}
       </button>
     )
   }

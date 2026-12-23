@@ -129,7 +129,7 @@ export function QuestTab({ state, update, startOpen }: { state: AppState; update
         </Section>
       )}
 
-      <OtherQuestPicker open={!freeWars.loading && !freeWars.data} state={state} setQuest={setQuest} />
+      <OtherQuestPicker state={state} setQuest={setQuest} />
 
       <Section
         title={state.customWaves ? '敵編成（手入力）' : '敵編成'}
@@ -237,7 +237,11 @@ const TYPE_ORDER = ['free', 'event', 'main']
 function groupByType(quests: NiceWarQuest[]): [string, string, NiceWarQuest[]][] {
   const types = [...new Set([...TYPE_ORDER, ...quests.map((q) => q.type)])]
   return types
-    .map((t): [string, string, NiceWarQuest[]] => [t, QUEST_TYPE_LABEL[t] ?? t, quests.filter((q) => q.type === t)])
+    .map((t): [string, string, NiceWarQuest[]] => {
+      const list = quests.filter((q) => q.type === t)
+      // イベントのクエストは後ろ（新しく開くもの）から並べる
+      return [t, QUEST_TYPE_LABEL[t] ?? t, t === 'event' ? list.reverse() : list]
+    })
     .filter(([, , l]) => l.length)
 }
 
@@ -337,20 +341,16 @@ const EVENT_WARS_SHOWN = 12
 
 /** イベントなどフリークエスト以外のクエスト、または ID 直接指定 */
 function OtherQuestPicker({
-  open,
   state,
   setQuest,
 }: {
-  open: boolean
   state: AppState
   setQuest: (questId: number, phase: number) => void
 }) {
-  const [shown, setShown] = useState(false)
-  const wars = useAsync(() => (shown || open ? getWars() : Promise.resolve([])), [shown, open])
-  const eventWars = useAsync(() => (shown || open ? getEventWars() : Promise.resolve([])), [shown, open])
+  const wars = useAsync(getWars, [])
+  const eventWars = useAsync(getEventWars, [])
   const [showAll, setShowAll] = useState(false)
   const [warId, setWarId] = useState<number | null>(null)
-  const [allTypes, setAllTypes] = useState(false)
   const quests = useAsync(() => (warId ? getWarQuests(warId) : Promise.resolve([])), [warId])
   const [idText, setIdText] = useState('')
 
@@ -363,7 +363,7 @@ function OtherQuestPicker({
 
   return (
     <Section title="その他のクエスト（イベント等）・ID 指定">
-      <details open={open} onToggle={(e) => setShown((e.target as HTMLDetailsElement).open)}>
+      <details open>
         <summary className="muted">開く</summary>
         {eventWars.data && eventWars.data.length > 0 && (
           <div className="war-part" style={{ marginTop: 8 }}>
@@ -396,21 +396,13 @@ function OtherQuestPicker({
               </option>
             ))}
           </select>
-          <label>
-            <input type="checkbox" checked={allTypes} onChange={(e) => setAllTypes(e.target.checked)} />
-            フリー以外も表示
-          </label>
         </div>
         {quests.loading && warId && <p className="muted">読み込み中…</p>}
-        {warId && quests.data && !quests.loading && !quests.data.some((q) => allTypes || q.type === 'free') && (
-          <p className="muted">
-            {quests.data.length ? 'フリークエストがありません（「フリー以外も表示」で他のクエストを表示）。' : 'クエストがありません。'}
-          </p>
-        )}
+        {warId && quests.data && !quests.loading && !quests.data.length && <p className="muted">クエストがありません。</p>}
         {quests.data &&
-          groupByType(quests.data.filter((q) => allTypes || q.type === 'free')).map(([type, label, list]) => (
+          groupByType(quests.data).map(([type, label, list]) => (
             <div key={type}>
-              {allTypes && <h3 className="quest-type">{label}</h3>}
+              <h3 className="quest-type">{label}</h3>
               <ul className="quest-list">
                 {list.map((q) => {
                   const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
