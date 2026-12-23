@@ -4,8 +4,8 @@ import type { PointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
-import type { MysticCodeSummary } from '../data/slim'
-import { buildCe, buildMc, buildUnit } from '../engine/parse'
+import type { EquipSummary, MysticCodeSummary } from '../data/slim'
+import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
 import { defaultNpLevel } from '../seed'
 import { newServantEntry } from '../store'
@@ -15,16 +15,19 @@ import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCa
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { McSkills } from './McSkills'
+import { LimitStars } from './LimitStars'
 import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
-import { CLASS_LABEL, Face, useAsync } from './common'
+import { CLASS_LABEL, Face, useAsync, NumberInput } from './common'
 
 interface SavedCe {
   equipId: number
   mlb: boolean
+  /** 凸数。無い保存分は mlb なら 4、そうでなければ 0 */
+  limit?: number
   level?: number
 }
 interface SavedMember {
@@ -230,7 +233,7 @@ export function QuestCalc({ state }: { state: AppState }) {
 type PartyData = {
   basics: Map<number, BasicServant>
   mcs: MysticCodeSummary[]
-  equips: Map<number, { id: number; name: string; face?: string }>
+  equips: Map<number, EquipSummary>
 }
 
 /** 手順から、いなくなった騎のスキル・カードを消す */
@@ -281,7 +284,8 @@ function Party({
         members: s.members.map((m) => (m.entry.uid === picking ? { slot: m.slot, entry, support, ce: supportCe ?? m.ce } : m)),
       }
     })
-    if (typeof picking === 'string') setOpen(uid)
+    // 詳細を開いている騎を選び直したら、そのまま新しい騎の詳細にする
+    if (typeof picking === 'string' && open === picking) setOpen(uid)
     setPicking(null)
   }
   const setCe = (ce: SavedCe | null) => {
@@ -305,6 +309,25 @@ function Party({
   const basic = (id: number) => data?.basics.get(id)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
+  /** 装備中の礼装の凸数とレベル */
+  const ceInputs = (m: SavedMember) => {
+    const e = equip(m.ce)
+    const caps = e && ceLevelCaps(e)
+    if (!m.ce || !e || !caps) return null
+    const limit = m.ce.limit ?? (m.ce.mlb ? 4 : 0)
+    const level = m.ce.level ?? defaultCeLevel(e, m.ce.mlb)
+    const set = (n: number, lv: number) => patchMember(m.entry.uid, (x) => ({ ...x, ce: x.ce && { ...x.ce, limit: n, mlb: n === 4, level: lv } }))
+    return (
+      <div className="qc-ce-row">
+        <span className="muted">礼装</span>
+        <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
+        <label>
+          Lv
+          <NumberInput value={level} min={1} max={caps[4]} width={52} title="概念礼装のレベル" onChange={(v) => set(Math.max(limit, ceLimitForLevel(e, v)), v)} />
+        </label>
+      </div>
+    )
+  }
   const editor = (m: SavedMember) => (
     <div className="qc-editor">
       <div className="qc-row">
@@ -324,6 +347,8 @@ function Party({
         defaultNpSeconds={state.settings.defaultNpSeconds}
         showVariants
         icons
+        otherGrand={basic(saved.members.find((x) => x.entry.grand && x.entry.uid !== m.entry.uid)?.entry.svtId ?? 0)?.name}
+        ceRow={ceInputs(m)}
         onFaceClick={() => setPicking(m.entry.uid)}
         underFace={
           <span className="ce-wrap">
@@ -377,11 +402,7 @@ function Party({
                           className="qc-face"
                           data-tip={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, basic(m.entry.svtId)?.face)}
-                          onClick={() => {
-                            if (moved()) return
-                            setOpen((o) => (o === m.entry.uid && !side ? null : m.entry.uid))
-                            if (side) document.getElementById(`qc-panel-${m.entry.uid}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                          }}
+                          onClick={() => !moved() && setPicking(m.entry.uid)}
                         >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -392,6 +413,11 @@ function Party({
                           </button>
                           {m.ce?.mlb && <span className="ce-star">★</span>}
                         </div>
+                        {!side && (
+                          <button className={`mini qc-detail ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
+                            詳細
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <button className="qc-empty" aria-label={`${SLOT_LABEL[i]}にサーヴァントを追加`} onClick={() => setPicking(i)}>
@@ -444,7 +470,7 @@ function Party({
           favorites={state.favorites?.ces ?? []}
           owned={state.ces}
           onPick={(equipId) => setCe({ equipId, mlb: true })}
-          onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, level: c.level })}
+          onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
           onNone={() => setCe(null)}
           onClose={() => setCePicking(null)}
         />

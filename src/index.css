@@ -629,3 +629,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .info-skill { display: flex; gap: 6px; align-items: flex-start; }
 .info-skill .field-icon { width: 28px; height: 28px; margin-top: 2px; }
 .info-skill > div { min-width: 0; }
+/* 情報欄：名前の横のレベルと、礼装の凸数・レベル */
+.svt-card-name .field { margin-left: 8px; font-size: 0.8rem; font-weight: normal; }
+.qc-ce-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.8rem; }
+.qc-detail { display: block; margin: 2px auto 0; font-size: 0.65rem; padding: 0 6px; }

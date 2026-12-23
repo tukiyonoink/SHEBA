@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../data/atlasTypes'
 import { getServant } from '../data/atlas'
 import { latestSkills } from '../engine/parse'
@@ -72,8 +72,38 @@ export function ServantFields({
     ) : (
       input
     )
+  // 情報欄（icons）は、レベルを名前の横に置き、霊基・宝具タイプ・絆・グランドを「その他」にまとめる
+  const [more, setMore] = useState(false)
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
+  const presetButtons = () =>
+    levelPresets.map((lv) => (
+      <button key={lv} className={`mini ${e.level === lv ? 'active' : ''}`} title={lv === natural ? '最終再臨時の上限' : undefined} onClick={() => onPatch({ level: lv })}>
+        {lv === natural ? '上限' : lv}
+      </button>
+    ))
+  const levelInput = (
+    <span className="field">
+      Lv
+      <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
+      {!icons && presetButtons()}
+    </span>
+  )
+  /** 絆レベル（スペース・エレシュキガルだけ）とグランドの指定 */
+  const special = (
+    <>
+      {e.svtId === SPACE_ERESH_ID && (
+        <label title="絆レベル。5 以上で、戦闘開始時のマスター好感度が +5 される（宝具の威力に効く。スターティングメンバーなら更に +5）">
+          絆
+          <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
+        </label>
+      )}
+      <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
+        <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
+        グランド
+      </label>
+    </>
+  )
   return (
     <div className="svt-card">
       <div className="svt-card-head">
@@ -101,24 +131,14 @@ export function ServantFields({
               e.svtId
             )}
             {label && <small className="muted"> {label}</small>}
+            {icons && levelInput}
           </div>
           <div className="svt-card-sub">
             <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>
-            <span className="field">
-              Lv
-              <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
-              {levelPresets.map((lv) => (
-                <button
-                  key={lv}
-                  className={`mini ${e.level === lv ? 'active' : ''}`}
-                  title={lv === natural ? '最終再臨時の上限' : undefined}
-                  onClick={() => onPatch({ level: lv })}
-                >
-                  {lv === natural ? '上限' : lv}
-                </button>
-              ))}
-            </span>
+            {!icons && levelInput}
+            {icons && <span className="field">{presetButtons()}</span>}
           </div>
+          {icons && ceRow}
         </div>
       </div>
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
@@ -149,7 +169,7 @@ export function ServantFields({
           </span>
         </span>
       </div>
-      {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
+      {showVariants && !icons && <VariantSelect entry={e} onPatch={onPatch} />}
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title={icons ? undefined : 'アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます'}>
           <span className="field-label">アペンド</span>
@@ -178,16 +198,7 @@ export function ServantFields({
           ATKフォウ
           <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />
         </label>
-        {e.svtId === SPACE_ERESH_ID && (
-          <label title="絆レベル。5 以上で、戦闘開始時のマスター好感度が +5 される（宝具の威力に効く。スターティングメンバーなら更に +5）">
-            絆
-            <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
-          </label>
-        )}
-        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
-          <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
-          グランド
-        </label>
+        {!icons && special}
         <label
           title={`宝具演出の秒数。空欄なら表の値（無ければ設定の既定値）を使います。${
             npSecondsNote(b?.collectionNo) ? `条件つきで ${npSecondsNote(b?.collectionNo)} に変わります。` : ''
@@ -202,11 +213,22 @@ export function ServantFields({
             onChange={(ev) => onPatch({ npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
           />
         </label>
+        {icons && (
+          <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
+            その他
+          </button>
+        )}
         <button className="danger mini" onClick={onDelete}>
           削除
         </button>
       </div>
-      {ceRow}
+      {icons && more && (
+        <>
+          {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
+          <div className="svt-card-row">{special}</div>
+        </>
+      )}
+      {!icons && ceRow}
     </div>
   )
 }
