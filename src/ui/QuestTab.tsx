@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getEventWars, getFreeQuestWars, getQuestPhase, getWarQuests, getWars } from '../data/atlas'
 import type { FreeQuestWar } from '../data/atlas'
 import { TRAINING_WAR_IDS } from '../data/slim'
+import type { NiceWarQuest } from '../data/atlasTypes'
 import { questFromPhase } from '../engine/quest'
 import type { BuffEffect, EnemySpec } from '../engine/types'
 import type { AppState } from '../store'
@@ -230,6 +231,16 @@ function passiveLabel(p: BuffEffect): string {
   return (PASSIVE_LABEL[p.buffType]?.(p.value) ?? p.buffType) + (p.cond.op.length || p.cond.self.length ? '（条件つき）' : '')
 }
 
+/** 一覧を種類ごとに分ける順（イベントのクエストがフリークエストにあたるので先に出す） */
+const TYPE_ORDER = ['free', 'event', 'main']
+
+function groupByType(quests: NiceWarQuest[]): [string, string, NiceWarQuest[]][] {
+  const types = [...new Set([...TYPE_ORDER, ...quests.map((q) => q.type)])]
+  return types
+    .map((t): [string, string, NiceWarQuest[]] => [t, QUEST_TYPE_LABEL[t] ?? t, quests.filter((q) => q.type === t)])
+    .filter(([, , l]) => l.length)
+}
+
 /** 章 ID から部を判定する */
 const PARTS: [string, (id: number) => boolean][] = [
   ['第1部「Observer on Timeless Temple」', (id) => id < 200],
@@ -396,37 +407,40 @@ function OtherQuestPicker({
             {quests.data.length ? 'フリークエストがありません（「フリー以外も表示」で他のクエストを表示）。' : 'クエストがありません。'}
           </p>
         )}
-        {quests.data && quests.data.length > 0 && (
-          <ul className="quest-list">
-            {quests.data
-              .filter((q) => allTypes || q.type === 'free')
-              .map((q) => {
-                const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
-                const last = Math.max(...phases)
-                const selected = state.quest?.questId === q.id
-                return (
-                  <li key={q.id} className={selected ? 'selected' : ''}>
-                    <button className="quest-main" onClick={() => setQuest(q.id, last)}>
-                      {q.spotName} / {q.name} <small className="muted">{QUEST_TYPE_LABEL[q.type] ?? q.type}</small>
-                    </button>
-                    {phases.length > 1 && (
-                      <span className="phases">
-                        {phases.map((p) => (
-                          <button
-                            key={p}
-                            className={selected && state.quest!.phase === p ? 'active' : ''}
-                            onClick={() => setQuest(q.id, p)}
-                          >
-                            {p}
-                          </button>
-                        ))}
-                      </span>
-                    )}
-                  </li>
-                )
-              })}
-          </ul>
-        )}
+        {quests.data &&
+          groupByType(quests.data.filter((q) => allTypes || q.type === 'free')).map(([type, label, list]) => (
+            <div key={type}>
+              {allTypes && <h3 className="quest-type">{label}</h3>}
+              <ul className="quest-list">
+                {list.map((q) => {
+                  const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
+                  const last = Math.max(...phases)
+                  const selected = state.quest?.questId === q.id
+                  return (
+                    <li key={q.id} className={selected ? 'selected' : ''}>
+                      <button className="quest-main" onClick={() => setQuest(q.id, last)}>
+                        {q.recommendLv && <span className="quest-lv">Lv{q.recommendLv}</span>}
+                        {q.spotName} / {q.name}
+                      </button>
+                      {phases.length > 1 && (
+                        <span className="phases">
+                          {phases.map((p) => (
+                            <button
+                              key={p}
+                              className={selected && state.quest!.phase === p ? 'active' : ''}
+                              onClick={() => setQuest(q.id, p)}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
         <div className="row wrap" style={{ marginTop: 8 }}>
           <input
             style={{ flex: 1, minWidth: 220 }}

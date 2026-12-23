@@ -110,17 +110,7 @@ export function ServantFields({
   )
   return (
     <div className="svt-card">
-      <div className={`svt-card-head ${icons ? 'with-actions' : ''}`}>
-        {icons && (
-          <div className="svt-actions">
-            <button className="danger mini" onClick={onDelete}>
-              削除
-            </button>
-            <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
-              その他
-            </button>
-          </div>
-        )}
+      <div className="svt-card-head">
         {onFaceClick || underFace ? (
           <span className="svt-face-col">
             {onFaceClick ? (
@@ -136,7 +126,7 @@ export function ServantFields({
           <Face src={b?.face} size={40} />
         )}
         <div className="svt-card-title">
-          <div className="svt-card-name">
+          <div className={`svt-card-name ${icons ? 'with-actions' : ''}`}>
             {b ? (
               <a href={appmediaSearchUrl(b.name)} target="_blank" rel="noopener noreferrer" title="AppMedia で検索（別タブ）">
                 {b.name}
@@ -145,7 +135,17 @@ export function ServantFields({
               e.svtId
             )}
             {label && <small className="muted"> {label}</small>}
-            {icons && levelInput}
+            {icons && (
+              <span className="svt-actions">
+                {levelInput}
+                <button className="danger mini" onClick={onDelete}>
+                  削除
+                </button>
+                <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
+                  その他
+                </button>
+              </span>
+            )}
           </div>
           <div className="svt-card-sub">
             <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>

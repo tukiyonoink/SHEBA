@@ -50,6 +50,7 @@ export interface QcBuff {
   /** 付けた騎の uid（マスタースキルは 'mc'）とスキル画像。np は宝具 */
   actor?: string
   icon?: string
+  slot?: number
   np?: boolean
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
@@ -145,10 +146,10 @@ export function runQuestCalc(
         const count = b.count > 0 ? b.count : undefined
         const by = b.source?.actor
         const actor = by === undefined ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
-        const { icon, np } = b.source ?? {}
-        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.np === np)
+        const { icon, slot, np } = b.source ?? {}
+        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np)
         if (same) same.value += b.value
-        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count, actor, icon, np })
+        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count, actor, icon, slot, np })
       }
       return out
     }

@@ -77,6 +77,8 @@ export interface ActiveBuff {
 export interface BuffSource {
   actor: number | 'mc'
   icon?: string
+  /** スキル番号（0〜2） */
+  slot?: number
   np?: boolean
 }
 
@@ -717,7 +719,7 @@ export class Battle {
         if (!this.orderChange(use.target, use.swapIn)) return false
       } else {
         if (use.target !== undefined && !this.front.includes(use.target)) return false
-        this.source = { actor: 'mc', icon: sk.icon }
+        this.source = { actor: 'mc', icon: sk.icon, slot: use.slot }
         for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
         this.source = undefined
       }
@@ -738,7 +740,7 @@ export class Battle {
     const sk = u?.spec.skills[use.slot]
     if (!sk || u.cdReady[use.slot] > t) return false
     this.choosing = !!use.choose
-    this.source = { actor: use.actor, icon: sk.icon }
+    this.source = { actor: use.actor, icon: sk.icon, slot: use.slot }
     for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
     this.source = undefined
     this.choosing = false

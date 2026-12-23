@@ -198,4 +198,6 @@ export interface NiceWarQuest {
   phases: number[]
   phasesWithEnemies?: number[]
   spotName: string
+  /** 推奨レベル（'90' '90++' '90★' など） */
+  recommendLv?: string
 }

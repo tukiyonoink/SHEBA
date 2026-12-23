@@ -125,13 +125,11 @@ export function SlotPicker({
                     .map((c) => [c, items.filter((x) => classKey(x.b) === c)] as const)
                     .filter(([, l]) => l.length)
                     .map(([c, l]) => (
-                      <div key={c} className="class-row">
-                        <div className="svt-grid">
-                          <div className="class-cell">
-                            <ClassIcon className={c} size={28} />
-                          </div>
-                          {l.map(tile)}
+                      <div key={c} className="class-row picker-row">
+                        <div className="class-cell">
+                          <ClassIcon className={c} size={28} />
                         </div>
+                        <div className="svt-grid">{l.map(tile)}</div>
                       </div>
                     ))}
                 </div>

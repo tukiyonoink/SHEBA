@@ -1018,24 +1018,41 @@ function TurnView({
   )
 
   const isDebuff = (b: QcBuff) => /^(down|sub)|donot|reduceHp/.test(b.type)
-  const buffList = (list: QcBuff[]) =>
-    list.length > 0 && (
+  /** 同じスキル（宝具）で付いたものを 1 つの枠にまとめ、左にアイコン、右に効果を並べる */
+  const buffList = (list: QcBuff[]) => {
+    const groups = new Map<string, QcBuff[]>()
+    for (const b of list) {
+      const key = `${b.actor}:${b.np ? 'np' : b.slot}`
+      groups.set(key, [...(groups.get(key) ?? []), b])
+    }
+    if (!groups.size) return null
+    return (
       <span className="qc-buffs">
-        {list.map((b, i) => {
-          const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
+        {[...groups].map(([key, items]) => {
+          const [first] = items
           return (
-            <span key={i} className={isDebuff(b) ? 'down' : ''}>
+            <span key={key} className="qc-buff-group">
               <span className="qc-buff-src">
-                {b.actor === 'mc' ? <span className="step-mc">マ</span> : b.actor && face(b.actor, 20)}
-                {b.np ? <span className="qc-buff-np">宝</span> : b.icon && <img src={b.icon} alt="" width={20} height={20} />}
+                {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 20)}
+                {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={20} height={20} />}
               </span>
-              {b.label} {buffValue(b.type, b.value)}
-              {left && <small>（{left}）</small>}
+              <span className="qc-buff-list">
+                {items.map((b, i) => {
+                  const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
+                  return (
+                    <span key={i} className={isDebuff(b) ? 'down' : ''}>
+                      {b.label} {buffValue(b.type, b.value)}
+                      {left && <small>（{left}）</small>}
+                    </span>
+                  )
+                })}
+              </span>
             </span>
           )
         })}
       </span>
     )
+  }
 
   const enemyList = (
     <div className="qc-enemies">

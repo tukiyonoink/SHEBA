@@ -243,7 +243,7 @@ export const getWars = () =>
 
 /** 指定した章・イベントのクエスト（フリークエスト等）一覧 */
 export const getWarQuests = (warId: number) =>
-  cached(`war_${warId}`, async () => {
+  cached(`war2_${warId}`, async () => {
     const war = await fetchJson<{ spots: { name: string; quests: NiceWarQuest[] }[] }>(`/nice/${REGION}/war/${warId}`)
     const out: NiceWarQuest[] = []
     for (const spot of war.spots)
@@ -256,6 +256,7 @@ export const getWarQuests = (warId: number) =>
           phases: q.phases,
           phasesWithEnemies: q.phasesWithEnemies,
           spotName: spot.name,
+          recommendLv: q.recommendLv,
         })
     return out
   })
