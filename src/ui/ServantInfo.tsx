@@ -1,5 +1,6 @@
 import { getServant } from '../data/atlas'
 import { fillDetail } from '../engine/describe'
+import { latestSkills } from '../engine/parse'
 import type { NiceNP, NiceServant, NiceSkill } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
 import { ATTRIBUTE_LABEL, useAsync } from './common'
@@ -13,16 +14,6 @@ const CARD_LABEL: Record<string, { label: string; cls: string }> = {
   quick: { label: 'Quick', cls: 'quick' },
 }
 
-/** 同じ番号のスキルのうち、強化後（priority 最大）のものを選ぶ */
-function latest(skills: NiceSkill[]): NiceSkill[] {
-  const byNum = new Map<number, NiceSkill>()
-  for (const s of skills) {
-    const cur = byNum.get(s.num)
-    if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byNum.set(s.num, s)
-  }
-  return [...byNum.values()].sort((a, b) => a.num - b.num)
-}
-
 /** 宝具は強化後（priority 最大）の、カードのあるものを選ぶ */
 function latestNp(nps: NiceNP[]): NiceNP | undefined {
   return [...nps].filter((n) => CARD_LABEL[n.card]).sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
@@ -33,13 +24,16 @@ const at = (arr: number[] | undefined, lv: number) => arr?.[Math.min(Math.max(lv
 function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
   const ct = lv && lv > 0 ? at(s.coolDown, lv) : undefined
   return (
-    <li>
-      <div className="info-line">
-        <b>{s.name}</b>
-        {lv !== undefined && <small className="muted">{lv === 0 ? ' 未開放' : ` Lv${lv}`}</small>}
-        {ct !== undefined && <small className="muted"> ・CT {ct}</small>}
+    <li className="info-skill">
+      {s.icon && <img className="field-icon" src={s.icon} alt="" loading="lazy" />}
+      <div>
+        <div className="info-line">
+          <b>{s.name}</b>
+          {lv !== undefined && <small className="muted">{lv === 0 ? ' 未開放' : ` Lv${lv}`}</small>}
+          {ct !== undefined && <small className="muted"> ・CT {ct}</small>}
+        </div>
+        {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv || undefined)}</div>}
       </div>
-      {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv || undefined)}</div>}
     </li>
   )
 }
@@ -56,7 +50,7 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
   const np = latestNp(s.noblePhantasms)
   const npCard = np ? CARD_LABEL[np.card] : undefined
   const npGain = np?.npGain?.np?.[0]
-  const skills = latest(s.skills)
+  const skills = latestSkills(s.skills, s.id, entry?.skillIds)
   const appends = [...s.appendPassive].sort((a, b) => a.num - b.num)
   return (
     <details className="svt-info">
@@ -104,7 +98,7 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
           <div className="info-block">
             <h4>クラススキル</h4>
             <ul>
-              {latest(s.classPassive).map((k) => (
+              {latestSkills(s.classPassive).map((k) => (
                 <Skill key={k.id} s={k} />
               ))}
             </ul>

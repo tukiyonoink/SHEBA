@@ -604,6 +604,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-party .ce-none, .svt-face-col .ce-none { box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; line-height: 20px; }
 /* ターンの枠のスキルは画像だけ（枠なし） */
 .qc-board .qc-skill { border-color: transparent; background: none; }
+/* 押すところの枠は画像の幅に合わせる */
+.qc-board .qc-skills .qc-skill { flex: 0 1 36px; }
 /* 情報欄：枠の中にアイコンと数字。△▽は重ねたときに上下に出す */
 .svt-card-row.with-icons .icon-field, .np-field .icon-field { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
 .icon-tip { display: inline-flex; }
@@ -623,3 +625,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-out { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .qc-out .qc-skills { width: auto; }
 .qc-out .qc-skill { flex: none; width: 36px; border-color: transparent; background: none; }
+/* 詳細欄のスキル画像 */
+.info-skill { display: flex; gap: 6px; align-items: flex-start; }
+.info-skill .field-icon { width: 28px; height: 28px; margin-top: 2px; }
+.info-skill > div { min-width: 0; }
