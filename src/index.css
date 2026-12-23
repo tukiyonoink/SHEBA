@@ -614,3 +614,12 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .num-step .num-down { top: calc(100% + 1px); }
 .icon-field:hover .num-step button, .num-step:focus-within button { visibility: visible; }
 .svt-card-row.with-icons { padding: 4px 0; }
+/* 手順の見出し */
+.qc-seq-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+/* 右の列は枠ごとに見出し */
+.qc-panel h5 { margin: 0 0 4px; font-size: 0.75rem; color: var(--muted); }
+.qc-add { width: 100%; min-height: 56px; border-style: dashed; color: var(--muted); }
+/* 交代で下がった騎のスキル */
+.qc-out { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.qc-out .qc-skills { width: auto; }
+.qc-out .qc-skill { flex: none; width: 36px; border-color: transparent; background: none; }

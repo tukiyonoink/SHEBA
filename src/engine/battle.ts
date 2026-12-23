@@ -43,6 +43,8 @@ export interface SkillUse {
 export interface Plan {
   /** 先頭の 3 騎が前衛。それ以降は控え（オーダーチェンジで入れ替える） */
   units: UnitSpec[]
+  /** 開始時に前衛に出る騎の数（先頭から。手動のクエスト計算で前衛に空きがあるとき。未指定は 3） */
+  frontCount?: number
   ces: (CeSpec | null)[]
   mc: McSpec | null
   /** wave ごとの宝具を撃つ前衛 index（撃つ順） */
@@ -446,11 +448,12 @@ export class Battle {
         dead: false,
         stunUntil: 0,
         // 絆 5 以上で +5、スターティングメンバー（前衛）で +5。サポートはゲージが増えない
-        bp: spec.bp && !spec.isSupport ? (spec.bp.bond >= 5 ? 5 : 0) + (i < FRONT_SIZE ? 5 : 0) : 0,
+        bp: spec.bp && !spec.isSupport ? (spec.bp.bond >= 5 ? 5 : 0) + (i < (plan.frontCount ?? FRONT_SIZE) ? 5 : 0) : 0,
       }
     })
-    this.front = this.units.slice(0, FRONT_SIZE).map((_, i) => i)
-    this.bench = this.units.slice(FRONT_SIZE).map((_, i) => FRONT_SIZE + i)
+    const frontCount = Math.min(plan.frontCount ?? FRONT_SIZE, this.units.length)
+    this.front = this.units.slice(0, frontCount).map((_, i) => i)
+    this.bench = this.units.slice(frontCount).map((_, i) => frontCount + i)
     this.mcReady = (plan.mc?.skills ?? []).map(() => 1)
     // 戦闘開始時の効果（パッシブ → 礼装）
     this.units.forEach((u, i) => {

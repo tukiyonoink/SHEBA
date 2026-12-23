@@ -29,6 +29,8 @@ interface SavedCe {
   level?: number
 }
 interface SavedMember {
+  /** 編成の枠（0〜2 = 前衛、3〜5 = 控え）。空きは詰めない */
+  slot: number
   entry: ServantEntry
   support: boolean
   ce: SavedCe | null
@@ -48,13 +50,18 @@ interface Saved {
 
 const KEY = 'sheba:qcalc:v1'
 const MAX_MEMBERS = 6
+const SLOT_LABEL = ['前衛1', '前衛2', '前衛3', '控え1', '控え2', '控え3']
+const bySlot = (list: SavedMember[]) => [...list].sort((a, b) => a.slot - b.slot)
 const CARD_NAME = { np: '宝具', buster: 'B', arts: 'A', quick: 'Q', extra: 'EX' } as const
 
 function load(): Saved {
   const empty: Saved = { quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true }
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    return raw ? { ...empty, ...raw } : empty
+    if (!raw) return empty
+    // 以前の保存分は枠の番号が無いので、並びのとおりに割り当てる
+    const members = bySlot(((raw.members ?? []) as SavedMember[]).map((m, i) => ({ ...m, slot: m.slot ?? i })))
+    return { ...empty, ...raw, members }
   } catch {
     return empty
   }
@@ -107,7 +114,7 @@ export function QuestCalc({ state }: { state: AppState }) {
       const b = d.basics.get(m.entry.svtId)
       const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.support, boards, b?.face)
       const equip = m.ce ? d.equips.get(m.ce.equipId) : undefined
-      return { uid: m.entry.uid, spec, ce: equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null }
+      return { uid: m.entry.uid, spec, ce: equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null, front: m.slot < 3 }
     })
   }, [base.data, svts.data, saved.members, state])
 
@@ -158,7 +165,7 @@ export function QuestCalc({ state }: { state: AppState }) {
           ))}
         </span>
         <button className="danger mini" onClick={() => setTurns((t) => normalizeTurns([], q?.waves.length ?? t.length))}>
-          手順をクリア
+          手順をすべてクリア
         </button>
       </div>
       {error && <p className="error">読み込み失敗: {error}</p>}
@@ -255,7 +262,8 @@ function Party({
 }) {
   const [open, setOpen] = useState<string | null>(null)
   /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
-  const [picking, setPicking] = useState<string | null>(null)
+  /** 選び中の騎（uid）か、追加先の空き枠（番号） */
+  const [picking, setPicking] = useState<string | number | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
   const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
@@ -267,33 +275,31 @@ function Party({
     const support = source === 'supports'
     const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
     setSaved((s) => {
-      if (picking === 'new') return { ...s, members: [...s.members, { entry, support, ce: supportCe }].slice(0, MAX_MEMBERS) }
+      if (typeof picking === 'number') return { ...s, members: bySlot([...s.members, { slot: picking, entry, support, ce: supportCe }]) }
       return {
         ...s,
         turns: dropUnit(s.turns, picking!),
-        members: s.members.map((m) => (m.entry.uid === picking ? { entry, support, ce: supportCe ?? m.ce } : m)),
+        members: s.members.map((m) => (m.entry.uid === picking ? { slot: m.slot, entry, support, ce: supportCe ?? m.ce } : m)),
       }
     })
-    if (picking !== 'new') setOpen(uid)
+    if (typeof picking === 'string') setOpen(uid)
     setPicking(null)
   }
   const setCe = (ce: SavedCe | null) => {
     if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
     setCePicking(null)
   }
-  /** ドラッグで入れ替える：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
+  /** ドラッグで入れ替える（from / to は枠の番号）：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
   const drop = (kind: DragKind, from: number, to: number) =>
     setSaved((s) => {
-      const list = [...s.members]
-      if (!list[from] || from === to) return s
-      if (list[to]) {
-        if (kind === 'ce') [list[from], list[to]] = [{ ...list[from], ce: list[to].ce }, { ...list[to], ce: list[from].ce }]
-        else [list[from], list[to]] = [list[to], list[from]]
-      } else if (kind === 'svt') {
-        // 空の枠へは一番後ろへ移す（編成は前から詰める）
-        list.push(...list.splice(from, 1))
-      }
-      return { ...s, members: list }
+      const a = s.members.find((m) => m.slot === from)
+      const b = s.members.find((m) => m.slot === to)
+      if (!a || from === to) return s
+      const members = s.members.map((m) => {
+        if (kind === 'ce') return b && m === a ? { ...m, ce: b.ce } : b && m === b ? { ...m, ce: a.ce } : m
+        return m === a ? { ...m, slot: to } : m === b ? { ...m, slot: from } : m
+      })
+      return { ...s, members: bySlot(members) }
     })
   const { drag, handlers, moved } = useSlotDrag(drop)
   const current = saved.members.find((m) => m.entry.uid === open)
@@ -362,7 +368,7 @@ function Party({
           <tbody>
             <tr>
               {Array.from({ length: MAX_MEMBERS }, (_, i) => {
-                const m = saved.members[i]
+                const m = saved.members.find((x) => x.slot === i)
                 const e = equip(m?.ce ?? null)
                 const cell = (
                   <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''} ${drag?.from === i ? `qc-src-${drag.kind}` : ''}`}>
@@ -389,7 +395,7 @@ function Party({
                         </div>
                       </div>
                     ) : (
-                      <button className="qc-empty" aria-label="サーヴァントを追加" onClick={() => setPicking('new')}>
+                      <button className="qc-empty" aria-label={`${SLOT_LABEL[i]}にサーヴァントを追加`} onClick={() => setPicking(i)}>
                         ＋
                       </button>
                     )}
@@ -413,19 +419,25 @@ function Party({
       {!side && current && editor(current)}
       {side &&
         createPortal(
-          saved.members.length ? (
-            saved.members.map((m) => (
-              <div key={m.entry.uid} id={`qc-panel-${m.entry.uid}`} className={`qc-panel ${open === m.entry.uid ? 'on' : ''}`}>
-                {editor(m)}
+          SLOT_LABEL.map((label, i) => {
+            const m = saved.members.find((x) => x.slot === i)
+            return (
+              <div key={m?.entry.uid ?? label} id={m && `qc-panel-${m.entry.uid}`} className={`qc-panel ${m && open === m.entry.uid ? 'on' : ''}`}>
+                <h5>{label}</h5>
+                {m ? (
+                  editor(m)
+                ) : (
+                  <button className="qc-add" onClick={() => setPicking(i)}>
+                    ＋ サーヴァントを追加
+                  </button>
+                )}
               </div>
-            ))
-          ) : (
-            <p className="muted">編成すると、ここに各サーヴァントの詳細が並びます。</p>
-          ),
+            )
+          }),
           side,
         )}
 
-      {picking && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
+      {picking !== null && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
       {cePicking && (
         <CePickerModal
           current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
@@ -612,6 +624,8 @@ interface Choosing {
   actor: string | 'mc'
   slot: number
   orderChange: boolean
+  /** 交代で下がった騎のスキル（交代より前に入れる） */
+  before?: boolean
   /** オーダーチェンジで下げる前衛と、出す控え */
   out?: string
   sub?: string
@@ -686,25 +700,34 @@ function TurnView({
   const face = (uid: string, size = 28) => <Face src={byUid.get(uid)?.spec.face} size={size} />
   const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : byUid.get(actor)?.spec.skills[slot])
 
-  const addSkill = (s: Omit<QcSkill, 'enemy'>) => {
-    onChange((t) => ({ ...t, skills: [...t.skills, { ...s, enemy: r.target }] }))
+  const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
+    onChange((t) => {
+      const skill = { ...s, enemy: r.target }
+      // 交代で下がった騎のスキルは、その交代より前に入れる
+      const at = before ? t.skills.findIndex((x) => x.swapIn !== undefined && x.target === s.actor) : -1
+      return { ...t, skills: at < 0 ? [...t.skills, skill] : [...t.skills.slice(0, at), skill, ...t.skills.slice(at)] }
+    })
     setChoosing(null)
   }
-  const tapSkill = (actor: string | 'mc', slot: number) => {
+  /** このターンのオーダーチェンジで下がった騎（交代の前に使うスキルをまだ押せるようにする） */
+  const swapped = turn.skills.filter((s, i) => s.swapIn !== undefined && !r.skillErrors[i] && s.target !== undefined && byUid.has(s.target) && !r.front.includes(s.target))
+  /** 交代する前の前衛（下がった騎のスキルの対象） */
+  const frontBefore = (out: string) => r.front.map((u) => (swapped.some((s) => s.target === out && s.swapIn === u) ? out : u))
+  const tapSkill = (actor: string | 'mc', slot: number, before = false) => {
     const sk = skillOf(actor, slot)
     if (!sk) return
-    if (sk.orderChange || sk.needsTarget) setChoosing({ actor, slot, orderChange: !!sk.orderChange })
-    else addSkill({ actor, slot })
+    if (sk.orderChange || sk.needsTarget) setChoosing({ actor, slot, orderChange: !!sk.orderChange, before })
+    else addSkill({ actor, slot }, before)
   }
   const tapTarget = (uid: string) => {
     if (!choosing) return
-    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid })
+    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid }, choosing.before)
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
   const skillTip = (sk?: SkillSpec) => (sk ? tipText(`${sk.name}（CT ${sk.cooldown}）`, sk.detail, sk.amounts) : undefined)
-  const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean) => (
-    <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={skillTip(sk)} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot)}>
+  const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => (
+    <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={skillTip(sk)} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot, before)}>
       {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
       {ct > 0 && !locked && <span className="qc-ct">CT{ct}</span>}
     </button>
@@ -756,7 +779,12 @@ function TurnView({
   const sortCards = useListDrag((from, to) => onChange((t) => ({ ...t, cards: moveItem(t.cards, from, to) })))
   const steps = (
     <div className="qc-seq">
-      <small className="muted">手順（ドラッグで並べ替え）</small>
+      <span className="qc-seq-head">
+        <small className="muted">手順</small>
+        <button className="mini danger" disabled={!turn.skills.length && !turn.cards.length} onClick={() => onChange((t) => ({ ...t, skills: [], cards: [] }))}>
+          手順をクリア
+        </button>
+      </span>
       {!turn.skills.length && !turn.cards.length && <small className="muted qc-none">スキルやカードを押すと、ここに並びます。</small>}
       {turn.skills.map((s, i) => {
         const sk = skillOf(s.actor, s.slot)
@@ -822,6 +850,7 @@ function TurnView({
           <span>{total(extra)}</span>
         </div>
       )}
+      <small className="muted">（ドラッグで並べ替え）</small>
     </div>
   )
 
@@ -905,6 +934,18 @@ function TurnView({
         )}
       </div>
 
+      {swapped.map(({ target: out }) => {
+        const m = byUid.get(out!)!
+        const entry = saved.find((s) => s.entry.uid === out)?.entry
+        return (
+          <div key={out} className="qc-out">
+            <small className="muted">交代前</small>
+            {face(out!, 28)}
+            <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(out!, k, sk, r.cooldowns[out!][k], entry?.skills[k] === 0, true))}</span>
+          </div>
+        )
+      })}
+
       {choosing && (
         <div className="qc-choose">
           <div className="qc-row">
@@ -956,7 +997,7 @@ function TurnView({
             </>
           ) : (
             <div className="qc-row">
-              {r.front.map((uid) => (
+              {(choosing.before && choosing.actor !== 'mc' ? frontBefore(choosing.actor) : r.front).map((uid) => (
                 <button key={uid} onClick={() => tapTarget(uid)}>
                   {face(uid, 40)}
                 </button>

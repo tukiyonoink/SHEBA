@@ -37,6 +37,8 @@ export interface QcMember {
   uid: string
   spec: UnitSpec
   ce: CeSpec | null
+  /** false = 控え。前衛の枠が空いていても控えは前に出ない（未指定は先頭から 3 騎が前衛） */
+  front?: boolean
 }
 
 export interface QcTurnResult {
@@ -75,7 +77,14 @@ export function runQuestCalc(
   ignoreNp = false,
 ): QcTurnResult[] {
   const battle = new Battle(
-    { units: members.map((m) => m.spec), ces: members.map((m) => m.ce), mc, npOrder: [], skillUses: [] },
+    {
+      units: members.map((m) => m.spec),
+      ...(members.some((m) => m.front !== undefined) ? { frontCount: members.filter((m) => m.front).length } : {}),
+      ces: members.map((m) => m.ce),
+      mc,
+      npOrder: [],
+      skillUses: [],
+    },
     quest,
     rel,
     opts,
