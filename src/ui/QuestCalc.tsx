@@ -11,7 +11,9 @@ import { defaultNpLevel } from '../seed'
 import { newServantEntry } from '../store'
 import type { AppState, ServantEntry } from '../store'
 import { runQuestCalc } from '../questCalc'
-import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
+import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
+import { buffValue } from '../engine/describe'
+import { ClassIcon } from './ServantGrid'
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { McSkills } from './McSkills'
@@ -22,7 +24,7 @@ import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
-import { CLASS_LABEL, Face, useAsync, NumberInput } from './common'
+import { Face, useAsync, NumberInput } from './common'
 
 interface SavedCe {
   equipId: number
@@ -882,7 +884,13 @@ function TurnView({
           手順をクリア
         </button>
       </span>
-      {!turn.skills.length && !turn.cards.length && <small className="muted qc-none">スキルやカードを押すと、ここに並びます。</small>}
+      {!turn.skills.length && !turn.cards.length && (
+        <small className="muted qc-none">
+          スキルやカードを押すと、ここに並びます。
+          <br />
+          （ドラッグで並べ替え）
+        </small>
+      )}
       {turn.skills.map((s, i) => {
         const sk = skillOf(s.actor, s.slot)
         const optional = sk?.effects.some((e) => e.kind === 'leave' && e.optional)
@@ -947,9 +955,23 @@ function TurnView({
           <span>{total(extra)}</span>
         </div>
       )}
-      <small className="muted">（ドラッグで並べ替え）</small>
     </div>
   )
+
+  const buffList = (list: QcBuff[]) =>
+    list.length > 0 && (
+      <span className="qc-buffs">
+        {list.map((b, i) => {
+          const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
+          return (
+            <span key={i} className={/^(down|sub)|donot|reduceHp/.test(b.type) ? 'down' : ''}>
+              {b.label} {buffValue(b.type, b.value)}
+              {left && <small>（{left}）</small>}
+            </span>
+          )
+        })}
+      </span>
+    )
 
   const enemyList = (
     <div className="qc-enemies">
@@ -957,18 +979,19 @@ function TurnView({
         const s = r.enemies[i]
         return (
           <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
-            <Face src={e.face} size={32} />
-            <span className="qc-name">{e.name}</span>
-            <small className="muted">
-              {CLASS_LABEL[e.className] ?? e.className}
-              {s.active ? '' : '・控え'}
-            </small>
-            {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
+            <span className="qc-enemy-head">
+              <ClassIcon className={e.className} size={26} />
+              <span className="qc-name">{e.name}</span>
+              {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
+            </span>
+            <Face src={e.face} size={36} />
+            {!s.active && <small className="muted">控え</small>}
             <span className="qc-bar">
               <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
               <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
             </span>
             <small className="muted">/ {e.hp.toLocaleString()}</small>
+            {buffList(r.enemyBuffs[i] ?? [])}
           </button>
         )
       })}
@@ -1018,6 +1041,7 @@ function TurnView({
               </span>
               <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
               {cardButtons(uid)}
+              {buffList(r.buffs[uid] ?? [])}
             </div>
           )
         })}

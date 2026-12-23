@@ -1,5 +1,5 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
-import { npTip, skillTip } from './describe'
+import { forPlayer, npTip, skillTip } from './describe'
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
 import type { EquipSummary } from '../data/atlas'
 import { CARD_TRAIT } from './types'
@@ -228,6 +228,7 @@ export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effe
         targetTraits,
         ...((buff.vals ?? []).length ? { grants: (buff.vals ?? []).map((t) => t.id) } : {}),
         ...(buff.type === 'overwriteClassRelation' ? { relations: relationOverrides(buff) } : {}),
+        ...(buff.name && forPlayer(f) ? { label: buff.name } : {}),
       },
     ]
   }

@@ -524,7 +524,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-no { color: var(--muted); min-width: 1.2em; }
 /* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */
 .section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 12px; align-items: start; width: min(calc(100vw - 32px), 1720px); margin-left: calc((100% - min(calc(100vw - 32px), 1720px)) / 2); box-sizing: border-box; }
-.qc-main { min-width: 0; --foes: 200px; --seq: 170px; }
+.qc-main { min-width: 0; --foes: 240px; --seq: 160px; }
 .qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
 .qc-wide .qc-head, .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
 .qc-foes .qc-enemies { margin: 4px 0 10px; }
@@ -663,3 +663,14 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-board .qc-skill.used:disabled, .qc-out .qc-skill.used:disabled { opacity: 0.3; }
 .qc-setting { display: flex; gap: 8px; align-items: flex-start; }
 .qc-setting span { display: flex; flex-direction: column; gap: 2px; }
+/* 敵：左にクラスアイコン、右に名前と HP、その下に顔 */
+.qc-enemy-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 2px; width: 100%; }
+.qc-enemy-head .class-icon, .qc-enemy-head .class-text { grid-row: span 2; }
+.qc-enemy-head .class-text { font-size: 0.6rem; writing-mode: vertical-rl; }
+.qc-enemy-head .qc-name, .qc-enemy-head b { text-align: center; line-height: 1.3; font-size: 0.7rem; }
+.qc-enemy { padding: 3px 2px; justify-content: flex-start; }
+/* 付いているバフ・デバフ */
+.qc-buffs { display: flex; flex-direction: column; gap: 1px; width: 100%; font-size: 0.62rem; line-height: 1.3; text-align: center; font-weight: normal; }
+.qc-buffs > span { background: rgba(59, 118, 217, 0.12); border-radius: 3px; padding: 0 2px; overflow-wrap: anywhere; }
+.qc-buffs > span.down { background: rgba(194, 59, 59, 0.14); }
+.qc-buffs small { color: var(--muted); }

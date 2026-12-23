@@ -67,6 +67,8 @@ interface ActiveBuff {
   grants?: number[]
   /** subIndividuality：働いている間、この特性を外す */
   revokes?: number[]
+  /** 画面に出す名前（スキル・宝具で付いたものだけ。礼装やパッシブの常時効果には付けない） */
+  label?: string
 }
 
 interface UnitState {
@@ -627,6 +629,7 @@ export class Battle {
       until: permanent || b.turn < 0 ? Infinity : t + b.turn - 1,
       count: b.count,
       cond: b.cond,
+      ...(b.label && !permanent ? { label: b.label } : {}),
       ...(b.grants ? { grants: b.grants } : {}),
       // 特性の付与・除去（Value = 特性 ID。蛇女房の「1 回使った」目印など）。期間・対象（敵も可）は普通のバフと同じ
       ...(b.buffType === 'addIndividuality' ? { grants: [...(b.grants ?? []), b.value] } : {}),

@@ -158,7 +158,7 @@ export function fillDetail(detail: string, functions: NiceFunction[], level = 1)
  * プレイヤーが使うときに働く効果か。funcTargetTeam は対象の陣営なので、
  * 敵が対象の効果は「enemy」、味方が対象の効果は「player」のほうがプレイヤーの使う分（もう一方は敵が使うとき用）
  */
-const forPlayer = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'player' : 'enemy')
+export const forPlayer = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'player' : 'enemy')
 
 function lines(detail: string, entries: Entry[]): string[] {
   const rest = entries.filter((e) => forPlayer(e.f) && !e.f.funcquestTvals?.length)
@@ -202,4 +202,10 @@ export function npTip(np: NiceNP, level: number): string {
     return { f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[i]) }
   })
   return [head, ...lines(np.detail, entries)].join('\n')
+}
+
+/** 付いているバフの値の文（単位は buff の種類で決まる。値の無いものは空） */
+export function buffValue(type: string, value: number): string {
+  const unit = unitOf({ funcType: 'addState', buffs: [{ type }] } as unknown as NiceFunction)
+  return unit ? values([value], ...unit) : ''
 }

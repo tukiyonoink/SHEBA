@@ -41,7 +41,20 @@ export interface QcMember {
   front?: boolean
 }
 
+/** 付いているバフ（同じ名前・残りのものは足してまとめる） */
+export interface QcBuff {
+  type: string
+  label: string
+  value: number
+  /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
+  turns?: number
+  count?: number
+}
+
 export interface QcTurnResult {
+  /** スキルを使い終えて、カードを出す前に付いているバフ（味方は uid ごと、敵は enemies と同じ並び） */
+  buffs: Record<string, QcBuff[]>
+  enemyBuffs: QcBuff[][]
   /** wave の敵が全滅済みで、このターンは実行しない */
   skipped: boolean
   /** スキルを使い終えた時点の前衛（uid） */
@@ -119,6 +132,20 @@ export function runQuestCalc(
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
     })
 
+    const snapshot = (list: { label?: string; buffType: string; value: number; until: number; count: number }[]) => {
+      const out: QcBuff[] = []
+      for (const b of list) {
+        if (!b.label || b.until < battle.ctx.turn || b.count === 0) continue
+        const turns = Number.isFinite(b.until) ? b.until - battle.ctx.turn + 1 : undefined
+        const count = b.count > 0 ? b.count : undefined
+        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count)
+        if (same) same.value += b.value
+        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count })
+      }
+      return out
+    }
+    const buffs = Object.fromEntries(members.map((m, i) => [m.uid, snapshot(battle.units[i].buffs)]))
+    const enemyBuffs = all.map((e) => snapshot(e.buffs))
     const front = battle.front.map(uid)
     const gauges = record((i) => battle.units[i].gauge)
     const cooldowns = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].cdReady.map((c) => Math.max(0, c - battle.ctx.turn))]))
@@ -164,6 +191,8 @@ export function runQuestCalc(
     }
     return {
       skipped,
+      buffs,
+      enemyBuffs,
       front,
       gauges,
       gaugesAfter: record((i) => battle.units[i].gauge),
