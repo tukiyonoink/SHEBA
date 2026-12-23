@@ -28,6 +28,7 @@ export function WheelNumber({
   title,
   format = String,
   loopFrom = min,
+  stepper,
 }: {
   value: number
   min: number
@@ -37,6 +38,8 @@ export function WheelNumber({
   format?: (v: number) => string
   /** 最大の次に来る値（既定は min） */
   loopFrom?: number
+  /** 枠の中で使う形：マウスを重ねると数字の上に△、下に▽が出る。説明のチップは出さない */
+  stepper?: boolean
 }) {
   const fine = useFinePointer()
   const ref = useRef<HTMLSpanElement>(null)
@@ -71,6 +74,39 @@ export function WheelNumber({
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
+  if (fine && stepper) {
+    const step = (k: number) => onChange(turn(value, k))
+    return (
+      <span className="num-step">
+        <button type="button" className="num-up" tabIndex={-1} aria-label={`${title ?? ''} を増やす`} onClick={() => step(1)}>
+          △
+        </button>
+        <input
+          className="num-input"
+          inputMode="numeric"
+          aria-label={title}
+          value={format(value)}
+          onFocus={(ev) => ev.target.select()}
+          onChange={(ev) => {
+            // 打った数字の後ろ 2 桁までを読む（範囲外は端に寄せる）
+            const text = ev.target.value.replace(/\D/g, '').slice(-2)
+            if (!text) return
+            const v = Number(text) > max ? Number(text.slice(-1)) : Number(text)
+            onChange(Math.min(max, Math.max(min, v)))
+          }}
+          onKeyDown={(ev) => {
+            if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+            ev.preventDefault()
+            step(ev.key === 'ArrowUp' ? 1 : -1)
+          }}
+        />
+        <button type="button" className="num-down" tabIndex={-1} aria-label={`${title ?? ''} を減らす`} onClick={() => step(-1)}>
+          ▽
+        </button>
+      </span>
+    )
+  }
+
   if (fine)
     return (
       <input
@@ -99,7 +135,7 @@ export function WheelNumber({
       aria-valuemin={min}
       aria-valuemax={max}
       aria-label={title}
-      title={title}
+      title={stepper ? undefined : title}
       tabIndex={0}
       onPointerDown={(ev) => {
         if (ev.button !== 0) return

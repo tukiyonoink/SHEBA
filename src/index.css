@@ -582,7 +582,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-party .ce-wrap { position: relative; margin-top: 2px; }
 .qc-party .slot-cell { vertical-align: top; }
 /* 説明のチップ */
-.qc-tip { position: fixed; z-index: 70; max-width: 280px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.75rem; line-height: 1.5; white-space: pre-line; pointer-events: none; }
+.qc-tip { position: fixed; z-index: 70; width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; pointer-events: none; }
 .qc-options { display: flex; flex-direction: column; gap: 4px; }
 .qc-options .qc-ignore { display: flex; align-items: center; gap: 4px; max-width: none; }
 /* クエスト計算の情報欄：顔の下に礼装、スキル・アペンドの横にアイコン */
@@ -598,3 +598,19 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .svt-card-row.with-icons .icon-field { gap: 1px; }
 .svt-card-row.with-icons .icon-field input { width: 42px; padding-left: 3px; padding-right: 0; }
 .field-icon { width: 20px; height: 20px; }
+/* 見出しのボタンと星は右に寄せる */
+.qc-head-right { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+/* 礼装なしは薄い灰色の枠 */
+.qc-party .ce-none, .svt-face-col .ce-none { box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; line-height: 20px; }
+/* ターンの枠のスキルは画像だけ（枠なし） */
+.qc-board .qc-skill { border-color: transparent; background: none; }
+/* 情報欄：枠の中にアイコンと数字。△▽は重ねたときに上下に出す */
+.svt-card-row.with-icons .icon-field, .np-field .icon-field { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+.icon-tip { display: inline-flex; }
+.num-step { position: relative; display: inline-flex; }
+.svt-card-row.with-icons .icon-field input.num-input, .np-field .num-input { width: 2.2ch; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num-step button { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; width: 22px; min-width: 0; min-height: 0; height: 14px; padding: 0; line-height: 12px; font-size: 0.6rem; border-radius: 4px; background: var(--panel); visibility: hidden; }
+.num-step .num-up { bottom: calc(100% + 1px); }
+.num-step .num-down { top: calc(100% + 1px); }
+.icon-field:hover .num-step button, .num-step:focus-within button { visibility: visible; }
+.svt-card-row.with-icons { padding: 4px 0; }

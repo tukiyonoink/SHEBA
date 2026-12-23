@@ -1,4 +1,5 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
+import { describeAmounts } from './describe'
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
 import type { EquipSummary } from '../data/atlas'
 import { CARD_TRAIT } from './types'
@@ -438,6 +439,7 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     slot,
     name: skill.name,
     ...(skill.detail ? { detail: skill.detail } : {}),
+    amounts: describeAmounts(skill.functions, level),
     ...(needNp ? { needGauge: needNp * 100 } : {}),
     ...(skill.icon ? { icon: skill.icon } : {}),
     cooldown: cd,
@@ -575,6 +577,7 @@ export function buildUnit(
     np: {
       name: npChoice?.name ?? '',
       ...(npChoice?.detail ? { detail: npChoice.detail } : {}),
+      ...(npChoice ? { amounts: describeAmounts(npChoice.functions, npLevel) } : {}),
       card: (npChoice && CARD_ID_TO_TYPE[npChoice.card]) || 'buster',
       hits: npChoice?.npDistribution ?? [100],
       npGain: npChoice?.npGain?.np?.[0] ?? 0,

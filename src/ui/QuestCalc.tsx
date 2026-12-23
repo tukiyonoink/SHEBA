@@ -15,6 +15,7 @@ import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCa
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { McSkills } from './McSkills'
+import { tipText } from '../engine/describe'
 import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
@@ -170,16 +171,13 @@ export function QuestCalc({ state }: { state: AppState }) {
               <input type="checkbox" checked={saved.ignoreNp} onChange={(ev) => setSaved((s) => ({ ...s, ignoreNp: ev.target.checked }))} />
               NPを無視して宝具を打てるようにする
             </label>
-            <span className="qc-ignore">
+            <label className="qc-ignore">
               説明の表示
-              <span className="calc-seg qc-rate">
-                {([[false, '現在'], [true, '即']] as const).map(([v, l]) => (
-                  <button key={l} className={!!saved.tipInstant === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, tipInstant: v }))}>
-                    {l}
-                  </button>
-                ))}
-              </span>
-            </span>
+              <select value={saved.tipInstant === false ? 'slow' : 'now'} onChange={(ev) => setSaved((s) => ({ ...s, tipInstant: ev.target.value === 'now' }))}>
+                <option value="now">即</option>
+                <option value="slow">現在</option>
+              </select>
+            </label>
           </div>
         }
       />
@@ -218,7 +216,7 @@ export function QuestCalc({ state }: { state: AppState }) {
       </p>
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}
-      <Tips delay={saved.tipInstant ? 0 : 600} />
+      <Tips delay={saved.tipInstant === false ? 600 : 0} />
     </section>
   )
 }
@@ -704,7 +702,7 @@ function TurnView({
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
-  const skillTip = (sk?: SkillSpec) => (sk ? `${sk.name}${sk.detail ? `\n${sk.detail}` : ''}` : undefined)
+  const skillTip = (sk?: SkillSpec) => (sk ? tipText(`${sk.name}（CT ${sk.cooldown}）`, sk.detail, sk.amounts) : undefined)
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean) => (
     <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={skillTip(sk)} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot)}>
       {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
@@ -730,7 +728,7 @@ function TurnView({
         <button
           className={`qc-card np ${u.np.card}`}
           aria-label={`宝具${CARD_NAME[u.np.card]}`}
-          data-tip={`${u.np.name}${u.np.detail ? `\n${u.np.detail}` : ''}`}
+          data-tip={tipText(u.np.name, u.np.detail, u.np.amounts)}
           disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0}
           onClick={() => addCard({ actor: uid, card: 'np' })}
         >
@@ -867,16 +865,18 @@ function TurnView({
       <h4>
         Wave {turn.wave + 1}
         {count > 1 && ` - ${no} ターン目`}
-        <button className="mini" onClick={onAdd}>
-          ＋このWaveにターンを追加
-        </button>
         {(r.skipped || r.cleared) && <small className="muted">{r.skipped ? '撃破済み' : '全て撃破'}</small>}
-        <small className="muted">★{r.stars}</small>
-        {count > 1 && (
-          <button className="mini danger" onClick={remove}>
-            このターンを削除
+        <span className="qc-head-right">
+          <button className="mini" onClick={onAdd}>
+            ＋このWaveにターンを追加
           </button>
-        )}
+          {count > 1 && (
+            <button className="mini danger" onClick={remove}>
+              このターンを削除
+            </button>
+          )}
+          <small className="muted">★{r.stars}</small>
+        </span>
       </h4>
 
       <div className={`qc-board ${mcSkills.length ? 'with-mc' : ''}`}>

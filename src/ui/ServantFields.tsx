@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../data/atlasTypes'
 import { getServant } from '../data/atlas'
 import { latestSkills } from '../engine/parse'
+import { describeAmounts, tipText } from '../engine/describe'
 import { SPACE_ERESH_ID, type ServantEntry } from '../store'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
@@ -58,12 +59,14 @@ export function ServantFields({
   const skills = loaded ? latestSkills(loaded.skills, loaded.id, e.skillIds) : []
   const appends = loaded ? [...loaded.appendPassive].sort((x, y) => x.num - y.num) : []
   const icon = (s?: NiceSkill) =>
-    s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" data-tip={`${s.name}${s.detail ? `\n${s.detail}` : ''}`} />
+    s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" />
   /** アイコンを出すときは、アイコンと入力欄を 1 組にする */
-  const withIcon = (key: number, s: NiceSkill | undefined, input: ReactNode) =>
+  const withIcon = (key: number, s: NiceSkill | undefined, level: number, input: ReactNode) =>
     icons ? (
       <span key={key} className="icon-field">
-        {icon(s)}
+        <span className="icon-tip" data-tip={s ? tipText(s.name, s.detail, describeAmounts(s.functions, level || 1)) : undefined}>
+          {icon(s)}
+        </span>
         {input}
       </span>
     ) : (
@@ -119,9 +122,9 @@ export function ServantFields({
         </div>
       </div>
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
-        <span className="field" title="スキルレベル（- = 未開放）。数字を上下にドラッグして変えます">
+        <span className="field" title={icons ? undefined : 'スキルレベル（- = 未開放）。数字を上下にドラッグして変えます'}>
           <span className="field-label">スキル</span>
-          {e.skills.map((lv, i) => withIcon(i, skills[i], (
+          {e.skills.map((lv, i) => withIcon(i, skills[i], lv, (
             <WheelNumber
               key={i}
               value={lv}
@@ -130,6 +133,7 @@ export function ServantFields({
               format={skillText}
               loopFrom={1}
               title={`スキル${i + 1}`}
+              stepper={icons}
               onChange={(v) => {
                 const skills = [...e.skills] as ServantEntry['skills']
                 skills[i] = v
@@ -138,16 +142,18 @@ export function ServantFields({
             />
           )))}
         </span>
-        <span className="field np-field" title="宝具レベル。数字を上下にドラッグして変えます">
+        <span className="field np-field" title={icons ? undefined : '宝具レベル。数字を上下にドラッグして変えます'}>
           宝具
-          <WheelNumber value={e.npLevel} min={1} max={5} title="宝具レベル" onChange={(v) => onPatch({ npLevel: v })} />
+          <span className={icons ? 'icon-field' : undefined}>
+            <WheelNumber value={e.npLevel} min={1} max={5} title="宝具レベル" stepper={icons} onChange={(v) => onPatch({ npLevel: v })} />
+          </span>
         </span>
       </div>
       {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
-        <span className="field" title="アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます">
+        <span className="field" title={icons ? undefined : 'アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます'}>
           <span className="field-label">アペンド</span>
-          {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, (
+          {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, lv, (
             <WheelNumber
               key={i}
               value={lv}
@@ -156,6 +162,7 @@ export function ServantFields({
               format={skillText}
               loopFrom={1}
               title={`アペンド${i + 1}`}
+              stepper={icons}
               onChange={(v) => {
                 const appends = [...e.appends] as ServantEntry['appends']
                 appends[i] = v

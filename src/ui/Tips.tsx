@@ -1,9 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /** data-tip を持つ要素にマウスを当てると説明を出す（指の操作では出さない）。delay はミリ秒 */
 export function Tips({ delay }: { delay: number }) {
-  const [tip, setTip] = useState<{ text: string; x: number; y: number; above: boolean } | null>(null)
+  const [tip, setTip] = useState<{ text: string; rect: DOMRect } | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // 幅は中の一番長い行に合わせるので、出してから大きさを測って画面内に置く
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !tip) return
+    const { rect } = tip
+    const below = rect.bottom + 4
+    el.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - el.offsetWidth - 8))}px`
+    el.style.top = `${below + el.offsetHeight <= window.innerHeight - 8 ? below : Math.max(8, rect.top - 4 - el.offsetHeight)}px`
+  }, [tip])
   useEffect(() => {
     let current: Element | null = null
     let timer = 0
@@ -20,11 +30,7 @@ export function Tips({ delay }: { delay: number }) {
       hide()
       if (!el) return
       current = el
-      const show = () => {
-        const r = el.getBoundingClientRect()
-        const above = r.bottom > window.innerHeight * 0.6
-        setTip({ text: el.getAttribute('data-tip')!, x: Math.max(8, Math.min(r.left, window.innerWidth - 288)), y: above ? r.top - 4 : r.bottom + 4, above })
-      }
+      const show = () => setTip({ text: el.getAttribute('data-tip')!, rect: el.getBoundingClientRect() })
       if (delay) timer = window.setTimeout(show, delay)
       else show()
     }
@@ -40,7 +46,7 @@ export function Tips({ delay }: { delay: number }) {
   }, [delay])
   if (!tip) return null
   return createPortal(
-    <div className="qc-tip" role="tooltip" style={{ left: tip.x, top: tip.y, transform: tip.above ? 'translateY(-100%)' : undefined }}>
+    <div ref={box} className="qc-tip" role="tooltip">
       {tip.text}
     </div>,
     document.body,

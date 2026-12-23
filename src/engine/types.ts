@@ -140,6 +140,8 @@ export interface SkillSpec {
   name: string
   /** 効果の説明文（画面に出すだけ） */
   detail?: string
+  /** 効果量の文（画面に出すだけ） */
+  amounts?: string[]
   /** スキルのアイコン（Atlas の画像 URL） */
   icon?: string
   cooldown: number
@@ -157,6 +159,7 @@ export interface SkillSpec {
 
 export interface NpSpec {
   name: string
+  amounts?: string[]
   /** 効果の説明文（画面に出すだけ） */
   detail?: string
   card: CardType
