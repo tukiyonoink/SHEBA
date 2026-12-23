@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
-import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel } from '../engine/parse'
+import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, ceAtk } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
 import { defaultNpLevel } from '../seed'
 import { newServantEntry } from '../store'
@@ -312,19 +312,24 @@ function Party({
   /** 装備中の礼装の凸数とレベル */
   const ceInputs = (m: SavedMember) => {
     const e = equip(m.ce)
-    const caps = e && ceLevelCaps(e)
-    if (!m.ce || !e || !caps) return null
+    if (!m.ce || !e) return null
+    const caps = ceLevelCaps(e)
     const limit = m.ce.limit ?? (m.ce.mlb ? 4 : 0)
     const level = m.ce.level ?? defaultCeLevel(e, m.ce.mlb)
     const set = (n: number, lv: number) => patchMember(m.entry.uid, (x) => ({ ...x, ce: x.ce && { ...x.ce, limit: n, mlb: n === 4, level: lv } }))
     return (
       <div className="qc-ce-row">
         <span className="muted">礼装</span>
-        <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
-        <label>
-          Lv
-          <NumberInput value={level} min={1} max={caps[4]} width={52} title="概念礼装のレベル" onChange={(v) => set(Math.max(limit, ceLimitForLevel(e, v)), v)} />
-        </label>
+        {caps && (
+          <>
+            <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
+            <label>
+              Lv
+              <NumberInput value={level} min={1} max={caps[4]} width={52} title="概念礼装のレベル" onChange={(v) => set(Math.max(limit, ceLimitForLevel(e, v)), v)} />
+            </label>
+          </>
+        )}
+        <span className="qc-atk">ATK {ceAtk(e, limit === 4, level).toLocaleString()}</span>
       </div>
     )
   }

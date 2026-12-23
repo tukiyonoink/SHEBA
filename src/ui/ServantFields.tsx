@@ -3,7 +3,8 @@ import type { BasicServant, NiceSkill } from '../data/atlasTypes'
 import { getServant } from '../data/atlas'
 import { latestSkills } from '../engine/parse'
 import { skillTip } from '../engine/describe'
-import { SPACE_ERESH_ID, type ServantEntry } from '../store'
+import { GRAND_ATK, SPACE_ERESH_ID, type ServantEntry } from '../store'
+import { FouInput } from './FouInput'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
 import { appmediaSearchUrl } from './links'
@@ -75,6 +76,9 @@ export function ServantFields({
   // 情報欄（icons）は、レベルを名前の横に置き、霊基・宝具タイプ・絆・グランドを「その他」にまとめる
   const [more, setMore] = useState(false)
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
+  /** いまのレベル・フォウ・グランドでの ATK（礼装は含まない） */
+  const baseAtk = loaded?.atkGrowth[Math.min(Math.max(e.level, 1), loaded.atkGrowth.length) - 1]
+  const atk = baseAtk === undefined ? undefined : baseAtk + e.fou + (e.grand ? GRAND_ATK : 0)
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
   const presetButtons = () =>
     levelPresets.map((lv) => (
@@ -136,6 +140,7 @@ export function ServantFields({
           <div className="svt-card-sub">
             <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>
             {!icons && levelInput}
+            {icons && atk !== undefined && <span className="qc-atk">ATK {atk.toLocaleString()}</span>}
             {icons && <span className="field">{presetButtons()}</span>}
           </div>
           {icons && ceRow}
@@ -194,10 +199,10 @@ export function ServantFields({
       </div>
       {e.grand && otherGrand && <p className="error">グランドにできるのは 1 騎だけです（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
-        <label>
+        <span className="field">
           ATKフォウ
-          <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />
-        </label>
+          {icons ? <FouInput value={e.fou} onChange={(v) => onPatch({ fou: v })} /> : <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />}
+        </span>
         {!icons && special}
         <label
           title={`宝具演出の秒数。空欄なら表の値（無ければ設定の既定値）を使います。${

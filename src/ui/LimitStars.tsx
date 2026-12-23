@@ -1,7 +1,9 @@
 // 礼装の凸数（0〜4）を、ゲームと同じ 4 つの星で表示・入力する。
 // 星の上を左右にスワイプ（ドラッグ）すると、指のある星までが点く（いちばん左の星より左なら 0）。
-// タップは、その星までを点ける。点いている一番右の星をタップするとその星を消す。
+// タップは、その星までを点ける。点いている一番右の星をタップするとすべて消える。
 import { useRef } from 'react'
+import starOff from '../assets/star-off.png'
+import starOn from '../assets/star-on.png'
 
 export function LimitStars({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const ref = useRef<HTMLSpanElement>(null)
@@ -49,9 +51,9 @@ export function LimitStars({ value, onChange }: { value: number; onChange: (v: n
         const d = drag.current
         drag.current = null
         if (!d || d.moved) return
-        // タップ：その星まで点ける。点いている一番右の星なら消す
+        // タップ：その星まで点ける。点いている一番右の星ならすべて消す
         const n = starAt(ev.clientX)
-        set(n === value ? Math.max(0, n - 1) : n)
+        set(n === value ? 0 : n)
       }}
       onPointerCancel={() => {
         drag.current = null
@@ -65,7 +67,7 @@ export function LimitStars({ value, onChange }: { value: number; onChange: (v: n
     >
       {[1, 2, 3, 4].map((i) => (
         <span key={i} className={`limit-star ${i <= value ? 'lit' : ''}`}>
-          ★
+          <img src={i <= value ? starOn : starOff} alt="" draggable={false} />
         </span>
       ))}
       <small className="limit-text">{value === 4 ? '限凸' : `${value}凸`}</small>
