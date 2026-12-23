@@ -97,6 +97,10 @@ export interface Settings {
   timeLimitSec: number
   /** 全件探索の制限時間（分。既定 10） */
   exhaustiveLimitMin: number
+  /** 全件探索 v2：宝具威力ランキングで使う上位の数（既定 30。0 = 全員） */
+  v2NpTop?: number
+  /** 全件探索 v2：カード威力ランキングで使う上位の数（通常カードを使う設定のとき。既定 30。0 = 全員） */
+  v2CardTop?: number
   /** 解が無いとき、自動で追加探索（許容育成まで上げて探す）を行う */
   autoExtra?: boolean
   /** 追加探索で、乱数 1.0 の場合も探す */

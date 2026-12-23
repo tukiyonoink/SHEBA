@@ -122,7 +122,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
     void loadLast().then(setLastSaved)
   }, [])
 
-  const start = async (exhaustive: boolean, presetSize?: number, extra = false, resume = false, step = false) => {
+  const start = async (exhaustive: boolean, presetSize?: number, extra = false, resume = false, step = false, v2 = false) => {
     setError('')
     setStepInfo(null)
     setStepLog([])
@@ -146,7 +146,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
       const prepared = await prepareSearch(presetSize ? debugPresetState(state, presetSize) : state, setStatus)
       const input: SearchInput = {
         ...prepared,
-        settings: { ...prepared.settings, exhaustive, trace: trace || !!presetSize, ...(step ? { stepMode: true } : {}), ...(extra ? { extraOnly: true, autoExtra: false } : {}) },
+        settings: { ...prepared.settings, exhaustive, ...(v2 ? { exhaustiveV2: true } : {}), trace: trace || !!presetSize, ...(step ? { stepMode: true } : {}), ...(extra ? { extraOnly: true, autoExtra: false } : {}) },
         ...(extra && sortedRef.current[0] ? { knownBest: sortedRef.current[0].metrics } : {}),
       }
       if (input.owned.length + input.supports.length === 0) throw new Error('サーヴァントが登録されていません')
@@ -207,6 +207,8 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
             damage: ps.reduce((n, p) => n + (p.cuts?.damage ?? 0), 0),
             supply: ps.reduce((n, p) => n + (p.cuts?.supply ?? 0), 0),
             db: ps.reduce((n, p) => n + (p.cuts?.db ?? 0), 0),
+            attacker: ps.reduce((n, p) => n + (p.cuts?.attacker ?? 0), 0),
+            assign: ps.reduce((n, p) => n + (p.cuts?.assign ?? 0), 0),
           },
         }
       }
@@ -255,7 +257,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
                   setLastSaved(undefined)
                 }
               }
-              setStatus(`${extra ? '追加探索' : exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
+              setStatus(`${extra ? '追加探索' : v2 ? '全件探索 v2' : exhaustive ? '全件探索' : '探索'}${cut ? '：時間切れ（未完了）' : '完了'}（${(agg.elapsedMs / 1000).toFixed(1)} 秒・${count} 並列）`)
               stopWorkers()
             }
           } else if (m.type === 'step') {
@@ -271,7 +273,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
         }
         worker.postMessage({ ...input, shard: { index, count }, ...(saved ? { resume: { done: [...doneKeys] } } : {}) })
       })
-      setStatus(step ? 'ステップ実行中…' : `${extra ? '追加探索' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
+      setStatus(step ? 'ステップ実行中…' : `${extra ? '追加探索' : v2 ? '全件探索 v2' : exhaustive ? '全件探索' : '簡易探索'}中…（${count} 並列）`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setRunning(false)
@@ -310,6 +312,9 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
           </button>
           <button onClick={() => start(true)} disabled={running} title="時間をかけて、条件に合う編成を取りこぼさずに調べます">
             全件探索
+          </button>
+          <button onClick={() => start(true, undefined, false, false, false, true)} disabled={running} title="仕様書（search-logic-v2）に沿った別の全件探索です。使うサーヴァントを宝具威力・カード威力の上位に絞り、3〜6 騎の組み合わせをすべて作って、足切り → 前衛と控えの並び → 突破担当 → 手順の順に調べます">
+            全件探索 v2
           </button>
           {!running && lastSaved && (
             <button onClick={() => start(true, undefined, false, true)} title="前回の全件探索の途中経過（調べ終えた編成と見つかった解）から続けます。入力が変わっていたときは最初からになります">
@@ -421,8 +426,8 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
             {progress.cuts && (
               <>
                 <br />
-                足切り（落とした組）：コスト {progress.cuts.cost.toLocaleString()}・ 火力不足 {progress.cuts.damage.toLocaleString()}・ NP
-                不足 {progress.cuts.supply.toLocaleString()}{progress.cuts.db ? `・宝具火力 DB ${progress.cuts.db.toLocaleString()}` : ''}
+                足切り（落とした組）：コスト {progress.cuts.cost.toLocaleString()}・ {progress.cuts.attacker !== undefined ? `攻撃役の不在 ${progress.cuts.attacker.toLocaleString()}・ ` : ''}火力不足 {progress.cuts.damage.toLocaleString()}・ NP
+                不足 {progress.cuts.supply.toLocaleString()}{progress.cuts.assign ? `・突破担当を割り当てられない ${progress.cuts.assign.toLocaleString()}` : ''}{progress.cuts.db ? `・宝具火力 DB ${progress.cuts.db.toLocaleString()}` : ''}
               </>
             )}
           </p>

@@ -152,6 +152,14 @@ export function SettingsTab({
             全件探索の制限時間（分）
             <NumberInput value={s.exhaustiveLimitMin ?? 10} min={1} max={1440} width={72} onChange={(v) => set({ exhaustiveLimitMin: v })} />
           </label>
+          <label title="全件探索 v2：宝具威力ランキングの上位から使う騎の数。補助宝具を持つ騎とサポートは順位によらず使います。0 なら全員">
+            全件探索 v2：宝具威力の上位（0 = 全員）
+            <NumberInput value={s.v2NpTop ?? 30} min={0} max={500} width={72} onChange={(v) => set({ v2NpTop: v })} />
+          </label>
+          <label title="全件探索 v2：カード威力ランキングの上位から使う騎の数（通常カードを使う設定のときだけ）。0 なら全員">
+            全件探索 v2：カード威力の上位（0 = 全員）
+            <NumberInput value={s.v2CardTop ?? 30} min={0} max={500} width={72} onChange={(v) => set({ v2CardTop: v })} />
+          </label>
           <label title="探索を分けて同時に動かす数。0 なら端末に合わせて自動（パソコンは論理スレッド数 − 4、スマホは最大 3）">
             並列数（0 = 自動）
             <NumberInput value={s.workers ?? 0} min={0} max={32} width={64} onChange={(v) => set({ workers: v })} />

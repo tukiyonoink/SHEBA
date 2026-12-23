@@ -1,6 +1,7 @@
 // 探索は重いので Web Worker で実行し、見つかった結果を順次メインスレッドに送る。
 // ステップ実行（settings.stepMode）のときは、探索の区切り（StepEvent）で止まり、メインスレッドの `next` を受けて続きを進める。
 import { STEP_PHASES, searchParties } from './engine/search'
+import { searchPartiesV2 } from './engine/exhaustiveV2'
 import type { NearMiss, SearchInput, SearchProgress, Solution, StepInfo, Suggestion } from './engine/search'
 import type { TraceBatch } from './engine/trace'
 
@@ -19,7 +20,7 @@ export type WorkerMessage =
 export type StepMode = 'step' | 'phase' | 'all' | number
 export type WorkerCommand = { cmd: 'next'; mode: StepMode }
 
-let gen: ReturnType<typeof searchParties> | null = null
+let gen: ReturnType<typeof searchParties> | ReturnType<typeof searchPartiesV2> | null = null
 let lastPhase = 0
 
 const advance = (mode: StepMode) => {
@@ -64,7 +65,7 @@ self.onmessage = (ev: MessageEvent<SearchInput | WorkerCommand>) => {
   const input = data
   // 探索木の記録（デバッグ）は、Worker の中で送り先を付ける（関数はメインスレッドから渡せない）
   if (input.settings.trace) input.onTrace = (batch) => postMessage({ type: 'trace', batch } satisfies WorkerMessage)
-  gen = searchParties(input)
+  gen = input.settings.exhaustiveV2 ? searchPartiesV2(input) : searchParties(input)
   lastPhase = 0
   // ステップ実行なら最初の区切りまで、そうでなければ最後まで
   advance(input.settings.stepMode ? 'step' : 'all')

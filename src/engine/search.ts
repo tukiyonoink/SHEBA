@@ -71,6 +71,14 @@ export interface SearchSettings extends SimOptions {
   ceOverCount?: boolean
   /** 仮想礼装（ATK・開始時 NP だけで効果は自由）で解けるかを、所持礼装より先に調べる。省略 = 使う */
   virtualCe?: boolean
+  /** 全件探索 v2（Notion の仕様書 search-logic-v2 に沿った別実装）を使う。`exhaustive` も一緒に立てる */
+  exhaustiveV2?: boolean
+  /** v2：宝具威力ランキングで使う上位の騎の数（既定 30。0 = 全員） */
+  v2NpTop?: number
+  /** v2：カード威力ランキングで使う上位の騎の数（通常カードを使う設定のときだけ。既定 30。0 = 全員） */
+  v2CardTop?: number
+  /** v2：編成の人数の上限（3〜6。既定 6） */
+  v2MaxSize?: number
 }
 
 export interface CePoolEntry {
@@ -168,12 +176,12 @@ export interface SearchProgress {
   /** 全件探索が制限時間に達して打ち切られた（未完了） */
   timedOut?: boolean
   /** 足切りで落とした編成の数（理由別）。全件探索で、解が無いことの確認に使う */
-  cuts?: { cost: number; damage: number; supply: number; db?: number }
+  cuts?: { cost: number; damage: number; supply: number; db?: number; attacker?: number; assign?: number }
 }
 
 const EPS = 1e-9
 
-function isDamageBuff(e: Effect): boolean {
+export function isDamageBuff(e: Effect): boolean {
   return (
     e.kind === 'buff' &&
     [
@@ -193,7 +201,7 @@ function isDamageBuff(e: Effect): boolean {
     ].includes(e.buffType)
   )
 }
-function isGaugeEffect(e: Effect): boolean {
+export function isGaugeEffect(e: Effect): boolean {
   return e.kind === 'gainNp' || e.kind === 'mulNp' || (e.kind === 'buff' && e.buffType === 'upDropnp')
 }
 
@@ -256,7 +264,7 @@ function upperBoundRatio(
 }
 
 /** 宝具を撃たずに通常カード 3 枚＋Extra Attack で、その wave を倒せる見込みがあるか（全スキル・最強礼装の上限チェック） */
-function cardUpperBound(party: UnitSpec[], actor: number, wave: number, input: SearchInput, virtualCe: CeSpec): boolean {
+export function cardUpperBound(party: UnitSpec[], actor: number, wave: number, input: SearchInput, virtualCe: CeSpec): boolean {
   if (actor < 0) return false
   const plan: Plan = { units: party, ces: party.map((_, i) => (i === actor ? virtualCe : null)), mc: null, npOrder: [], skillUses: [] }
   const b = new Battle(plan, input.quest, input.rel, { ...input.settings, allowStar: false })
@@ -321,7 +329,7 @@ function buildNpDb(input: SearchInput, ok: Map<UnitSpec, boolean[]>, margin: Map
 }
 
 /** 礼装プールから、上限チェック用に「ATK 最大・各効果の最大値」を合成した仮想礼装を作る */
-function makeVirtualCe(pool: CeSpec[]): CeSpec {
+export function makeVirtualCe(pool: CeSpec[]): CeSpec {
   const best = new Map<string, Effect>()
   let atk = 0
   for (const ce of pool) {
@@ -383,7 +391,7 @@ export function ceDominates(y: CeSpec, x: CeSpec): boolean {
   return strict || y.key < x.key
 }
 
-function* combinations<T>(arr: T[], k: number, start = 0, acc: T[] = []): Generator<T[]> {
+export function* combinations<T>(arr: T[], k: number, start = 0, acc: T[] = []): Generator<T[]> {
   if (acc.length === k) {
     yield [...acc]
     return
@@ -410,7 +418,7 @@ function skillKey(u: SkillUse) {
   return `${u.turn}:${u.actor}:${u.slot}:${u.target ?? ''}`
 }
 
-function planSignature(p: Plan): string {
+export function planSignature(p: Plan): string {
   const units = p.units.map((u, i) => `${u.key}|${p.ces[i]?.key ?? '-'}`)
   const uses = [...p.skillUses].map(skillKey).sort()
   const brave = (p.brave ?? []).map((b) => (b ? 1 : 0)).join('')
@@ -428,13 +436,13 @@ export function planCost(p: Pick<Plan, 'units' | 'ces'>): number {
   return c
 }
 
-function unitsCost(units: UnitSpec[]): number {
+export function unitsCost(units: UnitSpec[]): number {
   let c = 0
   for (const u of units) if (!u.isSupport) c += u.cost ?? 0
   return c
 }
 
-function costLimit(settings: SearchSettings): number {
+export function costLimit(settings: SearchSettings): number {
   return settings.maxCost && settings.maxCost > 0 ? settings.maxCost : Infinity
 }
 
@@ -576,7 +584,7 @@ export function compareSolutions(a: Metrics, b: Metrics, criteria: Criterion[]):
   return 0
 }
 
-function ocOf(plan: Plan): SkillUse | undefined {
+export function ocOf(plan: Plan): SkillUse | undefined {
   return plan.skillUses.find((u) => u.swapIn !== undefined)
 }
 
@@ -1339,9 +1347,9 @@ export class Planner {
  * swap は「その wave の頭にオーダーチェンジする」指定。ubOk(actor, wave, state) は上限チェック。
  */
 /** wave ごとの宝具担当。宝具を撃たない wave は空にして、通常カードで攻撃する騎を cards に持つ */
-type NpAssign = number[][] & { cards?: (number | null)[] }
+export type NpAssign = number[][] & { cards?: (number | null)[] }
 
-interface SLeave {
+export interface SLeave {
   /** スキルを使うターン（0 始まり）と、使う騎 */
   useWave: number
   actor: number
@@ -1357,7 +1365,7 @@ interface SLeave {
   choose?: boolean
 }
 
-function npAssignments(
+export function npAssignments(
   party: UnitSpec[],
   input: SearchInput,
   swap: { wave: number; out: number; inn: number } | null,
@@ -1370,20 +1378,29 @@ function npAssignments(
   cardOk?: (actor: number, wave: number, st: FrontState) => boolean,
   /** そのターンのスキルで、ターンの終わりに外れる騎（クロエ S2・ハベトロット S3 など） */
   sleaves: SLeave[] = [],
+  /** 最後まで前衛に出ない騎がいる並びは捨てる（少人数の編成と同じ結果になるため） */
+  requireAll = false,
 ): NpAssign[] {
   const waves = input.quest.waves
   const out: NpAssign[] = []
+  /** これまでの wave で前衛にいた騎の延べ回数（requireAll 用） */
+  const everFront = new Array<number>(party.length).fill(0)
   /** wave ごとの通常カード担当（宝具を撃つ wave は null） */
   const cardsAcc: (number | null)[] = []
   const rec = (w: number, st: FrontState, acc: number[][]) => {
     if (out.length > limit) return
     if (w === waves.length) {
+      if (requireAll && everFront.some((n) => n === 0)) return
       const o: NpAssign = acc.map((x) => [...x])
       if (cardsAcc.some((c) => c !== null)) o.cards = [...cardsAcc]
       out.push(o)
       return
     }
     const cur = swap && swap.wave === w ? applySwap(st, swap.out, swap.inn) : st
+    // オダチェンで下げる騎も、そのターンの前半（入れ替え前）は前衛にいたので、前衛に出たものとして数える
+    const entered = [...new Set([...st.front, ...cur.front])]
+    for (const i of entered) everFront[i]++
+    try {
     // スキルを使う騎は使うターンに、外れる騎は外れるターンに、前衛にいる必要がある
     if (sleaves.some((x) => (x.useWave === w && !cur.front.includes(x.actor)) || (x.dueWave === w && !cur.front.includes(x.unit)))) return
     const lv = sleaves.filter((x) => x.dueWave === w)
@@ -1435,6 +1452,9 @@ function npAssignments(
         acc.pop()
         cardsAcc.pop()
       }
+    } finally {
+      for (const i of entered) everFront[i]--
+    }
   }
   rec(0, initialFront(party.length), [])
   const count = (a: number[][]) => a.reduce((s, x) => s + x.length, 0)
@@ -1448,7 +1468,7 @@ const ENUM_SHARE = 0.12
 const REGULAR_SHARE = 0.35
 
 /** 支援役の効果を「各種類の最大値」で合成した仮想の騎。どんな支援を受けても勝てない攻撃役を除くために使う */
-function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
+export function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
   const best = new Map<string, Effect>()
   for (const u of pool) {
     const effects = [...u.skills.flatMap((s) => s.effects), ...u.passives]
@@ -1478,7 +1498,7 @@ function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
 }
 
 /** スキルを waves ターンのあいだに使える回数の上限 */
-const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1
+export const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1
 
 /**
  * 宝具 1 回で、敵 1 体に当たったときの NP 獲得の上限（10000 = 100%）。
@@ -1535,7 +1555,7 @@ function npRefundBound(party: UnitSpec[], u: UnitSpec, input: SearchInput, withC
  * 返すのは 供給/必要 の最小値（1 未満なら不成立。Buster 担当がいなければ Infinity）。
  * （Arts / Quick は宝具の NP 獲得の目安を足す）
  */
-function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, ceGain: number, only?: number): number {
+export function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, ceGain: number, only?: number): number {
   const waves = input.quest.waves.length
   const uses = new Map<number, number>()
   const cardWaves = (npOrder.cards ?? []).filter((c) => c !== null && c !== undefined).length
@@ -1615,7 +1635,7 @@ function gaugeDeficit(party: UnitSpec[], npOrder: NpAssign, input: SearchInput, 
   return Math.max(0, Math.round((1 - s) * GAUGE_FULL * n))
 }
 
-const relevantSkillScore = (u: UnitSpec) =>
+export const relevantSkillScore = (u: UnitSpec) =>
   u.skills.reduce((n, s) => n + (s.relevant ? s.effects.filter((e) => isDamageBuff(e) || isGaugeEffect(e)).length : 0), 0)
 
 function choose2(n: number) {
@@ -1633,13 +1653,15 @@ function withUnit(base: Plan, i: number, unit: UnitSpec): Plan {
  * - 見つかった上位の編成を 1 騎だけ強化すると、評価が良くなるか
  * - 見つからなかったときは、乱数を 1.0 にすれば倒せる編成があるか
  */
-function* suggest(
+export function* suggest(
   input: SearchInput,
   planner: Planner,
   solutions: Solution[],
   deadline: number,
   started: number,
   extraOnly = false,
+  /** 強化版で探し直すときの探索（既定は従来の searchParties。全件探索 v2 は自分の探索を渡す） */
+  runner: (i: SearchInput) => Iterable<unknown> = searchParties,
 ): Generator<Suggestion> {
   const ups = input.upgrades
   const { settings } = input
@@ -1696,7 +1718,8 @@ function* suggest(
     }
     const upFound: Solution[] = []
     const upSeen = new Set<string>()
-    for (const r of searchParties(upInput)) {
+    for (const r0 of runner(upInput)) {
+      const r = r0 as Solution
       if ('plan' in r && !('changes' in r) && !upSeen.has(r.signature)) {
         upSeen.add(r.signature)
         upFound.push(r)
@@ -1777,7 +1800,10 @@ function* suggest(
       settings: { ...settings, trace: false, extraOnly: false, randomRate: 1, timeLimitMs: Math.max(1000, settings.timeLimitMs * 0.15), exhaustiveLimitMs: Math.max(1000, (settings.exhaustiveLimitMs ?? 600_000) * 0.15), maxResults: 3 },
     }
     const found: Solution[] = []
-    for (const r of searchParties(alt)) if ('plan' in r && !('changes' in r)) found.push(r)
+    for (const r0 of runner(alt)) {
+      const r = r0 as Solution
+      if ('plan' in r && !('changes' in r)) found.push(r)
+    }
     found.sort((x, y) => compareSolutions(x.metrics, y.metrics, settings.criteria))
     for (const sol of found.slice(0, 3)) {
       const g = emit('found', ['乱数を 1.0（平均）にする'], sol.plan, sol.sim)
@@ -1787,7 +1813,7 @@ function* suggest(
 }
 
 /** 惜しい編成：集めた「惜しかった編成」から、全スキルを使った場合の最良の形を作り、進み具合の高い順に上位を返す */
-function* nearMisses(input: SearchInput, planner: Planner, limit: number, extraBases: Plan[] = [], assignsOf?: (units: UnitSpec[]) => NpAssign[]): Generator<NearMiss> {
+export function* nearMisses(input: SearchInput, planner: Planner, limit: number, extraBases: Plan[] = [], assignsOf?: (units: UnitSpec[]) => NpAssign[]): Generator<NearMiss> {
   const { settings } = input
   const nears = [...planner.nears].sort((a, b) => b.progress - a.progress)
   const seen = new Set<string>()

@@ -137,6 +137,8 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
       punchSeconds: state.settings.punchSeconds,
       timeLimitMs: state.settings.timeLimitSec * 1000,
       exhaustiveLimitMs: (state.settings.exhaustiveLimitMin ?? 10) * 60_000,
+      v2NpTop: state.settings.v2NpTop ?? 30,
+      v2CardTop: state.settings.v2CardTop ?? 30,
       maxResults: state.settings.maxResults,
       criteria: state.settings.criteria,
       allowOrderChange: state.settings.allowOrderChange,
