@@ -279,15 +279,6 @@ function Party({
     if (picking !== 'new') setOpen(uid)
     setPicking(null)
   }
-  const move = (uid: string, d: number) =>
-    setSaved((s) => {
-      const list = [...s.members]
-      const i = list.findIndex((m) => m.entry.uid === uid)
-      const j = i + d
-      if (i < 0 || j < 0 || j >= list.length) return s
-      ;[list[i], list[j]] = [list[j], list[i]]
-      return { ...s, members: list }
-    })
   const setCe = (ce: SavedCe | null) => {
     if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
     setCePicking(null)
@@ -314,13 +305,6 @@ function Party({
   const editor = (m: SavedMember) => (
     <div className="qc-editor">
       <div className="qc-row">
-        <button onClick={() => setPicking(m.entry.uid)}>サーヴァントを選び直す</button>
-        <button className="mini" onClick={() => move(m.entry.uid, -1)}>
-          ← 前へ
-        </button>
-        <button className="mini" onClick={() => move(m.entry.uid, 1)}>
-          後ろへ →
-        </button>
         <label>
           <input type="checkbox" checked={m.support} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, support: ev.target.checked }))} />
           サポート
@@ -336,26 +320,21 @@ function Party({
         servant={basic(m.entry.svtId)}
         defaultNpSeconds={state.settings.defaultNpSeconds}
         showVariants
+        icons
+        onFaceClick={() => setPicking(m.entry.uid)}
+        underFace={
+          <span className="ce-wrap">
+            <button className="qc-ce" data-tip={equip(m.ce)?.name ?? '概念礼装を選ぶ'} onClick={() => setCePicking(m.entry.uid)}>
+              {equip(m.ce)?.face ? <img className="ce-img" src={equip(m.ce)!.face} alt={equip(m.ce)!.name} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
+            </button>
+            {m.ce?.mlb && <span className="ce-star">★</span>}
+          </span>
+        }
         onPatch={(p) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, ...p } }))}
         onDelete={() => {
           setSaved((s) => ({ ...s, turns: dropUnit(s.turns, m.entry.uid), members: s.members.filter((x) => x.entry.uid !== m.entry.uid) }))
           setOpen(null)
         }}
-        ceRow={
-          <div className="qc-row">
-            <strong>概念礼装</strong>
-            <button className="ce-chip-btn" onClick={() => setCePicking(m.entry.uid)}>
-              {equip(m.ce) ? (
-                <>
-                  <Face src={equip(m.ce)!.face} size={28} />
-                  {equip(m.ce)!.name}
-                </>
-              ) : (
-                '礼装を選ぶ…'
-              )}
-            </button>
-          </div>
-        }
       />
       {side && <ServantInfo key={m.entry.uid} svtId={m.entry.svtId} entry={m.entry} />}
     </div>

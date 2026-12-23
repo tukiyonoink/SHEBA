@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
-import type { BasicServant } from '../data/atlasTypes'
+import type { BasicServant, NiceSkill } from '../data/atlasTypes'
+import { getServant } from '../data/atlas'
+import { latestSkills } from '../engine/parse'
 import { SPACE_ERESH_ID, type ServantEntry } from '../store'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
-import { CLASS_LABEL, Face, NumberInput } from './common'
+import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
 import { appmediaSearchUrl } from './links'
 import { VariantSelect } from './VariantSelect'
 import { WheelNumber } from './WheelNumber'
@@ -27,6 +29,9 @@ export function ServantFields({
   otherGrand,
   showVariants,
   ceRow,
+  icons,
+  onFaceClick,
+  underFace,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -41,13 +46,48 @@ export function ServantFields({
   showVariants?: boolean
   /** 概念礼装を選ぶ行（枠の中の最後に出す） */
   ceRow?: ReactNode
+  /** スキル・アペンドの入力欄の横にアイコンを出す */
+  icons?: boolean
+  /** 顔画像を押したとき（サーヴァントの入れ替え） */
+  onFaceClick?: () => void
+  /** 顔画像の下に置くもの（概念礼装） */
+  underFace?: ReactNode
 }) {
+  const svt = useAsync(async () => (icons ? getServant(e.svtId) : undefined), [icons, e.svtId])
+  const loaded = svt.data?.id === e.svtId ? svt.data : undefined
+  const skills = loaded ? latestSkills(loaded.skills, loaded.id, e.skillIds) : []
+  const appends = loaded ? [...loaded.appendPassive].sort((x, y) => x.num - y.num) : []
+  const icon = (s?: NiceSkill) =>
+    s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" data-tip={`${s.name}${s.detail ? `\n${s.detail}` : ''}`} />
+  /** アイコンを出すときは、アイコンと入力欄を 1 組にする */
+  const withIcon = (key: number, s: NiceSkill | undefined, input: ReactNode) =>
+    icons ? (
+      <span key={key} className="icon-field">
+        {icon(s)}
+        {input}
+      </span>
+    ) : (
+      input
+    )
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
   return (
     <div className="svt-card">
       <div className="svt-card-head">
-        <Face src={b?.face} size={40} />
+        {onFaceClick || underFace ? (
+          <span className="svt-face-col">
+            {onFaceClick ? (
+              <button className="face-btn" aria-label="サーヴァントを入れ替える" data-tip="クリックでサーヴァントを入れ替え" onClick={onFaceClick}>
+                <Face src={b?.face} size={52} />
+              </button>
+            ) : (
+              <Face src={b?.face} size={52} />
+            )}
+            {underFace}
+          </span>
+        ) : (
+          <Face src={b?.face} size={40} />
+        )}
         <div className="svt-card-title">
           <div className="svt-card-name">
             {b ? (
@@ -78,10 +118,10 @@ export function ServantFields({
           </div>
         </div>
       </div>
-      <div className="svt-card-row">
+      <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title="スキルレベル（- = 未開放）。数字を上下にドラッグして変えます">
-          スキル
-          {e.skills.map((lv, i) => (
+          <span className="field-label">スキル</span>
+          {e.skills.map((lv, i) => withIcon(i, skills[i], (
             <WheelNumber
               key={i}
               value={lv}
@@ -96,7 +136,7 @@ export function ServantFields({
                 onPatch({ skills })
               }}
             />
-          ))}
+          )))}
         </span>
         <span className="field np-field" title="宝具レベル。数字を上下にドラッグして変えます">
           宝具
@@ -104,10 +144,10 @@ export function ServantFields({
         </span>
       </div>
       {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
-      <div className="svt-card-row">
+      <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title="アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます">
-          アペンド
-          {e.appends.map((lv, i) => (
+          <span className="field-label">アペンド</span>
+          {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, (
             <WheelNumber
               key={i}
               value={lv}
@@ -122,7 +162,7 @@ export function ServantFields({
                 onPatch({ appends })
               }}
             />
-          ))}
+          )))}
         </span>
       </div>
       {e.grand && otherGrand && <p className="error">グランドにできるのは 1 騎だけです（{otherGrand} も指定されています）。</p>}

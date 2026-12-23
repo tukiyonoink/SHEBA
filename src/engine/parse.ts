@@ -343,7 +343,7 @@ const DEFAULT_FORM_SKILLS: Record<number, Record<number, number>> = {
 }
 
 /** スキル番号ごとの既定のスキル（優先度が最も高いもの。`override` = スキル番号 → 選んだスキル ID） */
-function latestSkills(skills: NiceSkill[], svtId?: number, override?: Record<number, number>): NiceSkill[] {
+export function latestSkills(skills: NiceSkill[], svtId?: number, override?: Record<number, number>): NiceSkill[] {
   const byNum = new Map<number, NiceSkill>()
   for (const s of skills) {
     const cur = byNum.get(s.num)

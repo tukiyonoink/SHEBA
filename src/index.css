@@ -585,3 +585,16 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-tip { position: fixed; z-index: 70; max-width: 280px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.75rem; line-height: 1.5; white-space: pre-line; pointer-events: none; }
 .qc-options { display: flex; flex-direction: column; gap: 4px; }
 .qc-options .qc-ignore { display: flex; align-items: center; gap: 4px; max-width: none; }
+/* クエスト計算の情報欄：顔の下に礼装、スキル・アペンドの横にアイコン */
+.svt-face-col { display: flex; flex-direction: column; gap: 2px; width: 52px; flex: none; align-self: flex-start; }
+.svt-face-col .ce-wrap { position: relative; left: auto; right: auto; bottom: auto; height: 22px; line-height: 0; }
+.face-btn { display: block; padding: 0; border: 0; background: none; line-height: 0; min-height: 0; }
+.icon-field { display: inline-flex; align-items: center; gap: 2px; }
+.field-icon { border-radius: 4px; flex: none; }
+.svt-card-row.with-icons { align-items: flex-end; flex-wrap: wrap; }
+.svt-card-row.with-icons > .field { flex-wrap: wrap; gap: 2px 4px; }
+.svt-card-row.with-icons > .field:not(.np-field) .field-label { flex-basis: 100%; }
+.svt-card-row.with-icons > .field:not(.np-field) { flex: 1 1 0; min-width: 0; }
+.svt-card-row.with-icons .icon-field { gap: 1px; }
+.svt-card-row.with-icons .icon-field input { width: 42px; padding-left: 3px; padding-right: 0; }
+.field-icon { width: 20px; height: 20px; }
