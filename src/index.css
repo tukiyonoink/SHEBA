@@ -431,11 +431,20 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 
 /* 手動のクエスト計算 */
 .calc-mode button { font-weight: bold; }
-.qc-party { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
-.qc-slot { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; min-height: 76px; justify-content: center; }
-.qc-slot.sub { border-style: dashed; }
-.qc-slot.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
-.qc-slot small { font-size: 0.65rem; color: var(--muted); }
+.qc-party .slot-cell { text-align: center; }
+.qc-party .slot-face.on { outline: 2px solid var(--accent); border-radius: 6px; }
+.qc-face, .qc-ce { display: block; border: 0; padding: 0; background: none; line-height: 0; border-radius: 0; min-height: 0; }
+.qc-party .ce-star { pointer-events: none; }
+.qc-party .tag { pointer-events: none; }
+.qc-empty { width: 52px; height: 52px; padding: 0; border-style: dashed; color: var(--muted); }
+.qc-mc { padding: 2px; border: 0; background: none; }
+.qc-mc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.qc-mc-list button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px; }
+.qc-mc-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+/* サーヴァント選択：クラスは 3 行 × 5 列 */
+.picker-classes .chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 320px; margin: 6px 0; }
+.picker-classes .chip { justify-content: center; }
+.svt-tile.picker-tile { border-color: transparent; }
 .qc-editor { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; text-align: left; }
 .qc-turn { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 10px; text-align: left; }
 .qc-turn.skipped { opacity: 0.55; }
@@ -473,3 +482,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-rate button { white-space: nowrap; padding: 4px 8px; }
 .qc-pick-head { display: flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 0.72rem; }
 .qc-pick-head button { padding: 0 6px; }
+/* クエスト計算の編成：検索結果の表と同じ見た目で、画面の幅に収める */
+.result-table.qc-party { min-width: 0; width: auto; }
+.result-table.qc-party th { font-size: 0.7rem; padding: 2px 0; position: static; }
+.result-table.qc-party .mc-cell { min-width: 44px; padding: 2px; }
+.result-table.qc-party .mc-cell small { display: block; font-size: 0.65rem; }

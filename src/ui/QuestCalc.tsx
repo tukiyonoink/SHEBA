@@ -12,7 +12,8 @@ import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCa
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { ServantFields } from './ServantFields'
-import { ServantPicker } from './ServantPicker'
+import { SlotPicker } from './SlotPicker'
+import type { PickSource } from './SlotPicker'
 import { CLASS_LABEL, Face, useAsync } from './common'
 
 interface SavedCe {
@@ -133,7 +134,7 @@ export function QuestCalc({ state }: { state: AppState }) {
 
       <Party state={state} saved={saved} setSaved={setSaved} data={base.data} />
 
-      {!saved.members.length && <p className="muted">「＋」でサーヴァントを編成すると、手順を組めます。先頭の 3 騎が前衛です。</p>}
+      {!saved.members.length && <p className="muted">「＋」をタップしてサーヴァントを編成すると、手順を組めます。</p>}
       {q &&
         members &&
         results &&
@@ -160,31 +161,45 @@ export function QuestCalc({ state }: { state: AppState }) {
   )
 }
 
-function Party({
-  state,
-  saved,
-  setSaved,
-  data,
-}: {
-  state: AppState
-  saved: Saved
-  setSaved: (fn: (s: Saved) => Saved) => void
-  data?: { basics: Map<number, BasicServant>; mcs: { id: number; name: string }[]; equips: Map<number, { id: number; name: string; face?: string }> }
-}) {
+type PartyData = {
+  basics: Map<number, BasicServant>
+  mcs: { id: number; name: string; icon?: string }[]
+  equips: Map<number, { id: number; name: string; face?: string }>
+}
+
+/** 手順から、いなくなった騎のスキル・カードを消す */
+function dropUnit(turns: QcTurn[], uid: string): QcTurn[] {
+  return turns.map((t) => ({
+    ...t,
+    skills: t.skills.filter((s) => s.actor !== uid && s.target !== uid && s.swapIn !== uid),
+    cards: t.cards.filter((c) => c.actor !== uid),
+  }))
+}
+
+function Party({ state, saved, setSaved, data }: { state: AppState; saved: Saved; setSaved: (fn: (s: Saved) => Saved) => void; data?: PartyData }) {
   const [open, setOpen] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [picking, setPicking] = useState(false)
-  const [cePicking, setCePicking] = useState(false)
+  /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
+  const [picking, setPicking] = useState<string | null>(null)
+  const [cePicking, setCePicking] = useState<string | null>(null)
+  const [mcPicking, setMcPicking] = useState(false)
   const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
-  const add = (m: SavedMember) => {
-    setSaved((s) => ({ ...s, members: [...s.members, m].slice(0, MAX_MEMBERS) }))
-    setAdding(false)
-    setPicking(false)
-  }
-  /** 登録している内容を写して編成に入れる（ここでの変更は登録に影響しない） */
-  const addRegistered = (e: ServantEntry, support: boolean) => {
-    const equipId = support && e.ceId ? e.ceId : undefined
-    add({ entry: { ...e, uid: `q-${e.uid}-${Math.random().toString(36).slice(2, 6)}` }, support, ce: equipId ? { equipId, mlb: true } : null })
+
+  const pick = (b: BasicServant, source: PickSource, registered?: ServantEntry) => {
+    const uid = `q-${b.id}-${Math.random().toString(36).slice(2, 8)}`
+    // 登録している内容は写して使う（ここでの変更は登録に影響しない）
+    const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b), b.rarity), uid }
+    const support = source === 'supports'
+    const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
+    setSaved((s) => {
+      if (picking === 'new') return { ...s, members: [...s.members, { entry, support, ce: supportCe }].slice(0, MAX_MEMBERS) }
+      return {
+        ...s,
+        turns: dropUnit(s.turns, picking!),
+        members: s.members.map((m) => (m.entry.uid === picking ? { entry, support, ce: supportCe ?? m.ce } : m)),
+      }
+    })
+    if (picking !== 'new') setOpen(uid)
+    setPicking(null)
   }
   const move = (uid: string, d: number) =>
     setSaved((s) => {
@@ -195,70 +210,70 @@ function Party({
       ;[list[i], list[j]] = [list[j], list[i]]
       return { ...s, members: list }
     })
+  const setCe = (ce: SavedCe | null) => {
+    if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
+    setCePicking(null)
+  }
   const current = saved.members.find((m) => m.entry.uid === open)
   const basic = (id: number) => data?.basics.get(id)
-  const ceName = (ce: SavedCe) => data?.equips.get(ce.equipId)?.name ?? String(ce.equipId)
-  const ceValue = (ce: SavedCe | null) => (ce ? `${ce.equipId}:${ce.mlb ? 1 : 0}:${ce.level ?? ''}` : '')
-  const ownedCes = [...new Map(state.ces.map((c) => [ceValue(c), c])).values()]
+  const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
+  const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
 
   return (
     <>
-      <div className="qc-party">
-        {Array.from({ length: MAX_MEMBERS }, (_, i) => {
-          const m = saved.members[i]
-          return (
-            <button
-              key={i}
-              className={`qc-slot ${i >= 3 ? 'sub' : ''} ${m && m.entry.uid === open ? 'on' : ''}`}
-              onClick={() => {
-                if (m) setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))
-                else setAdding((v) => !v)
-              }}
-            >
-              {m ? <Face src={basic(m.entry.svtId)?.face} size={44} /> : <span>＋</span>}
-              <small>
-                {i < 3 ? '前衛' : '控え'}
-                {m?.support ? '・サポ' : ''}
-              </small>
-              {m?.ce && <Face src={data?.equips.get(m.ce.equipId)?.face} size={22} />}
-            </button>
-          )
-        })}
+      <div className="result-scroll">
+        <table className="result-table qc-party">
+          <thead>
+            <tr>
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <th key={n}>{n <= 3 ? `前衛${n}` : `控え${n - 3}`}</th>
+              ))}
+              <th>マスター</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {Array.from({ length: MAX_MEMBERS }, (_, i) => {
+                const m = saved.members[i]
+                const e = equip(m?.ce ?? null)
+                return (
+                  <td key={i} className="slot-cell">
+                    {m ? (
+                      <div className={`slot-face ${open === m.entry.uid ? 'on' : ''}`}>
+                        <button className="qc-face" title={basic(m.entry.svtId)?.name} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
+                          <Face src={basic(m.entry.svtId)?.face} size={52} />
+                        </button>
+                        {m.support && <span className="tag">サポ</span>}
+                        <div className="ce-wrap">
+                          <button className="qc-ce" title={e?.name ?? '概念礼装を選ぶ'} onClick={() => setCePicking(m.entry.uid)}>
+                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
+                          </button>
+                          {m.ce?.mlb && <span className="ce-star">★</span>}
+                        </div>
+                      </div>
+                    ) : (
+                      <button className="qc-empty" aria-label="サーヴァントを追加" onClick={() => setPicking('new')}>
+                        ＋
+                      </button>
+                    )}
+                  </td>
+                )
+              })}
+              <td className="mc-cell">
+                <button className="qc-mc" title={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(true)}>
+                  {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc ? mc.name : 'なし'}</small>}
+                </button>
+                {saved.mc && <small className="muted">Lv{saved.mc.level}</small>}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-
-      {adding && saved.members.length < MAX_MEMBERS && (
-        <div className="qc-editor">
-          {(
-            [
-              ['所持サーヴァント', state.owned, false],
-              ['サポート候補', state.supports, true],
-            ] as const
-          ).map(([title, list, support]) => (
-            <div key={title}>
-              <small className="muted">{title}</small>
-              <div className="qc-row">
-                {list.map((e) => (
-                  <button key={e.uid} title={basic(e.svtId)?.name} onClick={() => addRegistered(e, support)}>
-                    <Face src={basic(e.svtId)?.face} size={40} />
-                  </button>
-                ))}
-                {!list.length && <small className="muted">登録なし</small>}
-              </div>
-            </div>
-          ))}
-          <button onClick={() => setPicking(true)}>ほかから選ぶ…</button>
-        </div>
-      )}
-      {picking && (
-        <ServantPicker
-          onPick={(b) => add({ entry: newServantEntry(b.id, false, defaultNpLevel(b), b.rarity), support: false, ce: null })}
-          onClose={() => setPicking(false)}
-        />
-      )}
 
       {current && (
         <div className="qc-editor">
           <div className="qc-row">
+            <button onClick={() => setPicking(current.entry.uid)}>サーヴァントを選び直す</button>
             <button className="mini" onClick={() => move(current.entry.uid, -1)}>
               ← 前へ
             </button>
@@ -280,74 +295,85 @@ function Party({
             showVariants
             onPatch={(p) => patchMember(current.entry.uid, (m) => ({ ...m, entry: { ...m.entry, ...p } }))}
             onDelete={() => {
-              setSaved((s) => ({ ...s, members: s.members.filter((m) => m.entry.uid !== current.entry.uid) }))
+              setSaved((s) => ({ ...s, turns: dropUnit(s.turns, current.entry.uid), members: s.members.filter((m) => m.entry.uid !== current.entry.uid) }))
               setOpen(null)
             }}
             ceRow={
               <div className="qc-row">
                 <strong>概念礼装</strong>
-                <select
-                  value={ceValue(current.ce)}
-                  onChange={(ev) => {
-                    const c = ownedCes.find((x) => ceValue(x) === ev.target.value)
-                    patchMember(current.entry.uid, (m) => ({ ...m, ce: c ? { equipId: c.equipId, mlb: c.mlb, level: c.level } : null }))
-                  }}
-                >
-                  <option value="">なし</option>
-                  {current.ce && !ownedCes.some((c) => ceValue(c) === ceValue(current.ce)) && <option value={ceValue(current.ce)}>{ceName(current.ce)}</option>}
-                  {ownedCes.map((c) => (
-                    <option key={ceValue(c)} value={ceValue(c)}>
-                      {ceName(c)}（{c.mlb ? '完凸' : `${c.limit}凸`}
-                      {c.level ? ` Lv${c.level}` : ''}）
-                    </option>
-                  ))}
-                </select>
-                <button className="mini" onClick={() => setCePicking(true)}>
-                  ほかの礼装…
+                <button className="ce-chip-btn" onClick={() => setCePicking(current.entry.uid)}>
+                  {equip(current.ce) ? (
+                    <>
+                      <Face src={equip(current.ce)!.face} size={28} />
+                      {equip(current.ce)!.name}
+                    </>
+                  ) : (
+                    '礼装を選ぶ…'
+                  )}
                 </button>
               </div>
             }
           />
         </div>
       )}
-      {cePicking && current && (
+
+      {picking && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
+      {cePicking && (
         <CePickerModal
-          current={current.ce?.equipId}
+          current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
           favorites={state.favorites?.ces ?? []}
-          onPick={(equipId) => {
-            patchMember(current.entry.uid, (m) => ({ ...m, ce: { equipId, mlb: true } }))
-            setCePicking(false)
-          }}
-          onClose={() => setCePicking(false)}
+          owned={state.ces}
+          onPick={(equipId) => setCe({ equipId, mlb: true })}
+          onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, level: c.level })}
+          onNone={() => setCe(null)}
+          onClose={() => setCePicking(null)}
         />
       )}
-
-      <div className="qc-row">
-        <strong>マスター礼装</strong>
-        <select
-          value={saved.mc?.mcId ?? ''}
-          onChange={(ev) => {
-            const mcId = Number(ev.target.value)
-            setSaved((s) => ({ ...s, mc: mcId ? { mcId, level: state.mcs.find((m) => m.mcId === mcId)?.level ?? 10 } : null }))
-          }}
-        >
-          <option value="">なし</option>
-          {data?.mcs.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-        {saved.mc && (
-          <select value={saved.mc.level} onChange={(ev) => setSaved((s) => ({ ...s, mc: s.mc && { ...s.mc, level: Number(ev.target.value) } }))}>
-            {Array.from({ length: 10 }, (_, i) => (
-              <option key={i} value={i + 1}>
-                Lv{i + 1}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      {mcPicking && (
+        <div className="modal-back" onClick={() => setMcPicking(false)}>
+          <div className="modal" role="dialog" aria-label="マスター礼装を選ぶ" onClick={(ev) => ev.stopPropagation()}>
+            <div className="modal-head">
+              <strong>マスター礼装を選ぶ</strong>
+              <button onClick={() => setMcPicking(false)}>閉じる</button>
+            </div>
+            {saved.mc && (
+              <label className="qc-row">
+                レベル
+                <select value={saved.mc.level} onChange={(ev) => setSaved((s) => ({ ...s, mc: s.mc && { ...s.mc, level: Number(ev.target.value) } }))}>
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      Lv{i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="qc-mc-list">
+              <button
+                onClick={() => {
+                  setSaved((s) => ({ ...s, mc: null }))
+                  setMcPicking(false)
+                }}
+              >
+                なし
+              </button>
+              {data?.mcs.map((m) => (
+                <button
+                  key={m.id}
+                  className={saved.mc?.mcId === m.id ? 'on' : ''}
+                  onClick={() => {
+                    setSaved((s) => ({ ...s, mc: { mcId: m.id, level: s.mc?.level ?? state.mcs.find((x) => x.mcId === m.id)?.level ?? 10 } }))
+                    setMcPicking(false)
+                  }}
+                >
+                  {m.icon && <img src={m.icon} alt="" width={36} height={36} loading="lazy" />}
+                  <small>{m.name}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }
