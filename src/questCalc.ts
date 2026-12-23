@@ -67,6 +67,8 @@ export function runQuestCalc(
   rel: Relations,
   opts: SimOptions,
   turns: QcTurn[],
+  /** NP ゲージが足りなくても宝具を撃てる（OC は足りないぶん 1 段階目から） */
+  ignoreNp = false,
 ): QcTurnResult[] {
   const battle = new Battle(
     { units: members.map((m) => m.spec), ces: members.map((m) => m.ce), mc, npOrder: [], skillUses: [] },
@@ -124,7 +126,7 @@ export function runQuestCalc(
       const u = battle.units[i]
       if (u.stunUntil >= battle.ctx.turn) return '行動不能'
       if (c.card === 'np') {
-        if (u.gauge < 10000) return 'NP 不足'
+        if (!ignoreNp && u.gauge < 10000) return 'NP 不足'
         if (picks.some((p) => p.actor === i && p.card === 'np')) return '宝具は 1 ターン 1 回'
       } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
         return 'デッキの枚数を超えている'

@@ -502,11 +502,9 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 /* クエスト計算：宝具とカードはスキルと同じ幅で騎の下に並べる */
 .qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .qc-mccol .qc-owner { min-height: 36px; }
-.qc-mccol .qc-skills { flex-direction: column; align-items: center; }
-.qc-mccol .qc-skills .qc-skill { flex: none; width: 36px; }
 .qc-turn { container-type: inline-size; }
 @container (max-width: 620px) {
-  .qc-board { gap: 5px; }
+  .qc-board, .qc-board.with-mc { gap: 4px; }
   .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
   .qc-skills .qc-card small { font-size: 0.6rem; }
   .qc-mccol .step-mc { font-size: 0.6rem; }
@@ -532,9 +530,25 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-foes .qc-enemies { margin: 4px 0 10px; }
 .qc-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 .qc-side .qc-editor { margin: 6px 0 0; }
-.qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin-bottom: 6px; }
-.qc-panel > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
-.qc-panel > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
-.qc-panel[open] > summary::after { content: '▾'; }
-.qc-panel .qc-editor { border: 0; padding: 0; }
+.qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.qc-panel.on { border-color: var(--accent); }
+.qc-panel .qc-editor { border: 0; padding: 0; margin: 0; }
 @media (min-width: 1500px) { .qc-main { --foes: 264px; --seq: 200px; } }
+/* クエスト計算：騎の間隔を詰める（マスターも騎と同じ幅で横並び） */
+.qc-board { grid-template-columns: repeat(3, minmax(0, 132px)); gap: 8px; justify-content: start; }
+.qc-board.with-mc { grid-template-columns: repeat(4, minmax(0, 132px)); }
+.qc-party-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.qc-party-row .result-scroll { max-width: 100%; }
+.qc-ignore { font-size: 0.8rem; max-width: 12em; }
+/* 敵はゲームと同じく右から並べる */
+.qc-enemies { direction: rtl; }
+.qc-enemy { direction: ltr; }
+/* ドラッグ中は元の位置に画像を残さない */
+.qc-party td.qc-src-svt .slot-face, .qc-party td.qc-src-ce .ce-wrap { opacity: 0; }
+.qc-step[data-held] { position: relative; z-index: 60; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
+.qc-step[data-held]:not(.card) { background: var(--panel); }
+.qc-step-skill { border-radius: 4px; }
+/* 右の列は、どの騎か分かるように名前を先頭にする（並び替えなどのボタンは育成欄の下） */
+.qc-side .qc-editor { display: flex; flex-direction: column; gap: 4px; }
+.qc-side .qc-editor > .qc-row { order: 1; }
+.qc-side .qc-editor > .svt-info { order: 2; }

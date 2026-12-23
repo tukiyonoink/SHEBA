@@ -1,6 +1,6 @@
 // 手動のクエスト計算：選んでいるクエストの全 Wave を並べて、スキル（順番・対象）とカード 3 枚を手で組み、敵の残り HP をその場で見る。
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { PointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
@@ -38,6 +38,8 @@ interface Saved {
   mc: { mcId: number; level: number } | null
   turns: QcTurn[]
   rate: number
+  /** NP が足りなくても宝具を撃てる */
+  ignoreNp: boolean
 }
 
 const KEY = 'sheba:qcalc:v1'
@@ -45,7 +47,7 @@ const MAX_MEMBERS = 6
 const CARD_NAME = { np: '宝具', buster: 'B', arts: 'A', quick: 'Q', extra: 'EX' } as const
 
 function load(): Saved {
-  const empty: Saved = { quest: '', members: [], mc: null, turns: [], rate: 0.9 }
+  const empty: Saved = { quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true }
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     return raw ? { ...empty, ...raw } : empty
@@ -122,9 +124,11 @@ export function QuestCalc({ state }: { state: AppState }) {
       overkillOnKillingHit: state.settings.overkillOnKillingHit,
       randomRate: saved.rate,
     }
-    return runQuestCalc(members, mc, q, base.data.rel, opts, turns)
-  }, [q, members, mc, base.data, turns, saved.rate, state.settings.overkillOnKillingHit])
+    return runQuestCalc(members, mc, q, base.data.rel, opts, turns, saved.ignoreNp)
+  }, [q, members, mc, base.data, turns, saved.rate, saved.ignoreNp, state.settings.overkillOnKillingHit])
 
+  /** 追加したばかりのターン（開くアニメーションを出す） */
+  const [added, setAdded] = useState<number | null>(null)
   const wide = useWide()
   /** PC で右に詳細を出す場所 */
   const [side, setSide] = useState<HTMLElement | null>(null)
@@ -155,7 +159,15 @@ export function QuestCalc({ state }: { state: AppState }) {
       </div>
       {error && <p className="error">読み込み失敗: {error}</p>}
 
-      <Party state={state} saved={saved} setSaved={setSaved} data={base.data} side={wide ? side : null} />
+      <Party state={state} saved={saved} setSaved={setSaved} data={base.data}
+        side={wide ? side : null}
+        beside={
+          <label className="qc-ignore">
+            <input type="checkbox" checked={saved.ignoreNp} onChange={(ev) => setSaved((s) => ({ ...s, ignoreNp: ev.target.checked }))} />
+            NPを無視して宝具を打てるようにする
+          </label>
+        }
+      />
 
       {!saved.members.length && <p className="muted">「＋」をタップしてサーヴァントを編成すると、手順を組めます。</p>}
       </div>
@@ -166,6 +178,9 @@ export function QuestCalc({ state }: { state: AppState }) {
           <TurnView
             key={i}
             wide={wide}
+            ignoreNp={saved.ignoreNp}
+            fresh={added === i}
+            onShown={() => setAdded(null)}
             quest={q}
             turn={turns[i]}
             no={turns.slice(0, i).filter((t) => t.wave === turns[i].wave).length + 1}
@@ -175,7 +190,10 @@ export function QuestCalc({ state }: { state: AppState }) {
             saved={saved.members}
             mcSkills={mc?.skills ?? []}
             onChange={(fn) => setTurns((list) => list.map((t, k) => (k === i ? fn(t) : t)))}
-            onAdd={() => setTurns((list) => [...list.slice(0, i + 1), { wave: turns[i].wave, skills: [], cards: [], target: r.target }, ...list.slice(i + 1)])}
+            onAdd={() => {
+              setAdded(i + 1)
+              setTurns((list) => [...list.slice(0, i + 1), { wave: turns[i].wave, skills: [], cards: [], target: r.target }, ...list.slice(i + 1)])
+            }}
             onRemove={() => setTurns((list) => list.filter((_, k) => k !== i))}
           />
         ))}
@@ -209,6 +227,7 @@ function Party({
   setSaved,
   data,
   side,
+  beside,
 }: {
   state: AppState
   saved: Saved
@@ -216,11 +235,10 @@ function Party({
   data?: PartyData
   /** PC の右の列。ここに選択中の詳細を出す（null = 編成欄の下に出す） */
   side: HTMLElement | null
+  /** 編成の表の右に置くもの */
+  beside: ReactNode
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  /** PC の右の列で開いている詳細（最初は全部閉じておく） */
-  const [opened, setOpened] = useState<string[]>([])
-  const toggle = (uid: string) => setOpened((o) => (o.includes(uid) ? o.filter((x) => x !== uid) : [...o, uid]))
   /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
   const [picking, setPicking] = useState<string | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
@@ -322,7 +340,7 @@ function Party({
           </div>
         }
       />
-      {side && <ServantInfo key={m.entry.uid} svtId={m.entry.svtId} entry={m.entry} open />}
+      {side && <ServantInfo key={m.entry.uid} svtId={m.entry.svtId} entry={m.entry} />}
     </div>
   )
 
@@ -337,6 +355,7 @@ function Party({
 
   return (
     <>
+      <div className="qc-party-row">
       <div className="result-scroll">
         <table className="result-table qc-party">
           <thead>
@@ -352,14 +371,18 @@ function Party({
                 const m = saved.members[i]
                 const e = equip(m?.ce ?? null)
                 const cell = (
-                  <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''}`}>
+                  <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''} ${drag?.from === i ? `qc-src-${drag.kind}` : ''}`}>
                     {m ? (
-                      <div className={`slot-face ${(side ? opened.includes(m.entry.uid) : open === m.entry.uid) ? 'on' : ''}`}>
+                      <div className={`slot-face ${open === m.entry.uid ? 'on' : ''}`}>
                         <button
                           className="qc-face"
                           title={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, basic(m.entry.svtId)?.face)}
-                          onClick={() => !moved() && (side ? toggle(m.entry.uid) : setOpen((o) => (o === m.entry.uid ? null : m.entry.uid)))}
+                          onClick={() => {
+                            if (moved()) return
+                            setOpen((o) => (o === m.entry.uid && !side ? null : m.entry.uid))
+                            if (side) document.getElementById(`qc-panel-${m.entry.uid}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                          }}
                         >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -384,6 +407,8 @@ function Party({
           </tbody>
         </table>
       </div>
+      {beside}
+      </div>
 
       {drag && (
         <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>
@@ -396,18 +421,9 @@ function Party({
         createPortal(
           saved.members.length ? (
             saved.members.map((m) => (
-              <details key={m.entry.uid} className="qc-panel" open={opened.includes(m.entry.uid)}>
-                <summary
-                  onClick={(ev) => {
-                    ev.preventDefault()
-                    toggle(m.entry.uid)
-                  }}
-                >
-                  <Face src={basic(m.entry.svtId)?.face} size={32} />
-                  <span className="qc-name">{basic(m.entry.svtId)?.name}</span>
-                </summary>
-                {opened.includes(m.entry.uid) && editor(m)}
-              </details>
+              <div key={m.entry.uid} id={`qc-panel-${m.entry.uid}`} className={`qc-panel ${open === m.entry.uid ? 'on' : ''}`}>
+                {editor(m)}
+              </div>
             ))
           ) : (
             <p className="muted">編成すると、ここに各サーヴァントの詳細が並びます。</p>
@@ -538,8 +554,8 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
 
 /** 手順の行をドラッグして並べ替える。ボタンやチェックの上からは始めない */
 function useListDrag(onMove: (from: number, to: number) => void) {
-  const [state, setState] = useState<{ from: number; over: number } | null>(null)
-  const start = useRef<{ from: number; y: number; over: number; dragging: boolean; list: string } | null>(null)
+  const [state, setState] = useState<{ from: number; over: number; dx: number; dy: number } | null>(null)
+  const start = useRef<{ from: number; x: number; y: number; over: number; dragging: boolean } | null>(null)
   const list = useId()
   const end = () => {
     start.current = null
@@ -548,9 +564,12 @@ function useListDrag(onMove: (from: number, to: number) => void) {
   const item = (i: number) => ({
     'data-list': list,
     'data-index': i,
+    // つかんだ行は指に付いて動く（元の位置には残さない）
+    'data-held': state?.from === i ? true : undefined,
+    style: state?.from === i ? { transform: `translate(${state.dx}px, ${state.dy}px)` } : undefined,
     onPointerDown: (ev: PointerEvent<HTMLElement>) => {
       if (ev.button !== 0 || (ev.target as Element).closest('button, input, label')) return
-      start.current = { from: i, y: ev.clientY, over: i, dragging: false, list }
+      start.current = { from: i, x: ev.clientX, y: ev.clientY, over: i, dragging: false }
       ev.currentTarget.setPointerCapture(ev.pointerId)
     },
     onPointerMove: (ev: PointerEvent<HTMLElement>) => {
@@ -558,8 +577,8 @@ function useListDrag(onMove: (from: number, to: number) => void) {
       if (!p || (!p.dragging && Math.abs(ev.clientY - p.y) < 6)) return
       p.dragging = true
       const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-list]')
-      if (el?.getAttribute('data-list') === p.list) p.over = Number(el.getAttribute('data-index'))
-      setState({ from: p.from, over: p.over })
+      if (el?.getAttribute('data-list') === list) p.over = Number(el.getAttribute('data-index'))
+      setState({ from: p.from, over: p.over, dx: ev.clientX - p.x, dy: ev.clientY - p.y })
     },
     onPointerUp: () => {
       const p = start.current
@@ -582,6 +601,9 @@ interface Choosing {
 
 function TurnView({
   wide,
+  ignoreNp,
+  fresh,
+  onShown,
   quest,
   turn,
   no,
@@ -595,6 +617,9 @@ function TurnView({
   onRemove,
 }: {
   wide: boolean
+  ignoreNp: boolean
+  fresh: boolean
+  onShown: () => void
   quest: QuestSpec
   turn: QcTurn
   no: number
@@ -608,12 +633,25 @@ function TurnView({
   onRemove: () => void
 }) {
   const [choosing, setChoosing] = useState<Choosing | null>(null)
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!fresh || !el) return
+    // 高さ 0 からゆっくり開いて、どこに増えたかを分かるようにする
+    el.animate(
+      [
+        { height: '0px', opacity: 0, overflow: 'hidden' },
+        { height: `${el.offsetHeight}px`, opacity: 1, overflow: 'hidden' },
+      ],
+      { duration: 600, easing: 'ease-out' },
+    ).onfinish = () => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    onShown()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fresh])
   const enemies = quest.waves[turn.wave]
   const byUid = new Map(members.map((m) => [m.uid, m]))
   const face = (uid: string, size = 28) => <Face src={byUid.get(uid)?.spec.face} size={size} />
   const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : byUid.get(actor)?.spec.skills[slot])
-  const left = enemies.length - r.enemies.filter((e) => e.hpAfter <= 0).length
-  const remain = r.enemies.reduce((s, e) => s + e.hpAfter, 0)
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>) => {
     onChange((t) => ({ ...t, skills: [...t.skills, { ...s, enemy: r.target }] }))
@@ -645,7 +683,7 @@ function TurnView({
     const used = (card: QcCard['card']) => turn.cards.filter((c) => c.actor === uid && c.card === card).length
     return (
       <>
-        <button className={`qc-card np ${u.np.card}`} title={u.np.name} disabled={full || r.gauges[uid] < 10000 || used('np') > 0} onClick={() => addCard({ actor: uid, card: 'np' })}>
+        <button className={`qc-card np ${u.np.card}`} title={u.np.name} disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0} onClick={() => addCard({ actor: uid, card: 'np' })}>
           宝具{CARD_NAME[u.np.card]}
         </button>
         <span className="qc-skills">
@@ -684,7 +722,8 @@ function TurnView({
         return (
           <div key={`s${i}`} className={`qc-step ${r.skillErrors[i] ? 'bad' : ''} ${sortSkills.over === i ? 'qc-over' : ''}`} title={sk?.name} {...sortSkills.item(i)}>
             <span className="qc-no">{i + 1}</span>
-            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}S{s.slot + 1}
+            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}
+            {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={24} height={24} />}S{s.slot + 1}
             {s.target !== undefined && <>→{face(s.target, 24)}</>}
             {s.swapIn !== undefined && <>⇄{face(s.swapIn, 24)}</>}
             {optional && (
@@ -769,12 +808,12 @@ function TurnView({
   )
 
   return (
-    <div className="qc-turnrow">
+    <div className="qc-turnrow" ref={row}>
       {wide && (
         <div className="qc-foes">
           <small className="muted">
             Wave {turn.wave + 1}
-            {count > 1 && ` - ${no} ターン目`} の敵
+            {count > 1 && ` - ${no} ターン目`}
           </small>
           {enemyList}
         </div>
@@ -784,7 +823,10 @@ function TurnView({
       <h4>
         Wave {turn.wave + 1}
         {count > 1 && ` - ${no} ターン目`}
-        <small className={r.cleared ? 'muted' : 'error'}>{r.skipped ? '撃破済み' : r.cleared ? '全て撃破' : `残り ${left} 体・HP ${remain.toLocaleString()}`}</small>
+        <button className="mini" onClick={onAdd}>
+          ＋このWaveにターンを追加
+        </button>
+        {(r.skipped || r.cleared) && <small className="muted">{r.skipped ? '撃破済み' : '全て撃破'}</small>}
         <small className="muted">★{r.stars}</small>
         {count > 1 && (
           <button className="mini danger" onClick={onRemove}>
@@ -895,9 +937,6 @@ function TurnView({
           ))}
         </div>
       )}
-      <button className="mini" onClick={onAdd}>
-        ＋この Wave にターンを追加
-      </button>
     </div>
     </div>
   )
