@@ -19,9 +19,13 @@ export interface QcCard {
   actor: string
   card: CardType | 'np'
   crit?: boolean
+  /** 同じ色の何枚目の札か（画面で押した札を使用済みにするため） */
+  k?: number
 }
 
 export interface QcTurn {
+  /** 画面でターンを見分ける番号（追加・削除のアニメーション用） */
+  id?: string
   wave: number
   skills: QcSkill[]
   cards: QcCard[]

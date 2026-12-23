@@ -552,3 +552,36 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-side .qc-editor { display: flex; flex-direction: column; gap: 4px; }
 .qc-side .qc-editor > .qc-row { order: 1; }
 .qc-side .qc-editor > .svt-info { order: 2; }
+/* スキルは画像だけ。CT は画像に重ねる */
+.qc-skills .qc-skill { position: relative; justify-content: center; min-height: 34px; }
+.qc-skill .qc-ct { position: absolute; inset: auto 0 0 0; font-weight: bold; font-size: 0.65rem; line-height: 1.3; background: rgba(0, 0, 0, 0.65); color: #fff; border-radius: 0 0 4px 4px; }
+/* NP ゲージ */
+.qc-np { position: relative; display: block; width: 100%; max-width: 142px; height: 15px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.qc-np i { position: absolute; inset: 0 auto 0 0; background: #6fa8e8; transition: width 0.3s; }
+.qc-np.oc1 i { background: #f2b01e; }
+.qc-np.oc2 i { background: #f0742a; }
+.qc-np.oc3 i { background: #d9463b; }
+.qc-np b { position: relative; display: block; text-align: center; font-size: 0.65rem; line-height: 15px; color: #111; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+/* カードは 1 枚ずつ横に並べる */
+.qc-board { grid-template-columns: repeat(3, minmax(0, 168px)); }
+.qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 168fr)) minmax(0, 120fr); max-width: 648px; }
+.qc-deck { display: flex; gap: 1px; width: 100%; justify-content: center; }
+.qc-deck .qc-card { flex: 1; min-width: 0; max-width: 28px; width: auto; height: 38px; align-self: center; padding: 0; font-size: 0.8rem; }
+.qc-card.used { opacity: 0.2; }
+@container (max-width: 390px) {
+  /* スマホではマスター礼装を下の段に */
+  .qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+  .qc-mccol { grid-column: 1 / -1; flex-direction: row; }
+  .qc-mccol .qc-owner { min-height: 0; }
+  .qc-mccol .qc-skills { width: 132px; }
+}
+/* 手順の並べ替え：行が滑って隙間ができる */
+.qc-step.qc-shift { transition: transform 0.18s ease; }
+/* 概念礼装はサーヴァントの画像の下 */
+.qc-party .slot-face { height: auto; }
+.qc-party .ce-wrap { position: relative; margin-top: 2px; }
+.qc-party .slot-cell { vertical-align: top; }
+/* 説明のチップ */
+.qc-tip { position: fixed; z-index: 70; max-width: 280px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.75rem; line-height: 1.5; white-space: pre-line; pointer-events: none; }
+.qc-options { display: flex; flex-direction: column; gap: 4px; }
+.qc-options .qc-ignore { display: flex; align-items: center; gap: 4px; max-width: none; }
