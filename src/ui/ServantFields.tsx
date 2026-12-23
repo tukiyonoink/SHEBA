@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../data/atlasTypes'
 import { getServant } from '../data/atlas'
 import { latestSkills } from '../engine/parse'
-import { describeAmounts, tipText } from '../engine/describe'
+import { skillTip } from '../engine/describe'
 import { SPACE_ERESH_ID, type ServantEntry } from '../store'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
@@ -61,10 +61,10 @@ export function ServantFields({
   const icon = (s?: NiceSkill) =>
     s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" />
   /** アイコンを出すときは、アイコンと入力欄を 1 組にする */
-  const withIcon = (key: number, s: NiceSkill | undefined, level: number, input: ReactNode) =>
+  const withIcon = (key: number, s: NiceSkill | undefined, input: ReactNode) =>
     icons ? (
       <span key={key} className="icon-field">
-        <span className="icon-tip" data-tip={s ? tipText(s.name, s.detail, describeAmounts(s.functions, level || 1)) : undefined}>
+        <span className="icon-tip" data-tip={s ? skillTip(s) : undefined}>
           {icon(s)}
         </span>
         {input}
@@ -124,7 +124,7 @@ export function ServantFields({
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title={icons ? undefined : 'スキルレベル（- = 未開放）。数字を上下にドラッグして変えます'}>
           <span className="field-label">スキル</span>
-          {e.skills.map((lv, i) => withIcon(i, skills[i], lv, (
+          {e.skills.map((lv, i) => withIcon(i, skills[i], (
             <WheelNumber
               key={i}
               value={lv}
@@ -153,7 +153,7 @@ export function ServantFields({
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title={icons ? undefined : 'アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます'}>
           <span className="field-label">アペンド</span>
-          {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, lv, (
+          {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, (
             <WheelNumber
               key={i}
               value={lv}

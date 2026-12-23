@@ -1,5 +1,5 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
-import { describeAmounts } from './describe'
+import { npTip, skillTip } from './describe'
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
 import type { EquipSummary } from '../data/atlas'
 import { CARD_TRAIT } from './types'
@@ -338,21 +338,31 @@ function skillEffectsMaxRange(skill: NiceSkill, level: number): Effect[] {
 }
 
 /** 同じ num を持つスキルのうち、強化後（priority 最大）のものを選ぶ */
-/** 形態変化などで、優先度の最も高いスキルが「通常の姿」でないサーヴァントの既定（サーヴァント ID → スキル番号 → スキル ID）。マシュは聖剣装填前の姿 */
-const DEFAULT_FORM_SKILLS: Record<number, Record<number, number>> = {
-  800100: { 1: 2476450, 2: 2550, 3: 133550 },
+/**
+ * 霊基（姿）でスキルが入れ替わるサーヴァント。先頭が既定。ほかのサーヴァントは常に強化後のスキルを使う
+ * （マシュは優先度の最も高いスキルが通常の姿でないので、既定もここで決める）
+ */
+export const SKILL_FORMS: Record<number, { label: string; skills: Record<number, number> }[]> = {
+  800100: [
+    { label: '現在（聖剣装填前）', skills: { 1: 2476450, 2: 2550, 3: 133550 } },
+    { label: 'オルテナウス', skills: { 1: 744450, 2: 460250, 3: 2162350 } },
+  ],
+  4000100: [
+    { label: '第三再臨', skills: { 1: 2512650, 2: 2513450, 3: 2514650 } },
+    { label: '第一・第二再臨', skills: { 1: 2516650, 2: 2517450, 3: 2518650 } },
+  ],
 }
 
-/** スキル番号ごとの既定のスキル（優先度が最も高いもの。`override` = スキル番号 → 選んだスキル ID） */
+/** スキル番号ごとの使うスキル（強化後＝優先度が最も高いもの。霊基を選ぶサーヴァントは `override` か既定の姿） */
 export function latestSkills(skills: NiceSkill[], svtId?: number, override?: Record<number, number>): NiceSkill[] {
   const byNum = new Map<number, NiceSkill>()
   for (const s of skills) {
     const cur = byNum.get(s.num)
     if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byNum.set(s.num, s)
   }
-  const preset = svtId === undefined ? undefined : DEFAULT_FORM_SKILLS[svtId]
+  const preset = svtId === undefined ? undefined : SKILL_FORMS[svtId]?.[0].skills
   for (const num of byNum.keys()) {
-    const want = override?.[num] ?? preset?.[num]
+    const want = preset && (override?.[num] ?? preset[num])
     const pick = want === undefined ? undefined : skills.find((s) => s.id === want && s.num === num)
     if (pick) byNum.set(num, pick)
   }
@@ -363,29 +373,6 @@ export interface VariantOption {
   id: number
   label: string
 }
-
-/**
- * 形態変化・スキルの差し替えがあるサーヴァントの、スキル番号ごとの選択肢（名前の違うスキル。優先度の低い順）。
- * 戦闘中の形態変化は扱わないので、どの姿のスキルで計算するかを選ぶ。選択肢が 1 つしかない番号は含めない
- */
-export function skillVariants(svt: NiceSkillHolder): { num: number; options: VariantOption[]; defaultId: number }[] {
-  const out: { num: number; options: VariantOption[]; defaultId: number }[] = []
-  const defaults = new Map(latestSkills(svt.skills, svt.id).map((s) => [s.num, s.id]))
-  const nums = [...new Set(svt.skills.map((s) => s.num))].sort((a, b) => a - b)
-  for (const num of nums) {
-    const byName = new Map<string, NiceSkill>()
-    for (const s of svt.skills.filter((x) => x.num === num)) {
-      const cur = byName.get(s.name)
-      if (!cur || s.priority > cur.priority || (s.priority === cur.priority && s.id > cur.id)) byName.set(s.name, s)
-    }
-    if (byName.size < 2) continue
-    const options = [...byName.values()].sort((a, b) => a.priority - b.priority || a.id - b.id).map((s) => ({ id: s.id, label: s.name }))
-    out.push({ num, options, defaultId: defaults.get(num) ?? options[options.length - 1].id })
-  }
-  return out
-}
-
-type NiceSkillHolder = { id: number; skills: NiceSkill[] }
 
 const CARD_LABEL: Record<string, string> = { '1': 'Arts', '2': 'Buster', '3': 'Quick' }
 
@@ -438,8 +425,7 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     owner,
     slot,
     name: skill.name,
-    ...(skill.detail ? { detail: skill.detail } : {}),
-    amounts: describeAmounts(skill.functions, level),
+    tip: skillTip(skill),
     ...(needNp ? { needGauge: needNp * 100 } : {}),
     ...(skill.icon ? { icon: skill.icon } : {}),
     cooldown: cd,
@@ -576,8 +562,7 @@ export function buildUnit(
     cardNpGain: svt.noblePhantasms[0]?.npGain?.arts?.[0] ?? 0,
     np: {
       name: npChoice?.name ?? '',
-      ...(npChoice?.detail ? { detail: npChoice.detail } : {}),
-      ...(npChoice ? { amounts: describeAmounts(npChoice.functions, npLevel) } : {}),
+      ...(npChoice ? { tip: npTip(npChoice, npLevel) } : {}),
       card: (npChoice && CARD_ID_TO_TYPE[npChoice.card]) || 'buster',
       hits: npChoice?.npDistribution ?? [100],
       npGain: npChoice?.npGain?.np?.[0] ?? 0,

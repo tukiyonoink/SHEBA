@@ -138,10 +138,8 @@ export interface SkillSpec {
   owner: 'svt' | 'mc'
   slot: number // 0-based
   name: string
-  /** 効果の説明文（画面に出すだけ） */
-  detail?: string
-  /** 効果量の文（画面に出すだけ） */
-  amounts?: string[]
+  /** 説明チップの文（画面に出すだけ） */
+  tip?: string
   /** スキルのアイコン（Atlas の画像 URL） */
   icon?: string
   cooldown: number
@@ -159,9 +157,8 @@ export interface SkillSpec {
 
 export interface NpSpec {
   name: string
-  amounts?: string[]
-  /** 効果の説明文（画面に出すだけ） */
-  detail?: string
+  /** 説明チップの文（画面に出すだけ） */
+  tip?: string
   card: CardType
   hits: number[]
   /** 宝具の NP 獲得率（1 ヒットあたり, 1/100 %） */

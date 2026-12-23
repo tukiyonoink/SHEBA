@@ -5,7 +5,15 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
 import { buildFaceRefs, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
-import type { BasicServant, NiceClassBoard, NiceEquip, NiceMysticCode, NiceServant } from '../src/data/atlasTypes.ts'
+import type {
+  BasicServant,
+  NiceClassBoard,
+  NiceEquip,
+  NiceMysticCode,
+  NiceServant,
+  NiceFunction,
+  NiceSkill,
+} from '../src/data/atlasTypes.ts'
 import {
   slimEventWars,
   slimFreeQuestWars,
@@ -13,6 +21,7 @@ import {
   slimBasicServant,
   slimClassBoard,
   slimEquip,
+  slimFunc,
   slimMysticCode,
   slimServant,
 } from '../src/data/slim.ts'
@@ -78,6 +87,32 @@ async function junreiServants(): Promise<Set<number>> {
   }
 }
 
+/** 別のスキルを呼ぶ効果（ターン終了時に NP 減少など）に、呼び先の効果を付ける（説明チップの数値用） */
+async function attachSubSkills(servants: NiceServant[]) {
+  const calls = new Map<number, NiceFunction[]>()
+  for (const s of servants)
+    for (const skill of [...s.skills, ...s.noblePhantasms])
+      for (const f of skill.functions) {
+        const id = f.svals[0]?.Value
+        if (!/Function/.test(f.buffs[0]?.type ?? '') || typeof id !== 'number') continue
+        calls.set(id, [...(calls.get(id) ?? []), f])
+      }
+  const queue = [...calls]
+  const worker = async () => {
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      const [id, funcs] = next
+      try {
+        const sub = (await fetchJson<NiceSkill>(`/nice/${REGION}/skill/${id}`)).functions.map(slimFunc)
+        for (const f of funcs) f.sub = sub
+      } catch (e) {
+        console.warn(`sub skill ${id}: ${e}`)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+  console.log(`sub skills: ${calls.size}`)
+}
+
 async function save(name: string, data: unknown) {
   const file = join(OUT, name)
   const json = JSON.stringify(data)
@@ -101,10 +136,9 @@ async function main() {
   const junrei = await junreiServants()
   console.log(`summon pool: ${pool.size} (フレポ ${fp.size}) / 巡霊の祝祭: ${junrei.size}`)
   total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) })))
-  for (const s of servants) {
-    if (!ids.has(s.id)) continue
-    total += await save(`servants/${s.id}.json`, slimServant(s))
-  }
+  const slimmed = servants.filter((s) => ids.has(s.id)).map(slimServant)
+  await attachSubSkills(slimmed)
+  for (const s of slimmed) total += await save(`servants/${s.id}.json`, s)
 
   console.log('faces…')
   total += await buildFaceRefs(servantFaces(servants.filter((s) => ids.has(s.id))), OUT, 'faces')

@@ -37,6 +37,8 @@ export interface NiceFunction {
   svals3?: SVal[]
   svals4?: SVal[]
   svals5?: SVal[]
+  /** この効果が呼ぶ別のスキルの効果（説明チップ用。データ生成時に付ける） */
+  sub?: NiceFunction[]
 }
 
 export interface NiceSkill {

@@ -15,7 +15,6 @@ import type { QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCa
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { McSkills } from './McSkills'
-import { tipText } from '../engine/describe'
 import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
@@ -360,7 +359,7 @@ function Party({
         <table className="result-table qc-party">
           <thead>
             <tr>
-              {['前衛1', '前衛2', '前衛3', 'マスター', '控え1', '控え2', '控え3'].map((label) => (
+              {[...SLOT_LABEL, 'マスター'].map((label) => (
                 <th key={label}>{label}</th>
               ))}
             </tr>
@@ -401,8 +400,9 @@ function Party({
                     )}
                   </td>
                 )
-                return i === 3 ? [mcCell, cell] : cell
+                return cell
               })}
+              {mcCell}
             </tr>
           </tbody>
         </table>
@@ -725,9 +725,8 @@ function TurnView({
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
-  const skillTip = (sk?: SkillSpec) => (sk ? tipText(`${sk.name}（CT ${sk.cooldown}）`, sk.detail, sk.amounts) : undefined)
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => (
-    <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={skillTip(sk)} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot, before)}>
+    <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={sk.tip} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot, before)}>
       {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
       {ct > 0 && !locked && <span className="qc-ct">CT{ct}</span>}
     </button>
@@ -751,7 +750,7 @@ function TurnView({
         <button
           className={`qc-card np ${u.np.card}`}
           aria-label={`宝具${CARD_NAME[u.np.card]}`}
-          data-tip={tipText(u.np.name, u.np.detail, u.np.amounts)}
+          data-tip={u.np.tip}
           disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0}
           onClick={() => addCard({ actor: uid, card: 'np' })}
         >
@@ -790,7 +789,7 @@ function TurnView({
         const sk = skillOf(s.actor, s.slot)
         const optional = sk?.effects.some((e) => e.kind === 'leave' && e.optional)
         return (
-          <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={skillTip(sk)}>
+          <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={sk?.tip}>
             <span className="qc-no">{i + 1}</span>
             {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}
             {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={24} height={24} />}S{s.slot + 1}

@@ -1,10 +1,10 @@
 import { getServant } from '../data/atlas'
-import { npVariants, skillVariants } from '../engine/parse'
+import { npVariants, SKILL_FORMS } from '../engine/parse'
 import type { ServantEntry } from '../store'
 import { useAsync } from './common'
 
 /**
- * 宝具タイプ変更・形態変化のあるサーヴァントの、使う宝具・スキルの選択。
+ * 宝具タイプ変更のある宝具と、霊基でスキルが入れ替わるサーヴァントの霊基の選択。
  * 戦闘中の変化（スキルを使うと宝具のタイプが変わる、聖剣装填など）は扱わないので、どの姿・タイプで計算するかをここで決める。
  * 選択肢が無いサーヴァントでは何も出さない
  */
@@ -12,8 +12,10 @@ export function VariantSelect({ entry: e, onPatch }: { entry: ServantEntry; onPa
   const { data: svt } = useAsync(() => getServant(e.svtId), [e.svtId])
   if (!svt) return null
   const nps = npVariants(svt)
-  const sks = skillVariants(svt)
-  if (!nps && !sks.length) return null
+  const forms = SKILL_FORMS[e.svtId]
+  if (!nps && !forms) return null
+  // 保存しているのはスキル ID なので、スキル 1 が一致する霊基を選択中にする
+  const form = Math.max(0, forms?.findIndex((f) => f.skills[1] === e.skillIds?.[1]) ?? 0)
   return (
     <div className="svt-card-row variant-row">
       {nps && (
@@ -31,27 +33,18 @@ export function VariantSelect({ entry: e, onPatch }: { entry: ServantEntry; onPa
           </select>
         </label>
       )}
-      {sks.map((v) => (
-        <label key={v.num} title="形態変化などで入れ替わるスキル。計算にはここで選んだスキルを使います">
-          スキル{v.num}
-          <select
-            value={e.skillIds?.[v.num] ?? v.defaultId}
-            onChange={(ev) => {
-              const id = Number(ev.target.value)
-              const rest = { ...(e.skillIds ?? {}) }
-              if (id === v.defaultId) delete rest[v.num]
-              else rest[v.num] = id
-              onPatch({ skillIds: Object.keys(rest).length ? rest : undefined })
-            }}
-          >
-            {v.options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
+      {forms && (
+        <label title="霊基（姿）でスキルが入れ替わります。計算にはここで選んだ霊基のスキルを使います">
+          霊基
+          <select value={form} onChange={(ev) => onPatch({ skillIds: Number(ev.target.value) ? forms[Number(ev.target.value)].skills : undefined })}>
+            {forms.map((f, i) => (
+              <option key={f.label} value={i}>
+                {f.label}
               </option>
             ))}
           </select>
         </label>
-      ))}
+      )}
     </div>
   )
 }

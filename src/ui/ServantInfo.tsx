@@ -1,4 +1,5 @@
 import { getServant } from '../data/atlas'
+import { fillDetail } from '../engine/describe'
 import type { NiceNP, NiceServant, NiceSkill } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
 import { ATTRIBUTE_LABEL, useAsync } from './common'
@@ -38,7 +39,7 @@ function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
         {lv !== undefined && <small className="muted">{lv === 0 ? ' 未開放' : ` Lv${lv}`}</small>}
         {ct !== undefined && <small className="muted"> ・CT {ct}</small>}
       </div>
-      {s.detail && <div className="info-detail">{s.detail}</div>}
+      {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv || undefined)}</div>}
     </li>
   )
 }
