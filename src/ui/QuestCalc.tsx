@@ -524,6 +524,7 @@ function Party({
           current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
           favorites={state.favorites?.ces ?? []}
           owned={state.ces}
+          ownedSvts={new Set(state.owned.map((e) => e.svtId))}
           onPick={(equipId) => setCe({ equipId, mlb: true })}
           onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
           onNone={() => setCe(null)}

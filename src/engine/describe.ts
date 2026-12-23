@@ -1,15 +1,16 @@
 // 画面の説明チップ用の文（計算には使わない）。
-// ゲームの説明文を「＆」「＋」で 1 効果 1 行に分け、データの値（レベル 1〜最大の幅）を各行に書き足す。
-//   【朝のひばり EX】(CT8→6)
-//   味方単体のNPを増やす(30〜50%)
+// ゲームの説明文を「＆」「＋」で 1 効果 1 行に分け、設定しているレベルの値を各行に書き足す。
+//   【朝のひばり EX】(CT6)
+//   味方単体のNPを増やす(50%)
 //   &「ターン終了時に自身のNPを減らす状態(1回/20%)」<強化扱い>を付与【デメリット】
-//   +スター獲得(10〜20個)
+//   +スター獲得(20個)
+// 宝具のオーバーチャージで変わる値は、5 段階を「/」で並べる。
 import type { NiceFunction, NiceNP, NiceSkill, SVal } from '../data/atlasTypes'
 
-/** 同じ効果の、レベルを変えたときの値 */
+/** 値を出す段階（スキルは設定しているレベルの 1 つ、宝具は OC1〜5 の 5 つ） */
 type Svals = (SVal | undefined)[]
 
-/** 1 回の説明で使う効果と、幅を出すレベルごとの値 */
+/** 1 回の説明で使う効果と、出す値 */
 interface Entry {
   f: NiceFunction
   levels: Svals
@@ -17,13 +18,11 @@ interface Entry {
 
 const round = (v: number) => Math.round(v * 100) / 100
 
-/** 値の並びを「30〜50%」の形にする（同じなら 1 つ） */
-function range(values: (number | undefined)[], unit: string, scale: number): string {
-  const list = values.filter((v): v is number => typeof v === 'number' && v !== 0)
-  if (!list.length) return ''
-  const first = round(list[0] / scale)
-  const last = round(list[list.length - 1] / scale)
-  return `${first === last ? first : `${first}〜${last}`}${unit}`
+/** 値の並びを「50%」か、段階で違えば「10/20/30%」の形にする（全部 0 なら空） */
+function values(list: (number | undefined)[], unit: string, scale: number): string {
+  if (!list.some((v) => typeof v === 'number' && v !== 0)) return ''
+  const shown = list.map((v) => round((typeof v === 'number' ? v : 0) / scale))
+  return `${new Set(shown).size === 1 ? shown[0] : shown.join('/')}${unit}`
 }
 
 /** buff や function の種類ごとの、値の単位と割る数 */
@@ -51,22 +50,28 @@ function amountOf({ f, levels }: Entry, segment: string): string {
   if (/Function/.test(f.buffs[0]?.type ?? '')) {
     // 「」の中に効果がいくつもあるときは、どの値か決められないので出さない
     if (/「[^」]*[＆＋]/.test(segment)) return ''
-    const sub = f.sub?.find((x) => x.funcTargetTeam !== 'enemy' && unitOf(x))
+    const sub = f.sub?.find((x) => forPlayer(x) && unitOf(x))
     if (!sub) return ''
     const unit = unitOf(sub)!
-    return range(levels.map((s) => sub.svals[Math.min((s?.Value2 as number | undefined) ?? 1, sub.svals.length) - 1]?.Value), ...unit)
+    return values(levels.map((s) => sub.svals[Math.min((s?.Value2 as number | undefined) ?? 1, sub.svals.length) - 1]?.Value), ...unit)
   }
-  const unit = unitOf(f)
-  const value = unit ? range(levels.map((s) => s?.Value), ...unit) : ''
+  // 敵のチャージを減らす効果の値は、プレイヤー側では段数（説明文にある）なので確率だけ出す
+  const unit = segment.includes('チャージを') ? null : unitOf(f)
+  const value = unit ? values(levels.map((s) => s?.Value), ...unit) : ''
   const rates = levels.map((s) => s?.Rate)
-  const chance = rates.every((r) => typeof r === 'number' && r > 0 && r < 1000) ? range(rates as number[], '%', 10) : ''
+  // 100% 未満か、オーバーチャージで変わるときに出す
+  const uncertain = rates.every((r) => typeof r === 'number' && r > 0) && (rates.some((r) => (r as number) < 1000) || new Set(rates).size > 1)
+  const chance = uncertain ? values(rates as number[], '%', 10) : ''
   if (chance && (!value || segment.includes('確率'))) return [value, `確率${chance}`].filter(Boolean).join('・')
-  const bonus = f.funcType === 'damageNpIndividual' ? range(levels.map((s) => s?.Correction as number | undefined), '%', 10) : ''
-  return bonus ? `${value}・特攻${bonus}` : value
+  const bonus = /^damageNp(State)?Individual(Fix)?$/.test(f.funcType) ? values(levels.map((s) => s?.Correction as number | undefined), '%', 10) : ''
+  // HP が少ないほど威力が上がる宝具の、上乗せの最大値
+  const low = f.funcType === 'damageNpHpratioLow' ? values(levels.map((s) => s?.Target as number | undefined), '%', 10) : ''
+  return [value, bonus && `特攻${bonus}`, low && `最大+${low}`].filter(Boolean).join('・')
 }
 
 const buffType = (...types: string[]) => (f: NiceFunction) => f.funcType.startsWith('addState') && types.includes(f.buffs[0]?.type ?? '')
 const func = (re: RegExp) => (f: NiceFunction) => re.test(f.funcType)
+const resist = (name: string) => (f: NiceFunction) => buffType('upDefencecommandall', 'downDefencecommandall')(f) && f.buffs[0].name.includes(name)
 const card = (name: string) => (f: NiceFunction) => buffType('upCommandall')(f) && f.buffs[0].name.includes(name)
 
 /** 説明の行に合う効果の見分け方（上から順に試す） */
@@ -85,7 +90,7 @@ const RULES: [RegExp, (f: NiceFunction) => boolean][] = [
   [/Arts.*カード性能|Artsカード/, card('Arts')],
   [/Buster.*カード性能|Busterカード/, card('Buster')],
   [/Quick.*カード性能|Quickカード/, card('Quick')],
-  [/クリティカル威力/, buffType('upCriticaldamage', 'downCriticaldamage')],
+  [/クリティカル威力(?!耐性)/, buffType('upCriticaldamage', 'downCriticaldamage')],
   [/クリティカル発生/, buffType('upCriticalrate', 'downCriticalrate')],
   [/宝具威力/, buffType('upNpdamage', 'downNpdamage')],
   [/チャージ段階|オーバーチャージ/, buffType('upChagetd')],
@@ -94,7 +99,12 @@ const RULES: [RegExp, (f: NiceFunction) => boolean][] = [
   [/ダメージカット/, buffType('subSelfdamage')],
   [/付与成功率/, buffType('upGrantstate', 'downGrantstate')],
   [/弱体耐性/, buffType('upTolerance', 'downTolerance')],
-  [/防御力/, buffType('upDefence', 'downDefence', 'downDefencecommandall')],
+  [/防御力/, buffType('upDefence', 'downDefence')],
+  [/Arts攻撃耐性/, resist('Arts')],
+  [/Buster攻撃耐性/, resist('Buster')],
+  [/Quick攻撃耐性/, resist('Quick')],
+  [/クリティカル威力耐性/, buffType('upDefenceCriticaldamage', 'downDefenceCriticaldamage')],
+  [/被ダメージが増える|被ダメージプラス/, buffType('addSelfdamage')],
   [/攻撃力/, buffType('upAtk', 'downAtk')],
   [/ターゲット集中/, buffType('upHate')],
   [/対粛正防御/, buffType('specialInvincible')],
@@ -135,49 +145,61 @@ function withAmount(text: string, amount: string): string {
   return `${text.slice(0, at)}/${amount}${text.slice(at)}`
 }
 
-/** アペンドなどの説明の穴（{{1:Value:m}} = 1 番目の効果の値を 1/10 して）を埋める。level を省くと全レベルの幅 */
-export function fillDetail(detail: string, functions: NiceFunction[], level?: number): string {
+/** アペンドなどの説明の穴（{{1:Value:m}} = 1 番目の効果の値を 1/10 して）を、そのレベル（未開放は 1）の値で埋める */
+export function fillDetail(detail: string, functions: NiceFunction[], level = 1): string {
   return detail.replace(/\{\{(\d+):(\w+):(\w+)\}\}/g, (_, n: string, field: string, format: string) => {
     const svals = functions[Number(n) - 1]?.svals ?? []
-    const list = level ? [svals[Math.min(level, svals.length) - 1]] : svals
-    return range(list.map((s) => s?.[field] as number | undefined), '', format === 'm' ? 10 : format === 'y' ? 100 : 1) || '?'
+    const s = svals[Math.min(Math.max(level, 1), svals.length) - 1]
+    return values([s?.[field] as number | undefined], '', format === 'm' ? 10 : format === 'y' ? 100 : 1) || '?'
   })
 }
 
+/**
+ * プレイヤーが使うときに働く効果か。funcTargetTeam は対象の陣営なので、
+ * 敵が対象の効果は「enemy」、味方が対象の効果は「player」のほうがプレイヤーの使う分（もう一方は敵が使うとき用）
+ */
+const forPlayer = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'player' : 'enemy')
+
 function lines(detail: string, entries: Entry[]): string[] {
-  const rest = entries.filter((e) => e.f.funcTargetTeam !== 'enemy' && !e.f.funcquestTvals?.length)
+  const rest = entries.filter((e) => forPlayer(e.f) && !e.f.funcquestTvals?.length)
   return splitEffects(detail).map(({ mark, text }) => {
     for (const [word, match] of RULES) {
       if (!word.test(text)) continue
       const i = rest.findIndex((e) => match(e.f))
       if (i < 0) continue
-      const [used] = rest.splice(i, 1)
+      let [used] = rest.splice(i, 1)
+      // 威力が 2 つの効果に分かれている宝具（アーラシュ）は足して出す
+      if (used.f.funcType === 'damageNp') {
+        for (let k = rest.findIndex((e) => e.f.funcType === 'damageNp'); k >= 0; k = rest.findIndex((e) => e.f.funcType === 'damageNp')) {
+          const [more] = rest.splice(k, 1)
+          used = { f: used.f, levels: used.levels.map((s, j) => s && { ...s, Value: (s.Value ?? 0) + (more.levels[j]?.Value ?? 0) }) }
+        }
+      }
       return mark + withAmount(text, amountOf(used, text))
     }
     return mark + text
   })
 }
 
-/** スキルの説明チップ。値と CT はレベル 1 から最大までの幅 */
-export function skillTip(skill: NiceSkill): string {
-  const cd = range(skill.coolDown.length ? [skill.coolDown[0], skill.coolDown[skill.coolDown.length - 1]] : [], '', 1).replace('〜', '→')
-  const head = `【${skill.name}】${cd ? `(CT${cd})` : ''}`
+/** スキルの説明チップ。値と CT は設定しているレベルのもの（0 = 未開放はレベル 1 の値） */
+export function skillTip(skill: NiceSkill, level: number): string {
+  const lv = Math.max(level, 1)
+  const at = <T>(list: T[]) => list[Math.min(lv, list.length) - 1]
+  const cd = at(skill.coolDown)
+  const head = `【${skill.name}】${cd ? `(CT${cd})` : ''}${level === 0 ? ' 未開放' : ''}`
   if (!skill.detail) return head
   // 穴を埋める説明（アペンド）は、値が文の中に入る
-  if (skill.detail.includes('{{')) return [head, fillDetail(skill.detail, skill.functions)].join('\n')
-  return [head, ...lines(skill.detail, skill.functions.map((f) => ({ f, levels: f.svals })))].join('\n')
+  if (skill.detail.includes('{{')) return [head, fillDetail(skill.detail, skill.functions, lv)].join('\n')
+  return [head, ...lines(skill.detail, skill.functions.map((f) => ({ f, levels: [at(f.svals)] })))].join('\n')
 }
 
-/** 宝具の説明チップ。宝具レベルで変わる値は Lv1〜5、OC で変わる値は OC1〜5 の幅 */
+/** 宝具の説明チップ。値は設定している宝具レベルのもの。OC で変わる値は OC1〜5 を並べる */
 export function npTip(np: NiceNP, level: number): string {
   const head = `【${np.name}】`
   if (!np.detail) return head
   const entries = np.functions.map((f) => {
-    const byLevel = f.svals.slice(0, 5)
-    const varies = (list: Svals) => new Set(list.map((s) => `${s?.Value}/${s?.Rate}/${s?.Correction}`)).size > 1
     const i = Math.min(Math.max(level, 1), f.svals.length) - 1
-    const byOc = [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[i])
-    return { f, levels: varies(byLevel) ? byLevel : byOc }
+    return { f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[i]) }
   })
   return [head, ...lines(np.detail, entries)].join('\n')
 }

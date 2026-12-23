@@ -1,9 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
 import { getEquips } from '../data/atlas'
-import type { EquipSummary } from '../data/atlas'
 import { buildCe, ceAtk, ceLevelCaps, isRelevantEffect } from '../engine/parse'
-import type { Effect } from '../engine/types'
 import { favoritesOf, toggleFavorite } from '../store'
 import type { AppState, CeEntry } from '../store'
 import { ceLevel, newDefaultCe, normalizeCes, withLevel, withLimit } from '../ceEntries'
@@ -11,74 +8,9 @@ import { LimitStars } from './LimitStars'
 import { CeImportPanel } from './CeImportPanel'
 import { CePresetPanel } from './CePresetPanel'
 import { Face, NumberInput, Section, useAsync } from './common'
-import { ClearButton, FilterChips } from './ServantGrid'
-
-type Tag = 'startNp' | 'npDmg' | 'atk' | 'buster' | 'arts' | 'quick' | 'npGain' | 'crit' | 'power'
-
-const TAG_LABEL: [Tag, ReactNode][] = [
-  ['startNp', '開始時NP'],
-  ['npDmg', '宝具威力'],
-  ['atk', '攻撃力'],
-  ['buster', <span className="c-b">Buster</span>],
-  ['arts', <span className="c-a">Arts</span>],
-  ['quick', <span className="c-q">Quick</span>],
-  ['npGain', 'NP獲得量'],
-  ['crit', 'クリティカル'],
-  ['power', '特攻・威力'],
-]
-
-function tagsOf(effects: Effect[]): Set<Tag> {
-  const tags = new Set<Tag>()
-  for (const e of effects) {
-    if (e.kind === 'gainNp') tags.add('startNp')
-    if (e.kind !== 'buff') continue
-    switch (e.buffType) {
-      case 'upNpdamage':
-        tags.add('npDmg')
-        break
-      case 'upAtk':
-        tags.add('atk')
-        break
-      case 'upCommandall':
-      case 'upCommandatk':
-        if (e.cond.self.includes(4002)) tags.add('buster')
-        if (e.cond.self.includes(4001)) tags.add('arts')
-        if (e.cond.self.includes(4003)) tags.add('quick')
-        break
-      case 'upDropnp':
-        tags.add('npGain')
-        break
-      case 'upCriticaldamage':
-        tags.add('crit')
-        break
-      case 'upDamage':
-      case 'upDamageIndividuality':
-      case 'upDamageIndividualityActiveonly':
-      case 'addDamage':
-        tags.add('power')
-        break
-    }
-  }
-  return tags
-}
-
-const BOND = '絆礼装'
-
-interface Group {
-  key: string
-  label: string
-  list: CeInfo[]
-  /** 開け閉めできる枠（最初は閉じている） */
-  foldable: boolean
-  /** レアリティの枠の中の小さな枠 */
-  sub?: boolean
-}
-
-interface CeInfo {
-  equip: EquipSummary
-  tags: Set<Tag>
-  useful: boolean
-}
+import { ClearButton } from './ServantGrid'
+import { CeFilterTable, groupCes, tagsOf } from './ceGroups'
+import type { CeInfo, Tag } from './ceGroups'
 
 export function CeTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const { data, error, loading } = useAsync(getEquips, [])
@@ -114,31 +46,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
       .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
       .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
       .sort((a, b) => a.equip.collectionNo - b.equip.collectionNo)
-    const byRarity = new Map<number, { main: CeInfo[]; event: CeInfo[] }>()
-    const bond: CeInfo[] = []
-    for (const c of list) {
-      if (c.equip.bond) {
-        bond.push(c)
-        continue
-      }
-      const g = byRarity.get(c.equip.rarity) ?? { main: [], event: [] }
-      ;(c.equip.event ? g.event : g.main).push(c)
-      byRarity.set(c.equip.rarity, g)
-    }
-    const out: Group[] = []
-    // お気に入りは一番上に別枠で並べる（下のレアリティの枠にも残す）
-    const favs = list.filter((c) => favIds.includes(c.equip.id))
-    if (favs.length) out.push({ key: 'fav', label: 'お気に入り', list: favs, foldable: false })
-    for (const [r, g] of [...byRarity.entries()].sort((a, b) => b[0] - a[0])) {
-      const label = '★'.repeat(r)
-      if (g.main.length) out.push({ key: `r${r}`, label, list: g.main, foldable: false })
-      // イベント礼装はレアリティごとに小さな枠にまとめて閉じておく
-      if (g.event.length) out.push({ key: `r${r}-event`, label: `${label} イベント礼装`, list: g.event, foldable: true, sub: true })
-    }
-    // 絆礼装は別枠でまとめ、所持サーヴァントのものを先に並べる（sort は安定なので、それ以外の順は保たれる）
-    const owns = (c: CeInfo) => (c.equip.bondOwner !== undefined && ownedSvts.has(c.equip.bondOwner) ? 1 : 0)
-    if (bond.length) out.push({ key: 'bond', label: BOND, list: [...bond].sort((a, b) => owns(b) - owns(a)), foldable: true })
-    return out
+    return groupCes(list, favIds, ownedSvts)
   }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts, favIds])
 
   const toggleOpen = (key: string) =>
@@ -185,22 +93,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
         {error && <p className="error">読み込み失敗: {error}</p>}
         {data && (
           <div className="svt-grid-wrap">
-            <table className="filter-table">
-              <tbody>
-                <tr>
-                  <th>レア</th>
-                  <td>
-                    <FilterChips options={[5, 4, 3, 2, 1].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
-                  </td>
-                </tr>
-                <tr>
-                  <th>効果</th>
-                  <td>
-                    <FilterChips options={TAG_LABEL} value={tags} onChange={setTags} />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <CeFilterTable rarities={rarities} onRarities={setRarities} tags={tags} onTags={setTags} />
             <div className="row wrap">
               <input placeholder="礼装名または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
               <label>

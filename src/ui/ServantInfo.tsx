@@ -32,7 +32,7 @@ function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
           {lv !== undefined && <small className="muted">{lv === 0 ? ' 未開放' : ` Lv${lv}`}</small>}
           {ct !== undefined && <small className="muted"> ・CT {ct}</small>}
         </div>
-        {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv || undefined)}</div>}
+        {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv)}</div>}
       </div>
     </li>
   )

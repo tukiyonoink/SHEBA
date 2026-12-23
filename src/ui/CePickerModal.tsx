@@ -4,7 +4,8 @@ import type { EquipSummary } from '../data/atlas'
 import type { CeEntry } from '../store'
 import { buildCe, isRelevantEffect } from '../engine/parse'
 import { Face, useAsync } from './common'
-import { FilterChips } from './ServantGrid'
+import { CeFilterTable, groupCes, tagsOf } from './ceGroups'
+import type { Tag } from './ceGroups'
 
 /**
  * 概念礼装を選ぶポップアップ（礼装タブのチップと同じ画像の並び）。
@@ -18,6 +19,7 @@ export function CePickerModal({
   owned,
   onPickOwned,
   onNone,
+  ownedSvts,
 }: {
   current?: number
   favorites: number[]
@@ -28,12 +30,17 @@ export function CePickerModal({
   /** 渡すと「礼装なし」のボタンが出る */
   onNone?: () => void
   onClose: () => void
+  /** 所持サーヴァント（絆礼装はその持ち主のものを先に並べる） */
+  ownedSvts?: Set<number>
 }) {
   const { data, loading, error } = useAsync(getEquips, [])
   const [q, setQ] = useState('')
   const [rarities, setRarities] = useState<number[]>([])
   const [usefulOnly, setUsefulOnly] = useState(true)
   const [fromOwned, setFromOwned] = useState(false)
+  const [tags, setTags] = useState<Tag[]>([])
+  // 礼装タブと同じく、イベント礼装・絆礼装の枠は閉じておく
+  const [opened, setOpened] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -41,29 +48,35 @@ export function CePickerModal({
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
 
-  const useful = useMemo(() => {
-    const m = new Map<number, boolean>()
-    for (const e of data ?? []) m.set(e.id, buildCe(e, true).effects.some(isRelevantEffect))
-    return m
-  }, [data])
+  const infos = useMemo(
+    () =>
+      (data ?? [])
+        .map((e) => {
+          const effects = buildCe(e, true).effects
+          return { equip: e, tags: tagsOf(effects), useful: effects.some(isRelevantEffect) }
+        })
+        .sort((a, b) => a.equip.collectionNo - b.equip.collectionNo),
+    [data],
+  )
 
-  const { favList, groups } = useMemo(() => {
+  const groups = useMemo(() => {
     const query = q.trim()
-    const list = (data ?? [])
-      .filter((e) => !usefulOnly || useful.get(e.id) || e.id === current || favorites.includes(e.id))
-      .filter((e) => !rarities.length || rarities.includes(e.rarity))
-      .filter((e) => !query || e.name.includes(query) || String(e.collectionNo) === query)
-      .sort((a, b) => a.collectionNo - b.collectionNo)
-    const byR = new Map<number, EquipSummary[]>()
-    for (const e of list) {
-      if (e.bond || favorites.includes(e.id)) continue
-      byR.set(e.rarity, [...(byR.get(e.rarity) ?? []), e])
-    }
-    return {
-      favList: list.filter((e) => favorites.includes(e.id)),
-      groups: [...byR.entries()].sort((a, b) => b[0] - a[0]),
-    }
-  }, [data, q, rarities, usefulOnly, useful, favorites, current])
+    // 所持礼装から選ぶときは、持っているものを全部出す（周回向けの絞り込みは掛けない）
+    const ownedIds = new Set(owned?.map((c) => c.equipId))
+    const list = infos
+      .filter((c) => (fromOwned ? ownedIds.has(c.equip.id) : !usefulOnly || c.useful || c.equip.id === current || favorites.includes(c.equip.id)))
+      .filter((c) => !rarities.length || rarities.includes(c.equip.rarity))
+      .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
+      .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
+    return groupCes(list, favorites, ownedSvts ?? new Set())
+  }, [infos, q, rarities, tags, usefulOnly, fromOwned, owned, favorites, current, ownedSvts])
+
+  const toggleOpen = (key: string) =>
+    setOpened((s) => {
+      const n = new Set(s)
+      if (!n.delete(key)) n.add(key)
+      return n
+    })
 
   const tile = (e: EquipSummary) => (
     <button key={e.id} className={`svt-tile ${current === e.id ? 'on' : ''}`} title={`No.${e.collectionNo} ${e.name}`} onClick={() => onPick(e.id)}>
@@ -71,6 +84,19 @@ export function CePickerModal({
       {favorites.includes(e.id) && <span className="fav-mark">★</span>}
     </button>
   )
+  /** 所持礼装は、同じ礼装でも凸・レベルが違えば別に出す */
+  const ownedTiles = (e: EquipSummary) =>
+    owned
+      ?.filter((c) => c.equipId === e.id)
+      .map((c) => (
+        <button key={c.uid} className="svt-tile on" title={e.name} onClick={() => onPickOwned?.(c)}>
+          <Face src={e.face} size={52} />
+          <span className="np-badge">
+            {c.mlb ? '完凸' : `${c.limit}凸`}
+            {c.level ? ` ${c.level}` : ''}
+          </span>
+        </button>
+      ))
 
   return (
     <div className="modal-back" onClick={onClose}>
@@ -99,45 +125,37 @@ export function CePickerModal({
               )}
             </div>
           )}
-          {fromOwned && (
-            <div className="svt-grid">
-              {owned?.map((c) => {
-                const e = data?.find((x) => x.id === c.equipId)
-                return (
-                  <button key={c.uid} className="svt-tile on" title={e?.name} onClick={() => onPickOwned?.(c)}>
-                    <Face src={e?.face} size={52} />
-                    <span className="np-badge">
-                      {c.mlb ? '完凸' : `${c.limit}凸`}
-                      {c.level ? ` ${c.level}` : ''}
-                    </span>
-                  </button>
-                )
-              })}
-              {!owned?.length && <p className="muted">所持礼装が登録されていません。</p>}
-            </div>
-          )}
-          {!fromOwned && <div className="row wrap">
-            <FilterChips options={[5, 4, 3, 2, 1].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
+          <CeFilterTable rarities={rarities} onRarities={setRarities} tags={tags} onTags={setTags} />
+          <div className="row wrap">
             <input placeholder="礼装名または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
-            <label>
-              <input type="checkbox" checked={usefulOnly} onChange={(e) => setUsefulOnly(e.target.checked)} />
-              周回向けの効果のみ
-            </label>
-          </div>}
+            {!fromOwned && (
+              <label>
+                <input type="checkbox" checked={usefulOnly} onChange={(e) => setUsefulOnly(e.target.checked)} />
+                周回向けの効果のみ
+              </label>
+            )}
+          </div>
           {loading && <p className="muted">礼装データを読み込み中…</p>}
           {error && <p className="error">読み込み失敗: {error}</p>}
-          {!fromOwned && favList.length > 0 && (
-            <div className="rarity-group fav-group">
-              <h3>お気に入り</h3>
-              <div className="svt-grid">{favList.map(tile)}</div>
-            </div>
-          )}
-          {!fromOwned && groups.map(([r, list]) => (
-            <div key={r} className="rarity-group">
-              <h3>{'★'.repeat(r)}</h3>
-              <div className="svt-grid">{list.map(tile)}</div>
-            </div>
-          ))}
+          {fromOwned && !owned?.length && <p className="muted">所持礼装が登録されていません。</p>}
+          {groups.map(({ key, label, list, foldable, sub }) => {
+            // 名前で探しているときと、所持礼装から選ぶときは閉じた枠も開く
+            const isClosed = foldable && !opened.has(key) && !q.trim() && !fromOwned
+            return (
+              <div key={key} className={`rarity-group ${key === 'bond' ? 'bond-group' : ''} ${sub ? 'sub-group' : ''} ${key === 'fav' ? 'fav-group' : ''}`}>
+                <h3>
+                  {foldable ? (
+                    <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(key)}>
+                      {isClosed ? '▶' : '▼'} {label}
+                    </button>
+                  ) : (
+                    label
+                  )}
+                </h3>
+                {!isClosed && <div className="svt-grid">{list.map((c) => (fromOwned ? ownedTiles(c.equip) : tile(c.equip)))}</div>}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>

@@ -582,7 +582,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-party .ce-wrap { position: relative; margin-top: 2px; }
 .qc-party .slot-cell { vertical-align: top; }
 /* 説明のチップ */
-.qc-tip { position: fixed; z-index: 70; width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; pointer-events: none; }
+.qc-tip { position: fixed; z-index: 70; width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; pointer-events: none; }
 .qc-options { display: flex; flex-direction: column; gap: 4px; }
 .qc-options .qc-ignore { display: flex; align-items: center; gap: 4px; max-width: none; }
 /* クエスト計算の情報欄：顔の下に礼装、スキル・アペンドの横にアイコン */
