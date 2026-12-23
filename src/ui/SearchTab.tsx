@@ -4,7 +4,7 @@ import type { SkillUse } from '../engine/battle'
 import { CRITERION_LABEL, bestPerCriterion, compareSolutions, paretoFront, planCost } from '../engine/search'
 import { STEP_PHASES } from '../engine/search'
 import type { NearMiss, SearchInput, SearchProgress, Solution, StepInfo, Suggestion } from '../engine/search'
-import { DEBUG_QUEST_LABEL, DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugServantNames } from '../debugPreset'
+import { DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugQuestLabel, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
 import { PresetSelect } from './PresetBar'
 import { useBasicServants } from './common'
@@ -411,7 +411,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
           </div>
         )}
         <p className="muted">
-          ステージ：{DEBUG_QUEST_LABEL}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。{debugPresetNote(presetSize)}
+          ステージ：{debugQuestLabel(presetSize)}。サーヴァント（固定）：{debugServantNames(presetSize).join('、')}。{debugPresetNote(presetSize)}
         </p>
         {progress && (
           <p className="muted">

@@ -432,10 +432,12 @@ export function npVariants(svt: NiceServant): { options: VariantOption[]; defaul
 export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number): SkillSpec {
   const effects = skillEffects(skill, level)
   const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
+  const needNp = skill.script?.NP_HIGHER?.[Math.min(level, skill.script.NP_HIGHER.length) - 1]
   return {
     owner,
     slot,
     name: skill.name,
+    ...(needNp ? { needGauge: needNp * 100 } : {}),
     ...(skill.icon ? { icon: skill.icon } : {}),
     cooldown: cd,
     effects,

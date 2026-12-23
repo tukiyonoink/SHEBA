@@ -51,6 +51,8 @@ export interface NiceSkill {
   coolDown: number[]
   functions: NiceFunction[]
   icon?: string
+  /** 使用条件など。NP_HIGHER = 使うのに必要な NP（%。スキルレベルごと） */
+  script?: { NP_HIGHER?: number[] }
 }
 
 export interface NiceNP {
@@ -173,6 +175,8 @@ export interface NiceQuestPhase {
   warLongName: string
   spotName: string
   individuality: Trait[]
+  /** このフェイズだけの特性（イベント礼装の「このクエストで威力アップ」の条件など） */
+  phaseIndividuality?: Trait[]
   stages: { wave: number; enemyFieldPosCount?: number; enemies: QuestEnemy[] }[]
 }
 

@@ -657,6 +657,14 @@ export class Battle {
     return true
   }
 
+  /** そのスキルを使う条件（必要な NP）を満たしていないか */
+  blockedByGauge(use: SkillUse): boolean {
+    if (use.actor === 'mc') return false
+    const u = this.units[use.actor]
+    const need = u?.spec.skills[use.slot]?.needGauge
+    return need !== undefined && u.gauge < need
+  }
+
   /** 使えなければ false（控えはスキルを使えず、対象にもできない。CT も確認する） */
   useSkill(use: SkillUse): boolean {
     const t = this.ctx.turn
@@ -1095,6 +1103,8 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     const rec: TurnRecord = { turn, frontStart: [...battle.front], frontAfter: [], skills: [], gaugesBefore: [], nps: [], punches: [] }
     turns.push(rec)
     for (const use of orderedUses(plan.skillUses, turn)) {
+      // 必要な NP が足りないスキルは押せないので、使わなかったことにする（CT も始まらない）
+      if (battle.blockedByGauge(use)) continue
       if (!battle.useSkill(use)) return hard(turn, 'cooldown')
       rec.skills.push(use)
     }

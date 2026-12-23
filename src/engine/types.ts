@@ -141,6 +141,8 @@ export interface SkillSpec {
   /** スキルのアイコン（Atlas の画像 URL） */
   icon?: string
   cooldown: number
+  /** 使うのに必要な NP ゲージ（10000 = 100%）。足りなければ発動しない */
+  needGauge?: number
   effects: Effect[]
   /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */
   relevant: boolean

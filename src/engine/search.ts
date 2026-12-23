@@ -2011,8 +2011,11 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
     const hasVirtual = shifted0.plan.ces.some((c) => c?.virtual)
     const refined = hasVirtual ? planner.refineVirtual(shifted0.plan) : null
     const shifted = refined ? { plan: refined.plan, res: refined.res } : shifted0
-    const plan = shifted.plan
     const res = shifted.res
+    // 必要な NP が足りず発動しなかったスキル（シミュレータが飛ばしたもの）は、解の手順に残さない
+    const useKey = (u: SkillUse) => `${u.turn}:${u.actor}:${u.slot}`
+    const done = new Set(res.turns.flatMap((t) => t.skills.map(useKey)))
+    const plan = { ...shifted.plan, skillUses: shifted.plan.skillUses.filter((u) => done.has(useKey(u)) || u.turn > res.turns.length) }
     const sig = planSignature(plan)
     if (seen.has(sig)) return
     seen.add(sig)

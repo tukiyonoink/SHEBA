@@ -6,6 +6,9 @@ import type { AppState, ServantEntry } from './store'
 /** オーディール・コール「常夏即売会場」（ハワイ。94095301） */
 export const DEBUG_QUEST = { questId: 94095301, phase: 1 }
 export const DEBUG_QUEST_LABEL = 'オーディール・コール 常夏即売会場'
+/** 特N型生命圏 GUNMA 青城山山頂（90++。【GUNMA巡り】山頂にて響けこだま） */
+export const GUNMA_QUEST = { questId: 94164108, phase: 1 }
+export const debugQuestLabel = (n: number) => (n === 10 || n === 11 ? 'GUNMA 青城山山頂（90++）' : DEBUG_QUEST_LABEL)
 
 /**
  * 固定のサーヴァント（探索に使う順）。スキル 10/10/10・アペンド 2 を Lv10。
@@ -18,17 +21,21 @@ export const DEBUG_SERVANTS: { svtId: number; name: string; npLevel: number; lev
 ]
 
 /** 選べるプリセット（3 = カーマ・リリス・ロウヒ、4 = 水着伊吹童子・キャストリア・サポートキャストリア・オベロン） */
-export const DEBUG_SIZES = [3, 4, 5, 6, 7, 8, 9] as const
+export const DEBUG_SIZES = [3, 4, 5, 6, 7, 8, 9, 10, 11] as const
 const MIX5_NAMES = ['カーマ', 'リリス〔水着〕', 'ロウヒ', 'ポール・バニヤン', 'オベロン']
 const HAWAII4_NAMES = ['水着伊吹童子（Lv100・黒聖杯・宝具1・グランド・フォウ1320）', 'キャストリア', 'キャストリア（サポート）', 'オベロン']
 const HAWAII5_NAMES = ['アーラシュ（宝具5・エアリアル・ドライブ・フォウ1180）', 'アルジュナ〔オルタ〕（宝具2・黒の聖杯・フォウ1000）', 'オベロン', '光のコヤンスカヤ', '光のコヤンスカヤ（サポート）']
 const SANTA4_NAMES = ['水着邪ンヌ（宝具5・名探偵フォウムズ・フォウ1000）', 'サンタオルタ（宝具5・エアリアル・ドライブ・フォウ1680）', 'スペース・エレシュキガル（Lv120・フォウ3000）', 'オベロン']
 const HAWAII6_NAMES = ['ハベトロット', 'アーラシュ', '水着クロエ', 'カーミラ', 'ノクナレア', 'オベロン']
 const POST5_NAMES = ['ヴァン・ゴッホ（アペンド2）', '謎の代行者C.I.E.L', '蘆屋道満（アペンド2）', 'ＢＢドバイ（水着BB）']
-export const debugServantNames = (n: number) => (n === 9 ? MIX5_NAMES : n === 8 ? POST5_NAMES : n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
-export const debugPresetLabel = (n: number) => (n === 9 ? '5 騎（カーマ・リリス・ロウヒ＋バニヤン・オベロン。仮想礼装・黒の聖杯 5 枚・カレイドスコープ 5 枚・マスター礼装 3 種）' : n === 8 ? '4 騎（掲示板の投稿「混沌・悪 5 積み 3t 周回」：ゴッホ・シエル・道満・水着BB。ゴールデン相撲・戦闘服）' : n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
+const GUNMA1_NAMES = ['U-オルガマリー（宝具1）', '諸葛孔明', '光のコヤンスカヤ（サポート）']
+const GUNMA2_NAMES = ['U-オルガマリー（宝具5）', 'ノクナレア', '水着BB']
+export const debugServantNames = (n: number) => (n === 10 ? GUNMA1_NAMES : n === 11 ? GUNMA2_NAMES : n === 9 ? MIX5_NAMES : n === 8 ? POST5_NAMES : n === 7 ? SANTA4_NAMES : n === 6 ? HAWAII6_NAMES : n === 5 ? HAWAII5_NAMES : n === 4 ? HAWAII4_NAMES : DEBUG_SERVANTS.slice(0, n).map((s) => s.name))
+export const debugPresetLabel = (n: number) => (n === 10 ? '3 騎（青城山 編成1：U-オルガマリー宝具1・孔明・光コヤン。未凸イベ礼装・アトラス院制服）' : n === 11 ? '3 騎（青城山 編成2：U-オルガマリー宝具5・ノクナレア・水着BB。完凸イベ礼装）' : n === 9 ? '5 騎（カーマ・リリス・ロウヒ＋バニヤン・オベロン。仮想礼装・黒の聖杯 5 枚・カレイドスコープ 5 枚・マスター礼装 3 種）' : n === 8 ? '4 騎（掲示板の投稿「混沌・悪 5 積み 3t 周回」：ゴッホ・シエル・道満・水着BB。ゴールデン相撲・戦闘服）' : n === 7 ? '4 騎（水着邪ンヌ・サンタオルタ・スペース・エレシュキガル＋控えオベロン。決戦用カルデア制服 Lv10）' : n === 5 ? '5 騎（アーラシュ・アルジュナ〔オルタ〕・オベロン・光のコヤンスカヤ＋サポート光のコヤンスカヤ。決戦用カルデア制服 Lv10）' : n === 6 ? '6 騎（ハベトロット・アーラシュ・水着クロエ＋控え 3 騎。極地用カルデア制服）' : n === 4 ? '4 騎（水着伊吹童子編成。決戦用カルデア制服 Lv10・黒の聖杯）' : `${n} 騎（カーマ・リリス・ロウヒ。礼装なし）`)
 export const debugPresetNote = (n: number) =>
-  n === 9
+  n === 10 || n === 11
+    ? `イベント礼装「いざ、尋常に川中島！？」（${n === 10 ? '未凸 Lv20' : '完凸 Lv100'}）。通常カードだけのウェーブ・クリティカル・ブレイブチェインを許可。オルガマリーは第一・第二再臨のスキル。${n === 10 ? 'クラススコアはエクストラⅡ、孔明とコヤンスカヤの役割・育成は仮の値。' : 'ノクナレア・水着BB の育成は仮の値。'}`
+    : n === 9
     ? '礼装は仮想礼装（設定ON）に加えて、黒の聖杯とカレイドスコープ（どちらも完凸 Lv100 を 5 枚ずつ）。マスター礼装はノーマル・カルデア制服・魔術協会制服・極地用カルデア制服（「なし」は所持に入れず、使わない選択は探索任せ）。バニヤン・オベロンは Lv90・スキル 10/10/10。'
     : n === 8
     ? '全員 Lv90・フォウ 1000・宝具 1。スキルの「-」は Lv1（シエルは全部 Lv1）。礼装はゴールデン相撲（完凸 Lv100）、マスター礼装はカルデア戦闘服 Lv10。殴り判定・クリティカル・オーダーチェンジ・敵への即死を許可。投稿の再現は src/engine/__tests__/post-live.test.ts（今の SHEBA では解 0 件）。'
@@ -160,8 +167,54 @@ function hawaii4State(state: AppState): AppState {
   }
 }
 
+const OLGA = 4000100
+/** オルガマリーの第一・第二再臨のスキル（S2 は NP を最大まで増やす。S3 は七騎士特攻） */
+const OLGA_FIRST_FORM = { 1: 2516650, 2: 2517450, 3: 2518650 }
+/** イベント礼装「いざ、尋常に川中島！？」 */
+const KAWANAKAJIMA = 9409690
+
+/** 青城山の 2 編成。通常カードだけのウェーブがある（BQA・BAB）ので、その探索とクリティカルを許可する */
+function gunmaState(state: AppState, variant: 1 | 2): AppState {
+  const own = (svtId: number, rarity: number, patch: Partial<ServantEntry> = {}): ServantEntry => ({
+    ...newServantEntry(svtId, false, 1, rarity),
+    uid: `debug-${svtId}`,
+    fou: 1000,
+    skills: [10, 10, 10],
+    ...patch,
+  })
+  const olga = (npLevel: number, appends: ServantEntry['appends']) => own(OLGA, 5, { npLevel, appends, skillIds: OLGA_FIRST_FORM })
+  const lv = variant === 1 ? 20 : 100
+  const limit = variant === 1 ? 0 : 4
+  return {
+    ...state,
+    owned:
+      variant === 1
+        ? [olga(1, [0, 10, 0, 0, 0]), own(501900, 5)]
+        : [olga(5, [10, 10, 0, 10, 10]), own(2501200, 4, { skills: [1, 10, 1] }), own(2300200, 5, { skills: [1, 1, 10] })],
+    supports: variant === 1 ? [{ ...newServantEntry(604200, true), uid: 'debug-sup-604200' }] : [],
+    ces: [{ uid: 'debug-ce-kawanakajima', equipId: KAWANAKAJIMA, mlb: variant === 2, limit, count: 1, level: lv }],
+    mcs: [{ mcId: variant === 1 ? 40 : 1, level: 10 }], // アトラス院制服 / 魔術礼装・カルデア
+    classBoards: variant === 1 ? [9] : [], // エクストラⅡ（U-オルガマリー）
+    quest: GUNMA_QUEST,
+    customWaves: null,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      workers: state.settings.workers,
+      timeLimitSec: state.settings.timeLimitSec,
+      exhaustiveLimitMin: state.settings.exhaustiveLimitMin,
+      maxCost: 0,
+      allowPunch: true,
+      allowCrit: true,
+      allowBrave: true,
+      allowCardWave: true,
+    },
+  }
+}
+
 /** プリセットの状態。ユーザーの設定は、並列数と制限時間だけ引き継ぐ */
 export function debugPresetState(state: AppState, n: number): AppState {
+  if (n === 10) return gunmaState(state, 1)
+  if (n === 11) return gunmaState(state, 2)
   if (n === 9) return mix5State(state)
   if (n === 8) return post5State(state)
   if (n === 7) return santa4State(state)

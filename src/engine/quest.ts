@@ -72,7 +72,7 @@ export function questFromPhase(q: NiceQuestPhase): QuestSpec {
     id: q.id,
     phase: q.phase,
     name: `${q.warLongName.replace(/\n/g, ' ')} ${q.spotName} ${q.name}`.trim(),
-    fieldTraits: q.individuality.map((t) => t.id),
+    fieldTraits: [...q.individuality, ...(q.phaseIndividuality ?? [])].map((t) => t.id),
     waves: stages.map((st) =>
       st.enemies
         .filter((e) => e.deck === 'enemy')

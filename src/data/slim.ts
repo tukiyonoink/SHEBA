@@ -95,6 +95,7 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
     coolDown: s.coolDown,
     functions: s.functions.filter((f) => !dropNonBattle || !NON_BATTLE_FUNC.test(f.funcType)).map(slimFunc),
     icon: s.icon,
+    ...(s.script?.NP_HIGHER ? { script: { NP_HIGHER: s.script.NP_HIGHER } } : {}),
   }
 }
 
