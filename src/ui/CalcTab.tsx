@@ -88,7 +88,7 @@ function useEnemies(state: AppState) {
 const MODE_KEY = 'sheba:calc:mode'
 
 /** 手動計算：宝具 1 回の「個別計算」と、選んだクエストを手で進める「クエスト計算」 */
-export function CalcTab({ state }: { state: AppState }) {
+export function CalcTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const [mode, setMode] = useState(() => localStorage.getItem(MODE_KEY) ?? 'single')
   useEffect(() => localStorage.setItem(MODE_KEY, mode), [mode])
   return (
@@ -100,7 +100,7 @@ export function CalcTab({ state }: { state: AppState }) {
           </button>
         ))}
       </nav>
-      {mode === 'quest' ? <QuestCalc state={state} /> : <SingleCalc state={state} />}
+      {mode === 'quest' ? <QuestCalc state={state} update={update} /> : <SingleCalc state={state} />}
     </div>
   )
 }

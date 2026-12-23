@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
-import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, ceAtk } from '../engine/parse'
+import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, defaultCeState, ceAtk } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
 import { defaultNpLevel } from '../seed'
 import { newServantEntry } from '../store'
@@ -22,6 +22,7 @@ import starOn from '../assets/star-on.png'
 import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
+import { QuestTab } from './QuestTab'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
 import { Face, useAsync, NumberInput } from './common'
@@ -49,6 +50,8 @@ interface Saved {
   rate: number
   /** NP が足りなくても宝具を撃てる */
   ignoreNp: boolean
+  /** 味方のバフをカードの下に出す（既定 ON。デバフは常に出す） */
+  showBuffs?: boolean
   /** 説明のチップ：すぐ（既定）・少し遅れて・出さない */
   tip?: 'now' | 'slow' | 'off'
   /** CT中のスキルを押して取り消すのを、使った Wave の枠に限る */
@@ -97,8 +100,12 @@ function useWide(): boolean {
   )
 }
 
-export function QuestCalc({ state }: { state: AppState }) {
+export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const [saved, setSaved] = useState<Saved>(load)
+  /** クエストを選ぶポップアップ（開いたときのクエストを覚えておき、別のを選んだら閉じる） */
+  const [questPicking, setQuestPicking] = useState<string | null>(null)
+  const questRef = state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
+  if (questPicking !== null && questPicking !== questRef) setQuestPicking(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(saved)), [saved])
 
@@ -153,7 +160,26 @@ export function QuestCalc({ state }: { state: AppState }) {
   const [side, setSide] = useState<HTMLElement | null>(null)
   const setTurns = (fn: (t: QcTurn[]) => QcTurn[]) => setSaved((s) => ({ ...s, quest: questKey, turns: fn(turns) }))
 
-  if (!questKey) return <p className="muted">クエストタブでクエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
+  const questModal = questPicking !== null && (
+    <div className="modal-back" onClick={() => setQuestPicking(null)}>
+      <div className="modal quest-modal" role="dialog" aria-label="クエストを選ぶ" onClick={(ev) => ev.stopPropagation()}>
+        <div className="modal-head">
+          <strong>クエストを選ぶ</strong>
+          <button onClick={() => setQuestPicking(null)}>閉じる</button>
+        </div>
+        <QuestTab state={state} update={update} startOpen />
+      </div>
+    </div>
+  )
+
+  if (!questKey)
+    return (
+      <>
+        <p className="muted">クエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
+        <button onClick={() => setQuestPicking(questRef)}>クエストを選ぶ</button>
+        {questModal}
+      </>
+    )
 
   const error = quest.error ?? base.error ?? svts.error
   /** このターン以前で、そのスキルを最後に使った手順（取り消せなければ null） */
@@ -171,6 +197,9 @@ export function QuestCalc({ state }: { state: AppState }) {
       <div className="qc-head">
       <div className="row wrap">
         <strong>{q?.name ?? '読み込み中…'}</strong>
+        <button className="mini" onClick={() => setQuestPicking(questRef)}>
+          クエストを選ぶ
+        </button>
       </div>
       <div className="row wrap">
         <span className="muted">乱数</span>
@@ -197,13 +226,17 @@ export function QuestCalc({ state }: { state: AppState }) {
       </div>
       {error && <p className="error">読み込み失敗: {error}</p>}
 
-      <Party state={state} saved={saved} setSaved={setSaved} data={base.data}
+      <Party state={state} update={update} saved={saved} setSaved={setSaved} data={base.data}
         side={wide ? side : null}
         beside={
           <div className="qc-options">
             <label className="qc-ignore">
               <input type="checkbox" checked={saved.ignoreNp} onChange={(ev) => setSaved((s) => ({ ...s, ignoreNp: ev.target.checked }))} />
               NPを無視して宝具を打てるようにする
+            </label>
+            <label className="qc-ignore">
+              <input type="checkbox" checked={saved.showBuffs !== false} onChange={(ev) => setSaved((s) => ({ ...s, showBuffs: ev.target.checked }))} />
+              バフを表示
             </label>
             <label className="qc-ignore">
               説明の表示
@@ -227,6 +260,7 @@ export function QuestCalc({ state }: { state: AppState }) {
             key={turns[i].id}
             wide={wide}
             ignoreNp={saved.ignoreNp}
+            showBuffs={saved.showBuffs !== false}
             fresh={added === turns[i].id}
             onShown={() => setAdded(null)}
             quest={q}
@@ -256,6 +290,7 @@ export function QuestCalc({ state }: { state: AppState }) {
       </p>
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}
+      {questModal}
       {saved.tip !== 'off' && <Tips delay={saved.tip === 'slow' ? 600 : 0} />}
       {settingsOpen && (
         <div className="modal-back" onClick={() => setSettingsOpen(false)}>
@@ -295,6 +330,7 @@ function dropUnit(turns: QcTurn[], uid: string): QcTurn[] {
 
 function Party({
   state,
+  update,
   saved,
   setSaved,
   data,
@@ -302,6 +338,7 @@ function Party({
   beside,
 }: {
   state: AppState
+  update: (fn: (s: AppState) => AppState) => void
   saved: Saved
   setSaved: (fn: (s: Saved) => Saved) => void
   data?: PartyData
@@ -321,7 +358,7 @@ function Party({
   const pick = (b: BasicServant, source: PickSource, registered?: ServantEntry) => {
     const uid = `q-${b.id}-${Math.random().toString(36).slice(2, 8)}`
     // 登録している内容は写して使う（ここでの変更は登録に影響しない）
-    const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b), b.rarity), uid }
+    const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b, state.addDefaults), b.rarity), uid }
     const support = source === 'supports'
     const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
     setSaved((s) => {
@@ -493,11 +530,13 @@ function Party({
       {beside}
       </div>
 
-      {drag && (
-        <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>
-          {drag.image ? <img src={drag.image} alt="" /> : drag.kind === 'ce' ? '礼装' : '騎'}
-        </div>
-      )}
+      {drag &&
+        createPortal(
+          <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>
+            {drag.image ? <img src={drag.image} alt="" /> : drag.kind === 'ce' ? '礼装' : '騎'}
+          </div>,
+          document.body,
+        )}
 
       {!side && current && editor(current)}
       {side &&
@@ -520,14 +559,29 @@ function Party({
           side,
         )}
 
-      {picking !== null && <SlotPicker owned={state.owned} supports={state.supports} onPick={pick} onClose={() => setPicking(null)} />}
+      {picking !== null && (
+        <SlotPicker
+          owned={state.owned}
+          supports={state.supports}
+          onPick={pick}
+          onClose={() => setPicking(null)}
+          defaults={state.addDefaults}
+          onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
+        />
+      )}
       {cePicking && (
         <CePickerModal
           current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
           favorites={state.favorites?.ces ?? []}
           owned={state.ces}
           ownedSvts={new Set(state.owned.map((e) => e.svtId))}
-          onPick={(equipId) => setCe({ equipId, mlb: true })}
+          onPick={(equipId) => {
+            const e = data?.equips.get(equipId)
+            const d = e && defaultCeState(e, state.addDefaults)
+            setCe(d ? { equipId, mlb: d.limit === 4, limit: d.limit, level: d.level } : { equipId, mlb: true })
+          }}
+          defaults={state.addDefaults}
+          onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
           onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
           onNone={() => setCe(null)}
           onClose={() => setCePicking(null)}
@@ -678,17 +732,19 @@ function useListDrag(onMove: (from: number, to: number) => void) {
         const center = me.top + me.height / 2 + dy
         p.over = p.rects.filter((r, j) => j !== p.from && r.top + r.height / 2 < center).length
         const gap = p.rects.length > 1 ? p.rects[1].top - p.rects[0].bottom : 0
-        setState({ from: p.from, over: p.over, dx: ev.clientX - p.x, dy, shift: me.height + gap })
+        const z = me.height / ev.currentTarget.offsetHeight || 1
+        setState({ from: p.from, over: p.over, dx: (ev.clientX - p.x) / z, dy: dy / z, shift: (me.height + gap) / z })
       },
-      onPointerUp: () => {
+      onPointerUp: (ev: PointerEvent<HTMLElement>) => {
         const p = start.current
         start.current = null
         if (!p?.dragging) return setState(null)
+        const z = p.rects[p.from].height / ev.currentTarget.offsetHeight || 1
         // 空けた場所へ滑り込ませてから、並びを入れ替える
         const me = p.rects[p.from]
         const to = p.rects[p.over]
         busy.current = true
-        setState((s) => s && { ...s, dx: 0, dy: p.over > p.from ? to.bottom - me.bottom : to.top - me.top, settle: true })
+        setState((s) => s && { ...s, dx: 0, dy: (p.over > p.from ? to.bottom - me.bottom : to.top - me.top) / z, settle: true })
         window.setTimeout(() => {
           busy.current = false
           if (p.over !== p.from) onMove(p.from, p.over)
@@ -718,6 +774,7 @@ interface Choosing {
 function TurnView({
   wide,
   ignoreNp,
+  showBuffs,
   fresh,
   onShown,
   quest,
@@ -736,6 +793,7 @@ function TurnView({
 }: {
   wide: boolean
   ignoreNp: boolean
+  showBuffs: boolean
   fresh: boolean
   onShown: () => void
   quest: QuestSpec
@@ -897,10 +955,11 @@ function TurnView({
         return (
           <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={sk?.tip}>
             <span className="qc-no">{i + 1}</span>
-            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 24)}
-            {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={24} height={24} />}S{s.slot + 1}
-            {s.target !== undefined && <>→{face(s.target, 24)}</>}
-            {s.swapIn !== undefined && <>⇄{face(s.swapIn, 24)}</>}
+            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 28)}
+            {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={28} height={28} />}
+            {!sk?.icon && `S${s.slot + 1}`}
+            {s.target !== undefined && <>→{face(s.target, 28)}</>}
+            {s.swapIn !== undefined && <>⇄{face(s.swapIn, 28)}</>}
             {optional && (
               <label>
                 <input
@@ -923,7 +982,7 @@ function TurnView({
         return (
           <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)}>
             <span className="qc-no">{turn.skills.length + i + 1}</span>
-            {face(p.c.actor, 24)}
+            {face(p.c.actor, 28)}
             <b>
               {p.c.card === 'np' ? '宝具' : ''}
               {CARD_NAME[p.c.card === 'np' ? (color as 'arts') : p.c.card]}
@@ -950,7 +1009,7 @@ function TurnView({
       {extra && (
         <div className="qc-step card ex">
           <span className="qc-no">{turn.skills.length + picked.length + 1}</span>
-          {face(extra.actor, 24)}
+          {face(extra.actor, 28)}
           <b>EX</b>
           <span>{total(extra)}</span>
         </div>
@@ -958,13 +1017,18 @@ function TurnView({
     </div>
   )
 
+  const isDebuff = (b: QcBuff) => /^(down|sub)|donot|reduceHp/.test(b.type)
   const buffList = (list: QcBuff[]) =>
     list.length > 0 && (
       <span className="qc-buffs">
         {list.map((b, i) => {
           const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
           return (
-            <span key={i} className={/^(down|sub)|donot|reduceHp/.test(b.type) ? 'down' : ''}>
+            <span key={i} className={isDebuff(b) ? 'down' : ''}>
+              <span className="qc-buff-src">
+                {b.actor === 'mc' ? <span className="step-mc">マ</span> : b.actor && face(b.actor, 20)}
+                {b.np ? <span className="qc-buff-np">宝</span> : b.icon && <img src={b.icon} alt="" width={20} height={20} />}
+              </span>
               {b.label} {buffValue(b.type, b.value)}
               {left && <small>（{left}）</small>}
             </span>
@@ -980,17 +1044,17 @@ function TurnView({
         return (
           <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
             <span className="qc-enemy-head">
-              <ClassIcon className={e.className} size={26} />
+              <ClassIcon className={e.className} size={30} />
               <span className="qc-name">{e.name}</span>
               {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
             </span>
-            <Face src={e.face} size={36} />
-            {!s.active && <small className="muted">控え</small>}
             <span className="qc-bar">
               <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
               <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
             </span>
             <small className="muted">/ {e.hp.toLocaleString()}</small>
+            <Face src={e.face} size={44} />
+            {!s.active && <small className="muted">控え</small>}
             {buffList(r.enemyBuffs[i] ?? [])}
           </button>
         )
@@ -1041,7 +1105,7 @@ function TurnView({
               </span>
               <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
               {cardButtons(uid)}
-              {buffList(r.buffs[uid] ?? [])}
+              {buffList((r.buffs[uid] ?? []).filter((b) => showBuffs || isDebuff(b)))}
             </div>
           )
         })}

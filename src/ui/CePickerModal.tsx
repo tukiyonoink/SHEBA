@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getEquips } from '../data/atlas'
 import type { EquipSummary } from '../data/atlas'
-import type { CeEntry } from '../store'
+import { DEFAULT_ADD } from '../store'
+import type { AddDefaults, CeDefault, CeEntry } from '../store'
 import { buildCe, isRelevantEffect } from '../engine/parse'
 import { Face, useAsync } from './common'
 import { CeFilterTable, groupCes, tagsOf } from './ceGroups'
@@ -20,7 +21,12 @@ export function CePickerModal({
   onPickOwned,
   onNone,
   ownedSvts,
+  defaults = DEFAULT_ADD,
+  onDefaults,
 }: {
+  defaults?: AddDefaults
+  /** 渡すと、選んだときの凸とレベルの既定を変えられる（渡さなければ完凸・最大レベル扱い） */
+  onDefaults?: (d: AddDefaults) => void
   current?: number
   favorites: number[]
   onPick: (id: number) => void
@@ -102,7 +108,7 @@ export function CePickerModal({
     <div className="modal-back" onClick={onClose}>
       <div className="modal" role="dialog" aria-label="概念礼装を選ぶ" onClick={(ev) => ev.stopPropagation()}>
         <div className="modal-head">
-          <strong>概念礼装を選ぶ{fromOwned ? '' : '（完凸・最大レベルとして計算）'}</strong>
+          <strong>概念礼装を選ぶ{fromOwned || onDefaults ? '' : '（完凸・最大レベルとして計算）'}</strong>
           <button onClick={onClose}>閉じる</button>
         </div>
         <div className="svt-grid-wrap">
@@ -123,6 +129,33 @@ export function CePickerModal({
                   礼装なし
                 </button>
               )}
+            </div>
+          )}
+          {!fromOwned && onDefaults && (
+            <div className="row wrap add-defaults">
+              <span className="muted">選んだときの状態</span>
+              {(
+                [
+                  ['ceHigh', '★4・★5'],
+                  ['ceLow', '★3以下の恒常・フレポ'],
+                ] as const
+              ).map(([k, l]) => {
+                const c: CeDefault = defaults[k]
+                const set = (p: Partial<CeDefault>) => onDefaults({ ...defaults, [k]: { ...c, ...p } })
+                return (
+                  <span key={k} className="row">
+                    {l}
+                    <select aria-label={`${l}の凸`} value={c.mlb ? '4' : '0'} onChange={(ev) => set({ mlb: ev.target.value === '4' })}>
+                      <option value="0">未凸</option>
+                      <option value="4">完凸</option>
+                    </select>
+                    <select aria-label={`${l}のレベル`} value={c.level} onChange={(ev) => set({ level: ev.target.value as CeDefault['level'] })}>
+                      <option value="max">レベル最大</option>
+                      <option value="min">レベル1</option>
+                    </select>
+                  </span>
+                )
+              })}
             </div>
           )}
           <CeFilterTable rarities={rarities} onRarities={setRarities} tags={tags} onTags={setTags} />

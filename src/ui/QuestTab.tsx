@@ -16,11 +16,11 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
   heroballad: '英霊伝',
 }
 
-export function QuestTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
+export function QuestTab({ state, update, startOpen }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; startOpen?: boolean }) {
   const freeWars = useAsync(getFreeQuestWars, [])
   const [freeWarId, setFreeWarId] = useState<number | null>(null)
   // フリークエストを選択済みなら章の一覧をたたむ
-  const [collapsed, setCollapsed] = useState(true)
+  const [collapsed, setCollapsed] = useState(!startOpen)
   // 選択中のクエストがあれば、その章を開いた状態で表示する
   useEffect(() => {
     if (freeWarId !== null || !state.quest || !freeWars.data) return

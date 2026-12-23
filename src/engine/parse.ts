@@ -1,5 +1,7 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
 import { forPlayer, npTip, skillTip } from './describe'
+import { DEFAULT_ADD } from '../store'
+import type { AddDefaults } from '../store'
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
 import type { EquipSummary } from '../data/atlas'
 import { CARD_TRAIT } from './types'
@@ -619,14 +621,15 @@ export function ceLimitForLevel(e: EquipSummary, level: number): number {
 }
 
 /**
- * 新しく登録するときの凸数とレベル。★4・★5（と★1〜3 のイベント礼装）は未凸の最大レベル（Lv20）、
- * それ以外の★1〜3 は限凸の Lv1（配布・恒常の低レア礼装はたいてい凸済みなので）
+ * 新しく登録するときの凸数とレベル。★4・★5（と★1〜3 のイベント礼装）は ceHigh（既定：未凸の最大レベル）、
+ * それ以外の★1〜3 は ceLow（既定：限凸の Lv1）
  */
-export function defaultCeState(e: EquipSummary): { limit: number; level: number } {
+export function defaultCeState(e: EquipSummary, d: AddDefaults = DEFAULT_ADD): { limit: number; level: number } {
   const caps = ceLevelCaps(e)
   if (!caps) return { limit: 0, level: 1 }
-  if (e.rarity <= 3 && !e.event) return { limit: 4, level: 1 }
-  return { limit: 0, level: caps[0] }
+  const c = e.rarity <= 3 && !e.event ? d.ceLow : d.ceHigh
+  const limit = c.mlb ? 4 : 0
+  return { limit, level: c.level === 'max' ? caps[limit] : 1 }
 }
 
 /** レベルが未設定の（古い）登録の既定のレベル（限凸は最大レベル、未凸は Lv1） */

@@ -1,5 +1,6 @@
 // 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
 import { Battle } from './engine/battle'
+import type { ActiveBuff } from './engine/battle'
 import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
 import type { CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
 
@@ -46,6 +47,10 @@ export interface QcBuff {
   type: string
   label: string
   value: number
+  /** 付けた騎の uid（マスタースキルは 'mc'）とスキル画像。np は宝具 */
+  actor?: string
+  icon?: string
+  np?: boolean
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
   count?: number
@@ -132,15 +137,18 @@ export function runQuestCalc(
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
     })
 
-    const snapshot = (list: { label?: string; buffType: string; value: number; until: number; count: number }[]) => {
+    const snapshot = (list: ActiveBuff[]) => {
       const out: QcBuff[] = []
       for (const b of list) {
         if (!b.label || b.until < battle.ctx.turn || b.count === 0) continue
         const turns = Number.isFinite(b.until) ? b.until - battle.ctx.turn + 1 : undefined
         const count = b.count > 0 ? b.count : undefined
-        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count)
+        const by = b.source?.actor
+        const actor = by === undefined ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
+        const { icon, np } = b.source ?? {}
+        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.np === np)
         if (same) same.value += b.value
-        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count })
+        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count, actor, icon, np })
       }
       return out
     }

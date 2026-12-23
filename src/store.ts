@@ -126,6 +126,31 @@ export interface QuestRef {
   phase: number
 }
 
+/** 新しく足すときの礼装の凸状態とレベル（max = その凸数の上限、min = Lv1） */
+export interface CeDefault {
+  mlb: boolean
+  level: 'max' | 'min'
+}
+/** 新しく足すときの既定値（サーヴァント・礼装を選ぶポップアップで変える） */
+export interface AddDefaults {
+  /** 宝具レベル：★5・★4・巡霊の祝祭の対象・★3 以下の恒常とフレポ */
+  np5: number
+  np4: number
+  npJunrei: number
+  npLow: number
+  /** 礼装：★4・★5（とイベント礼装）・それ以外の★3 以下 */
+  ceHigh: CeDefault
+  ceLow: CeDefault
+}
+export const DEFAULT_ADD: AddDefaults = {
+  np5: 1,
+  np4: 1,
+  npJunrei: 5,
+  npLow: 5,
+  ceHigh: { mlb: false, level: 'max' },
+  ceLow: { mlb: true, level: 'min' },
+}
+
 export interface AppState {
   version: 1
   owned: ServantEntry[]
@@ -136,6 +161,7 @@ export interface AppState {
   /** 未解放のクラススコアのマス ID（チェック済みの盤面の中で。無ければ全マス解放） */
   classLocked?: number[]
   quest: QuestRef | null
+  addDefaults?: AddDefaults
   /** 手入力の敵編成（quest より優先） */
   customWaves: EnemySpec[][] | null
   settings: Settings

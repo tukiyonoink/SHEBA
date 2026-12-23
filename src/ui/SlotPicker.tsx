@@ -1,7 +1,8 @@
 // クエスト計算の編成で使う、サーヴァントを選ぶポップアップ。並びは所持サーヴァントの一覧と同じ（レアリティごと。★4・★5 はクラスごとに行を分ける）。
 import { useEffect, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
-import type { ServantEntry } from '../store'
+import { DEFAULT_ADD } from '../store'
+import type { AddDefaults, ServantEntry } from '../store'
 import { ClassIcon, FilterChips } from './ServantGrid'
 import { CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
 
@@ -19,7 +20,12 @@ export function SlotPicker({
   supports,
   onPick,
   onClose,
+  defaults = DEFAULT_ADD,
+  onDefaults,
 }: {
+  defaults?: AddDefaults
+  /** 渡すと、選んだときの宝具レベルの既定を変えられる */
+  onDefaults?: (d: AddDefaults) => void
   owned: ServantEntry[]
   supports: ServantEntry[]
   /** entry は登録から選んだときだけ */
@@ -75,6 +81,30 @@ export function SlotPicker({
               </button>
             ))}
           </div>
+          {source === 'free' && onDefaults && (
+            <div className="row wrap add-defaults">
+              <span className="muted">選んだときの宝具レベル</span>
+              {(
+                [
+                  ['np5', '★5'],
+                  ['np4', '★4'],
+                  ['npJunrei', '巡霊の祝祭'],
+                  ['npLow', '★3以下の恒常・フレポ'],
+                ] as const
+              ).map(([k, l]) => (
+                <label key={k}>
+                  {l}
+                  <select value={defaults[k]} onChange={(ev) => onDefaults({ ...defaults, [k]: Number(ev.target.value) })}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
           <div className="row wrap">
             <FilterChips options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
           </div>

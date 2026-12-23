@@ -56,7 +56,7 @@ export interface Plan {
   cards?: (number | null)[]
 }
 
-interface ActiveBuff {
+export interface ActiveBuff {
   buffType: string
   value: number
   until: number
@@ -69,6 +69,15 @@ interface ActiveBuff {
   revokes?: number[]
   /** 画面に出す名前（スキル・宝具で付いたものだけ。礼装やパッシブの常時効果には付けない） */
   label?: string
+  /** 付けたもの（画面の顔・スキル画像） */
+  source?: BuffSource
+}
+
+/** バフを付けた騎（units の番号。マスタースキルは 'mc'）とスキル画像。np は宝具 */
+export interface BuffSource {
+  actor: number | 'mc'
+  icon?: string
+  np?: boolean
 }
 
 interface UnitState {
@@ -509,6 +518,9 @@ export class Battle {
   }
 
   /** 効果を 1 つ適用する。permanent は戦闘開始時の常時効果 */
+  /** いま使っているスキル・宝具（付くバフに覚えておく） */
+  private source?: BuffSource
+
   applyEffect(e: Effect, source: number, target: number | undefined, permanent: boolean, enemyTarget?: EnemyState) {
     const t = this.ctx.turn
     if (e.kind === 'damage') return
@@ -629,7 +641,7 @@ export class Battle {
       until: permanent || b.turn < 0 ? Infinity : t + b.turn - 1,
       count: b.count,
       cond: b.cond,
-      ...(b.label && !permanent ? { label: b.label } : {}),
+      ...(b.label && !permanent ? { label: b.label, source: this.source } : {}),
       ...(b.grants ? { grants: b.grants } : {}),
       // 特性の付与・除去（Value = 特性 ID。蛇女房の「1 回使った」目印など）。期間・対象（敵も可）は普通のバフと同じ
       ...(b.buffType === 'addIndividuality' ? { grants: [...(b.grants ?? []), b.value] } : {}),
@@ -705,7 +717,9 @@ export class Battle {
         if (!this.orderChange(use.target, use.swapIn)) return false
       } else {
         if (use.target !== undefined && !this.front.includes(use.target)) return false
+        this.source = { actor: 'mc', icon: sk.icon }
         for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
+        this.source = undefined
       }
       this.mcReady[use.slot] = t + Math.max(sk.cooldown, 1)
       this.lastSkillTurn = t
@@ -724,7 +738,9 @@ export class Battle {
     const sk = u?.spec.skills[use.slot]
     if (!sk || u.cdReady[use.slot] > t) return false
     this.choosing = !!use.choose
+    this.source = { actor: use.actor, icon: sk.icon }
     for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
+    this.source = undefined
     this.choosing = false
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
     // 好感度：スキル使用 +3、そのターンの最初のスキルなら +2
@@ -759,6 +775,7 @@ export class Battle {
     if (u.spec.bp) rec.favor = { points: u.bp, level: this.bpLevel(u) }
     let stTarget: EnemyState | undefined
     for (const e of effects) {
+      this.source = { actor, np: true }
       if (e.kind !== 'damage') {
         if ((e.kind === 'buff' || e.kind === 'kill') && e.target === 'enemy') {
           stTarget ??= this.focusEnemy()
@@ -819,6 +836,7 @@ export class Battle {
     u.gauge = clamp(u.gauge + rec.refund, 0, GAUGE_MAX)
     rec.gaugeAfter = u.gauge
     this.refillEnemies()
+    this.source = undefined
     return rec
   }
 

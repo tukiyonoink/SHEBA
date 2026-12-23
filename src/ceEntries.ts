@@ -1,7 +1,7 @@
 // 所持礼装の一覧の操作。礼装は 1 枚ずつ（凸数・レベルごと）に持ち、凸数もレベルも同じものだけ枚数でまとめる。
 import type { EquipSummary } from './data/atlas'
 import { ceLevelCaps, ceLimitForLevel, defaultCeLevel, defaultCeState } from './engine/parse'
-import type { CeEntry } from './store'
+import type { AddDefaults, CeEntry } from './store'
 import { newCeUid } from './store'
 
 /** 実際のレベル（未設定なら既定のレベル） */
@@ -34,8 +34,8 @@ export function newCeEntry(equipId: number, limit: number, level: number, count 
 }
 
 /** 既定の凸数・レベルで新しく登録する */
-export function newDefaultCe(e: EquipSummary): CeEntry {
-  const d = defaultCeState(e)
+export function newDefaultCe(e: EquipSummary, defaults?: AddDefaults): CeEntry {
+  const d = defaultCeState(e, defaults)
   return newCeEntry(e.id, d.limit, d.level)
 }
 

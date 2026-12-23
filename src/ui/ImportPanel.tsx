@@ -5,6 +5,7 @@ import type { BasicServant } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
 import { newServantEntry } from '../store'
 import { defaultNpLevel } from '../seed'
+import type { AddDefaults } from '../store'
 import { Face, NumberInput } from './common'
 import { useShotReader } from './shotReader'
 
@@ -38,9 +39,11 @@ const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '更新', 
 
 export function ImportPanel({
   owned,
+  defaults,
   byId,
   onApply,
 }: {
+  defaults?: AddDefaults
   owned: ServantEntry[]
   byId: Map<number, BasicServant>
   onApply: (fn: (l: ServantEntry[]) => ServantEntry[]) => void
@@ -95,7 +98,7 @@ export function ImportPanel({
         if (x.skills) p.skills = x.skills
         if (x.grand !== undefined) p.grand = x.grand
         if (i >= 0) out[i] = { ...out[i], ...p }
-        else out.push({ ...newServantEntry(x.svtId, false, defaultNpLevel(byId.get(x.svtId)), byId.get(x.svtId)?.rarity), ...p })
+        else out.push({ ...newServantEntry(x.svtId, false, defaultNpLevel(byId.get(x.svtId), defaults), byId.get(x.svtId)?.rarity), ...p })
       }
       return out
     })

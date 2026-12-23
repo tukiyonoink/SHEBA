@@ -62,7 +62,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
     setCes((l) => {
       if (l.some((c) => c.equipId === id)) return l.filter((c) => c.equipId !== id)
       const e = equipMap.get(id)
-      return e ? [...l, newDefaultCe(e)] : l
+      return e ? [...l, newDefaultCe(e, state.addDefaults)] : l
     })
   /** 凸・レベルが同じになった礼装をまとめる */
   const tidy = () => setCes((l) => normalizeCes(l, equipMap))
@@ -218,7 +218,7 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
                     </label>
                     <button
                       title="凸・レベルの違う 1 枚を追加します（既定の凸・レベルで追加するので、直してください）"
-                      onClick={() => e && setCes((l) => normalizeCes([...l, newDefaultCe(e)], equipMap))}
+                      onClick={() => e && setCes((l) => normalizeCes([...l, newDefaultCe(e, state.addDefaults)], equipMap))}
                     >
                       ＋1 枚
                     </button>

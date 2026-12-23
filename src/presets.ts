@@ -11,7 +11,7 @@ export const activePreset = (s: AppState): SvtPreset | undefined => (s.activeSvt
 /** プリセットの騎 1 体を、探索に使う登録（所持の値 + 上書き。所持外は既定値 + 上書き）にする */
 export function memberEntry(s: AppState, m: PresetMember, basic?: BasicServant): { entry: ServantEntry; owned: boolean; overridden: boolean } {
   const own = s.owned.find((e) => e.svtId === m.svtId)
-  const base = own ?? { ...newServantEntry(m.svtId, false, defaultNpLevel(basic), basic?.rarity), uid: `pre-${m.svtId}` }
+  const base = own ?? { ...newServantEntry(m.svtId, false, defaultNpLevel(basic, s.addDefaults), basic?.rarity), uid: `pre-${m.svtId}` }
   const ov = m.override ?? {}
   return { entry: { ...base, ...ov }, owned: !!own, overridden: Object.keys(ov).length > 0 }
 }

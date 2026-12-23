@@ -90,7 +90,7 @@ export function ServantTab({
     const have = new Set(list.map((e) => e.svtId))
     const add = bs.filter((b) => !have.has(b.id))
     if (!add.length) return
-    const entries = add.map((b) => newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity))
+    const entries = add.map((b) => newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b, state.addDefaults), b.rarity))
     setList((l) => [...entries, ...l])
     showToast({
       text: `${add.length} 騎を登録しました`,
@@ -137,7 +137,7 @@ export function ServantTab({
         setFocusId(b.id)
       }
     } else if (!registered) {
-      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b), b.rarity)])
+      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b, state.addDefaults), b.rarity)])
       setFocusId(b.id)
     } else if (!isSupport) {
       // 所持サーヴァントは、タップのたびに登録／解除を切り替える（入力は下の「登録済み」一覧で行う）
@@ -191,7 +191,7 @@ export function ServantTab({
           <p className="muted">
             ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後にアイコンをタップして入力してください。
           </p>
-          <ImportPanel owned={list} byId={byId} onApply={setList} />
+          <ImportPanel defaults={state.addDefaults} owned={list} byId={byId} onApply={setList} />
         </Section>
       )}
       {!isSupport && (

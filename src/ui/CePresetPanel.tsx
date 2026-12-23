@@ -103,7 +103,7 @@ export function CePresetPanel({ state, update }: { state: AppState; update: (fn:
             favorites={state.favorites?.ces ?? []}
             onPick={(id) => {
               const e = equipMap.get(id)
-              if (e) patch((p) => ({ ...p, items: [...p.items, newDefaultCe(e)] }))
+              if (e) patch((p) => ({ ...p, items: [...p.items, newDefaultCe(e, state.addDefaults)] }))
               setPicking(false)
             }}
             onClose={() => setPicking(false)}
