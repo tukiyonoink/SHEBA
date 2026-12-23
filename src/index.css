@@ -523,8 +523,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-step.qc-over { outline: 2px dashed var(--accent); }
 .qc-no { color: var(--muted); min-width: 1.2em; }
 /* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */
-.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 12px; align-items: start; width: min(calc(100vw - 32px), 1720px); margin-left: calc((100% - min(calc(100vw - 32px), 1720px)) / 2); box-sizing: border-box; }
-.qc-main { min-width: 0; --foes: 228px; --seq: 184px; }
+.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 12px; align-items: start; width: min(calc(100vw - 32px), 1720px); margin-left: calc((100% - min(calc(100vw - 32px), 1720px)) / 2); box-sizing: border-box; }
+.qc-main { min-width: 0; --foes: 200px; --seq: 170px; }
 .qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
 .qc-wide .qc-head, .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
 .qc-foes .qc-enemies { margin: 4px 0 10px; }
@@ -533,7 +533,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
 .qc-panel.on { border-color: var(--accent); }
 .qc-panel .qc-editor { border: 0; padding: 0; margin: 0; }
-@media (min-width: 1500px) { .qc-main { --foes: 264px; --seq: 200px; } }
+@media (min-width: 1500px) { .section.qc-wide { grid-template-columns: minmax(0, 1fr) 440px; } .qc-main { --foes: 264px; --seq: 200px; } }
 /* クエスト計算：騎の間隔を詰める（マスターも騎と同じ幅で横並び） */
 .qc-board { grid-template-columns: repeat(3, minmax(0, 132px)); gap: 8px; justify-content: start; }
 .qc-board.with-mc { grid-template-columns: repeat(4, minmax(0, 132px)); }
@@ -645,3 +645,21 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .fou-pop > span { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; }
 .fou-input:hover .fou-pop, .fou-input:focus-within .fou-pop { visibility: visible; }
 .qc-atk { font-size: 0.8rem; white-space: nowrap; }
+/* 情報欄：削除と「その他」は右上に縦に並べる */
+.svt-card-head.with-actions { position: relative; }
+.svt-actions { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; gap: 4px; align-items: stretch; z-index: 1; }
+.svt-card-head.with-actions .svt-card-name, .svt-card-head.with-actions .svt-card-sub { padding-right: 56px; }
+/* 礼装の行は折り返さない（凸数は星で分かるので文字は出さない） */
+.qc-ce-row { flex-wrap: nowrap; gap: 4px 6px; white-space: nowrap; }
+.qc-ce-row .limit-stars { padding-left: 4px; padding-right: 0; }
+.qc-ce-row .limit-text { display: none; }
+/* 完凸の印 */
+.ce-star { width: 15px; height: 15px; }
+/* 編成の × はマウスを重ねたときだけ */
+.qc-remove { display: none; position: absolute; top: 0; right: 0; z-index: 3; width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; line-height: 15px; border-radius: 50%; }
+@media (hover: hover) { .qc-party td:hover .qc-remove { display: block; } }
+/* 使用済みのスキル（押すと取り消し） */
+.qc-board .qc-skill.used, .qc-out .qc-skill.used { opacity: 0.45; }
+.qc-board .qc-skill.used:disabled, .qc-out .qc-skill.used:disabled { opacity: 0.3; }
+.qc-setting { display: flex; gap: 8px; align-items: flex-start; }
+.qc-setting span { display: flex; flex-direction: column; gap: 2px; }

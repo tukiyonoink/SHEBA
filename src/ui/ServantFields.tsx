@@ -110,7 +110,17 @@ export function ServantFields({
   )
   return (
     <div className="svt-card">
-      <div className="svt-card-head">
+      <div className={`svt-card-head ${icons ? 'with-actions' : ''}`}>
+        {icons && (
+          <div className="svt-actions">
+            <button className="danger mini" onClick={onDelete}>
+              削除
+            </button>
+            <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
+              その他
+            </button>
+          </div>
+        )}
         {onFaceClick || underFace ? (
           <span className="svt-face-col">
             {onFaceClick ? (
@@ -218,14 +228,11 @@ export function ServantFields({
             onChange={(ev) => onPatch({ npSeconds: ev.target.value === '' ? undefined : Number(ev.target.value) })}
           />
         </label>
-        {icons && (
-          <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
-            その他
+        {!icons && (
+          <button className="danger mini" onClick={onDelete}>
+            削除
           </button>
         )}
-        <button className="danger mini" onClick={onDelete}>
-          削除
-        </button>
       </div>
       {icons && more && (
         <>

@@ -16,6 +16,7 @@ import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { McSkills } from './McSkills'
 import { LimitStars } from './LimitStars'
+import starOn from '../assets/star-on.png'
 import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
@@ -46,8 +47,10 @@ interface Saved {
   rate: number
   /** NP が足りなくても宝具を撃てる */
   ignoreNp: boolean
-  /** 説明のチップをすぐ出す */
-  tipInstant?: boolean
+  /** 説明のチップ：すぐ（既定）・少し遅れて・出さない */
+  tip?: 'now' | 'slow' | 'off'
+  /** CT中のスキルを押して取り消すのを、使った Wave の枠に限る */
+  undoSameWave?: boolean
 }
 
 const KEY = 'sheba:qcalc:v1'
@@ -94,6 +97,7 @@ function useWide(): boolean {
 
 export function QuestCalc({ state }: { state: AppState }) {
   const [saved, setSaved] = useState<Saved>(load)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(saved)), [saved])
 
   const questKey = state.customWaves?.length ? `custom:${JSON.stringify(state.customWaves)}` : state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
@@ -150,6 +154,15 @@ export function QuestCalc({ state }: { state: AppState }) {
   if (!questKey) return <p className="muted">クエストタブでクエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
 
   const error = quest.error ?? base.error ?? svts.error
+  /** このターン以前で、そのスキルを最後に使った手順（取り消せなければ null） */
+  const findUse = (turn: number, actor: string | 'mc', slot: number): { turn: number; skill: number } | null => {
+    for (let k = turn; k >= 0; k--) {
+      const skill = turns[k].skills.findLastIndex((s) => s.actor === actor && s.slot === slot)
+      if (skill >= 0) return saved.undoSameWave && turns[k].wave !== turns[turn].wave ? null : { turn: k, skill }
+    }
+    return null
+  }
+
   return (
     <section className={`section ${wide ? 'qc-wide' : ''}`}>
       <div className="qc-main">
@@ -169,6 +182,16 @@ export function QuestCalc({ state }: { state: AppState }) {
         <button className="danger mini" onClick={() => setTurns((t) => normalizeTurns([], q?.waves.length ?? t.length))}>
           手順をすべてクリア
         </button>
+        <button
+          className="danger mini"
+          disabled={!saved.members.length}
+          onClick={() => window.confirm('編成と手順をすべて消しますか？') && setSaved((s) => ({ ...s, members: [], turns: [] }))}
+        >
+          編成をクリア
+        </button>
+        <button className="mini" onClick={() => setSettingsOpen(true)}>
+          クエスト計算設定
+        </button>
       </div>
       {error && <p className="error">読み込み失敗: {error}</p>}
 
@@ -182,9 +205,10 @@ export function QuestCalc({ state }: { state: AppState }) {
             </label>
             <label className="qc-ignore">
               説明の表示
-              <select value={saved.tipInstant === false ? 'slow' : 'now'} onChange={(ev) => setSaved((s) => ({ ...s, tipInstant: ev.target.value === 'now' }))}>
+              <select value={saved.tip ?? 'now'} onChange={(ev) => setSaved((s) => ({ ...s, tip: ev.target.value as Saved['tip'] }))}>
                 <option value="now">即</option>
-                <option value="slow">現在</option>
+                <option value="slow">少し遅れて</option>
+                <option value="off">なし</option>
               </select>
             </label>
           </div>
@@ -218,6 +242,11 @@ export function QuestCalc({ state }: { state: AppState }) {
               setTurns((list) => [...list.slice(0, i + 1), { id, wave: turns[i].wave, skills: [], cards: [], target: r.target }, ...list.slice(i + 1)])
             }}
             onRemove={() => setTurns((list) => list.filter((_, k) => k !== i))}
+            canUndo={(actor, slot) => findUse(i, actor, slot) !== null}
+            onUndo={(actor, slot) => {
+              const at = findUse(i, actor, slot)
+              if (at) setTurns((list) => list.map((t, k) => (k === at.turn ? { ...t, skills: t.skills.filter((_, j) => j !== at.skill) } : t)))
+            }}
           />
         ))}
       <p className="muted">
@@ -225,7 +254,24 @@ export function QuestCalc({ state }: { state: AppState }) {
       </p>
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}
-      <Tips delay={saved.tipInstant === false ? 600 : 0} />
+      {saved.tip !== 'off' && <Tips delay={saved.tip === 'slow' ? 600 : 0} />}
+      {settingsOpen && (
+        <div className="modal-back" onClick={() => setSettingsOpen(false)}>
+          <div className="modal" role="dialog" aria-label="クエスト計算設定" onClick={(ev) => ev.stopPropagation()}>
+            <div className="modal-head">
+              <strong>クエスト計算設定</strong>
+              <button onClick={() => setSettingsOpen(false)}>閉じる</button>
+            </div>
+            <label className="qc-setting">
+              <input type="checkbox" checked={!!saved.undoSameWave} onChange={(ev) => setSaved((s) => ({ ...s, undoSameWave: ev.target.checked }))} />
+              <span>
+                <b>スキルの取り消しは、使ったWaveの枠でだけ</b>
+                <small className="muted">CT中のスキルを押すと、その使用が手順から消えます。オフならどのWaveの枠からでも、オンなら使ったWaveの枠からだけ取り消せます。</small>
+              </span>
+            </label>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -287,6 +333,10 @@ function Party({
     // 詳細を開いている騎を選び直したら、そのまま新しい騎の詳細にする
     if (typeof picking === 'string' && open === picking) setOpen(uid)
     setPicking(null)
+  }
+  const removeMember = (uid: string) => {
+    setSaved((s) => ({ ...s, turns: dropUnit(s.turns, uid), members: s.members.filter((x) => x.entry.uid !== uid) }))
+    setOpen(null)
   }
   const setCe = (ce: SavedCe | null) => {
     if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
@@ -360,14 +410,11 @@ function Party({
             <button className="qc-ce" data-tip={equip(m.ce)?.name ?? '概念礼装を選ぶ'} onClick={() => setCePicking(m.entry.uid)}>
               {equip(m.ce)?.face ? <img className="ce-img" src={equip(m.ce)!.face} alt={equip(m.ce)!.name} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
             </button>
-            {m.ce?.mlb && <span className="ce-star">★</span>}
+            {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
           </span>
         }
         onPatch={(p) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, ...p } }))}
-        onDelete={() => {
-          setSaved((s) => ({ ...s, turns: dropUnit(s.turns, m.entry.uid), members: s.members.filter((x) => x.entry.uid !== m.entry.uid) }))
-          setOpen(null)
-        }}
+        onDelete={() => removeMember(m.entry.uid)}
       />
       {side && <ServantInfo key={m.entry.uid} svtId={m.entry.svtId} entry={m.entry} />}
     </div>
@@ -412,11 +459,14 @@ function Party({
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
                         {m.support && <span className="tag">サポ</span>}
+                        <button className="qc-remove" aria-label={`${SLOT_LABEL[i]}を外す`} onClick={() => removeMember(m.entry.uid)}>
+                          ×
+                        </button>
                         <div className="ce-wrap">
                           <button className="qc-ce" data-tip={e?.name ?? '概念礼装を選ぶ'} {...handlers('ce', i, e?.face)} onClick={() => !moved() && setCePicking(m.entry.uid)}>
                             {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
-                          {m.ce?.mlb && <span className="ce-star">★</span>}
+                          {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
                         </div>
                         {!side && (
                           <button className={`mini qc-detail ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
@@ -678,6 +728,8 @@ function TurnView({
   onChange,
   onAdd,
   onRemove,
+  canUndo,
+  onUndo,
 }: {
   wide: boolean
   ignoreNp: boolean
@@ -694,6 +746,8 @@ function TurnView({
   onChange: (fn: (t: QcTurn) => QcTurn) => void
   onAdd: () => void
   onRemove: () => void
+  canUndo: (actor: string | 'mc', slot: number) => boolean
+  onUndo: (actor: string | 'mc', slot: number) => void
 }) {
   const [choosing, setChoosing] = useState<Choosing | null>(null)
   const row = useRef<HTMLDivElement>(null)
@@ -756,12 +810,24 @@ function TurnView({
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
-  const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => (
-    <button key={slot} className="qc-skill" aria-label={sk.name} data-tip={sk.tip} disabled={ct > 0 || locked || r.skipped} onClick={() => tapSkill(actor, slot, before)}>
-      {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
-      {ct > 0 && !locked && <span className="qc-ct">CT{ct}</span>}
-    </button>
-  )
+  // CT中（使用済み）のスキルは、取り消せるときだけ押せる。押すと手順から消える
+  const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => {
+    const used = ct > 0 && !locked
+    const undo = used && canUndo(actor, slot)
+    return (
+      <button
+        key={slot}
+        className={`qc-skill ${used ? 'used' : ''}`}
+        aria-label={sk.name}
+        data-tip={sk.tip}
+        disabled={locked || r.skipped || (used && !undo)}
+        onClick={() => (used ? onUndo(actor, slot) : tapSkill(actor, slot, before))}
+      >
+        {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
+        {used && <span className="qc-ct">CT{ct}</span>}
+      </button>
+    )
+  }
 
   const addCard = (c: QcCard) => onChange((t) => (t.cards.length >= 3 ? t : { ...t, cards: [...t.cards, c] }))
   const cardButtons = (uid: string) => {
