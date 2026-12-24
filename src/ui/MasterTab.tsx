@@ -1,12 +1,10 @@
-import { getClassBoards, getMysticCodes } from '../data/atlas'
+import { getMysticCodes } from '../data/atlas'
 import type { AppState } from '../store'
 import { NumberInput, Section, useAsync } from './common'
 import { McSkills } from './McSkills'
-import { CLASS_ICON_ID, ClassIcon } from './ServantGrid'
 
 export function MasterTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const mcs = useAsync(getMysticCodes, [])
-  const boards = useAsync(getClassBoards, [])
 
   return (
     <div>
@@ -49,64 +47,6 @@ export function MasterTab({ state, update }: { state: AppState; update: (fn: (s:
               </div>
             )
           })}
-        </div>
-      </Section>
-      <Section title="クラススコア">
-        <p className="muted">クラススコアにチェックを入れると、全マス解放済みとして扱います。「マスを選ぶ」で、解放していないマスを外せます。</p>
-        {boards.loading && <p className="muted">読み込み中…</p>}
-        {boards.error && <p className="error">{boards.error}</p>}
-        <div className="grid-list">
-          {boards.data
-            ?.filter((b) => b.id < 10000)
-            .map((b) => (
-              <label key={b.id} className="grid-item">
-                <span className="mc-label">
-                  <input
-                    type="checkbox"
-                    checked={state.classBoards.includes(b.id)}
-                    onChange={(e) =>
-                      update((s) => ({
-                        ...s,
-                        classBoards: e.target.checked ? [...s.classBoards, b.id] : s.classBoards.filter((x) => x !== b.id),
-                      }))
-                    }
-                  />
-                  <span className="board-icons">
-                    {b.classes
-                      .filter((c) => CLASS_ICON_ID[c.className])
-                      .map((c) => (
-                        <ClassIcon key={c.className} className={c.className} size={b.classes.length > 1 ? 22 : 30} />
-                      ))}
-                  </span>
-                  {b.name}
-                </span>
-                {state.classBoards.includes(b.id) && (
-                  <details className="small">
-                    <summary>
-                      マスを選ぶ（{b.squares.filter((q) => !(state.classLocked ?? []).includes(q.id)).length}/{b.squares.length}）
-                    </summary>
-                    {b.squares.map((q) => {
-                      const open = !(state.classLocked ?? []).includes(q.id)
-                      return (
-                        <label key={q.id} style={{ display: 'block' }}>
-                          <input
-                            type="checkbox"
-                            checked={open}
-                            onChange={(e) =>
-                              update((s) => {
-                                const rest = (s.classLocked ?? []).filter((x) => x !== q.id)
-                                return { ...s, classLocked: e.target.checked ? rest : [...rest, q.id] }
-                              })
-                            }
-                          />
-                          {q.targetSkill.name}
-                        </label>
-                      )
-                    })}
-                  </details>
-                )}
-              </label>
-            ))}
         </div>
       </Section>
     </div>

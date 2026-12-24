@@ -11,6 +11,7 @@ import {
 } from './data/atlas'
 import { buildCe, buildMc, buildUnit } from './engine/parse'
 import type { ClassBoardInput } from './engine/parse'
+import { lockedKeys, squareKey } from './classScore'
 import { questFromPhase, withFinalWaveTurns } from './engine/quest'
 import type { SearchInput, UnitUpgrade } from './engine/search'
 import type { CeSpec, QuestSpec, UnitSpec } from './engine/types'
@@ -27,10 +28,10 @@ export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
 
 /** チェックしたクラススコアを、騎の計算に渡す形にする */
 export function classBoardInputs(state: AppState, boards: Awaited<ReturnType<typeof getClassBoards>>): ClassBoardInput[] {
-  const locked = new Set(state.classLocked ?? [])
+  const locked = lockedKeys(state)
   return boards
     .filter((b) => state.classBoards.includes(b.id))
-    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(s.id)).map((s) => s.targetSkill!) }))
+    .map((b) => ({ grand: b.id >= 10000, classes: b.classes.map((c) => c.className), skills: b.squares.filter((s) => !locked.has(squareKey(b.id, s.id))).map((s) => s.targetSkill!) }))
 }
 
 export async function prepareSearch(state: AppState, onProgress: (msg: string) => void): Promise<SearchInput> {

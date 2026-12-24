@@ -67,6 +67,8 @@ export interface QcTurnResult {
   skipped: boolean
   /** スキルを使い終えた時点の前衛（uid） */
   front: string[]
+  /** 戦闘不能になった騎 */
+  dead: string[]
   /** スキルを使い終えた時点の NP ゲージ（10000 = 100%） */
   gauges: Record<string, number>
   /** 攻撃とターン終了の後の NP ゲージ */
@@ -158,6 +160,7 @@ export function runQuestCalc(
     const buffs = Object.fromEntries(members.map((m, i) => [m.uid, snapshot(battle.units[i].buffs)]))
     const enemyBuffs = all.map((e) => snapshot(e.buffs))
     const front = battle.front.map(uid)
+    const dead = members.filter((_, i) => battle.units[i].dead).map((m) => m.uid)
     const gauges = record((i) => battle.units[i].gauge)
     const cooldowns = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].cdReady.map((c) => Math.max(0, c - battle.ctx.turn))]))
     const mcCooldowns = battle.mcReady.map((c) => Math.max(0, c - battle.ctx.turn))
@@ -205,6 +208,7 @@ export function runQuestCalc(
       buffs,
       enemyBuffs,
       front,
+      dead,
       gauges,
       gaugesAfter: record((i) => battle.units[i].gauge),
       cooldowns,

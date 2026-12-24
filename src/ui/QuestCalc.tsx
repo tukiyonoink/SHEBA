@@ -9,13 +9,15 @@ import type { CardMod, CardType } from '../engine/types'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
 import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, defaultCeState, ceAtk } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
+import { openSquares, squareKey, withExtra } from '../classScore'
+import { ClassScoreBoards } from './ClassScore'
 import { defaultNpLevel } from '../seed'
 import { newServantEntry } from '../store'
 import type { AppState, ServantEntry } from '../store'
 import { runQuestCalc } from '../questCalc'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
-import { CLASS_ICON_ID, ClassIcon } from './ServantGrid'
+import { ClassIcon } from './ServantGrid'
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
 import { VIRTUAL_ATK, virtualCeSpec } from '../engine/search'
@@ -115,11 +117,12 @@ interface Saved {
   tip?: 'now' | 'slow' | 'off'
   /** 後のターンで使うスキルを、前のターンに「〇W 使用」と出す（既定 ON） */
   reserve?: boolean
+  /** 拡張モード：控えも含めた 6 騎のスキルを使える（既定 OFF） */
+  extended?: boolean
   /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
   reuse?: 'move' | 'undo' | 'undoSameWave'
-  /** このタブのクラススコア（無ければ所持データの設定を使う） */
-  classBoards?: number[]
-  classLocked?: number[]
+  /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
+  classExtra?: number[]
 }
 
 const KEY = 'sheba:qcalc:v1' // 旧：タブ導入前の保存（読み込みだけ）
@@ -244,7 +247,7 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
 function QuestCalcTab({
   saved,
   setSaved,
-  state: appState,
+  state,
   update,
 }: {
   saved: Saved
@@ -252,11 +255,6 @@ function QuestCalcTab({
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
 }) {
-  // このタブのクラススコアを、所持データの設定に重ねて使う
-  const state = useMemo(
-    () => ({ ...appState, classBoards: saved.classBoards ?? appState.classBoards, classLocked: saved.classLocked ?? appState.classLocked }),
-    [appState, saved.classBoards, saved.classLocked],
-  )
   /** クエストを選ぶポップアップ（開いたときのクエストを覚えておき、別のを選んだら閉じる） */
   const [questPicking, setQuestPicking] = useState<string | null>(null)
   const questRef = state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
@@ -293,7 +291,8 @@ function QuestCalcTab({
   const members = useMemo((): QcMember[] | null => {
     const d = base.data
     if (!d || !svts.data || saved.members.some((m) => !svts.data!.has(m.entry.svtId))) return null
-    const boards = classBoardInputs(state, d.boards)
+    // クラススコアは登録した内容に、このタブで足したマスを重ねる
+    const boards = classBoardInputs({ ...state, ...withExtra(state, d.boards, saved.classExtra ?? []) }, d.boards)
     return saved.members.map((m) => {
       const b = d.basics.get(m.entry.svtId)
       const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.support, boards, b?.face)
@@ -301,7 +300,7 @@ function QuestCalcTab({
       const ce = m.ce?.virtual ? virtualToSpec(m.ce.virtual) : equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null
       return { uid: m.entry.uid, spec, ce, front: m.slot < 3 }
     })
-  }, [base.data, svts.data, saved.members, state])
+  }, [base.data, svts.data, saved.members, state, saved.classExtra])
 
   const mc = useMemo(() => {
     const found = saved.mc && base.data?.mcs.find((m) => m.id === saved.mc!.mcId)
@@ -316,6 +315,7 @@ function QuestCalcTab({
     allowStar: true,
     allowInstantDeath: true,
     allowSupportSwapIn: true,
+    allowBenchSkills: !!saved.extended,
     overkillOnKillingHit: state.settings.overkillOnKillingHit,
     randomRate: saved.rate,
   })
@@ -324,7 +324,7 @@ function QuestCalcTab({
     if (!q || !members?.length || !base.data) return null
     return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), withMods(turns), saved.ignoreNp)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, state.settings.overkillOnKillingHit])
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit])
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -413,7 +413,7 @@ function QuestCalcTab({
   }
 
   return (
-    <section className={`section ${wide ? 'qc-wide' : ''}`}>
+    <section className={`section ${wide ? 'qc-wide' : ''} ${saved.extended ? 'qc-ext' : ''}`}>
       <div className="qc-main">
       <div className="qc-head">
       <div className="row wrap">
@@ -476,6 +476,10 @@ function QuestCalcTab({
               <input type="checkbox" checked={saved.reserve !== false} onChange={(ev) => setSaved((s) => ({ ...s, reserve: ev.target.checked }))} />
               スキル使用予約
             </label>
+            <label className="qc-ignore" title="控えも含めた 6 騎のスキルを使える（ゲームには無い使い方）">
+              <input type="checkbox" checked={!!saved.extended} onChange={(ev) => setSaved((s) => ({ ...s, extended: ev.target.checked }))} />
+              拡張モード
+            </label>
             <label className="qc-ignore">
               説明の表示
               <select value={saved.tip ?? 'now'} onChange={(ev) => setSaved((s) => ({ ...s, tip: ev.target.value as Saved['tip'] }))}>
@@ -498,6 +502,7 @@ function QuestCalcTab({
             key={turns[i].id}
             wide={wide}
             ignoreNp={saved.ignoreNp}
+            extended={!!saved.extended}
             showBuffs={saved.showBuffs !== false}
             moveUsed={(saved.reuse ?? 'move') === 'move'}
             reservedAt={(actor, slot) => {
@@ -583,54 +588,24 @@ function QuestCalcTab({
               </span>
             </label>
             <div className="qc-class-score">
-              <b>クラススコア（このタブだけ）</b>
-              <small className="muted">
-                {saved.classBoards ? 'このタブ専用の設定です。' : '今は所持データ（マスタータブ）の設定を使っています。'}
-                チェックを入れたクラスは全マス解放として扱います。
-              </small>
-              {saved.classBoards && (
-                <button className="mini" onClick={() => setSaved((s) => ({ ...s, classBoards: undefined, classLocked: undefined }))}>
-                  所持データの設定に戻す
+              <b>クラススコア（このタブだけ追加）</b>
+              <small className="muted">「クラススコア」タブで登録したマスは最初から反映されています。一時的に伸ばしたいマスを押してください。</small>
+              {!!saved.classExtra?.length && (
+                <button className="mini" onClick={() => setSaved((s) => ({ ...s, classExtra: undefined }))}>
+                  追加した {saved.classExtra.length} マスを戻す
                 </button>
               )}
-              <div className="grid-list">
-                {base.data?.boards
-                  .filter((b) => b.id < 10000)
-                  .map((b) => {
-                    const on = state.classBoards.includes(b.id)
-                    const locked = state.classLocked ?? []
-                    const edit = (p: { classBoards?: number[]; classLocked?: number[] }) =>
-                      setSaved((s) => ({ ...s, classBoards: s.classBoards ?? state.classBoards, classLocked: s.classLocked ?? state.classLocked ?? [], ...p }))
-                    return (
-                      <label key={b.id} className="grid-item">
-                        <span className="mc-label">
-                          <input type="checkbox" checked={on} onChange={(ev) => edit({ classBoards: ev.target.checked ? [...state.classBoards, b.id] : state.classBoards.filter((x) => x !== b.id) })} />
-                          <span className="board-icons">
-                            {b.classes.filter((c) => CLASS_ICON_ID[c.className]).map((c) => (
-                              <ClassIcon key={c.className} className={c.className} size={b.classes.length > 1 ? 22 : 30} />
-                            ))}
-                          </span>
-                          {b.name}
-                        </span>
-                        {on && (
-                          <details className="small">
-                            <summary>マスを選ぶ（{b.squares.filter((q) => !locked.includes(q.id)).length}/{b.squares.length}）</summary>
-                            {b.squares.map((q) => (
-                              <label key={q.id} style={{ display: 'block' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={!locked.includes(q.id)}
-                                  onChange={(ev) => edit({ classLocked: ev.target.checked ? locked.filter((x) => x !== q.id) : [...locked, q.id] })}
-                                />
-                                {q.targetSkill.name}
-                              </label>
-                            ))}
-                          </details>
-                        )}
-                      </label>
-                    )
-                  })}
-              </div>
+              {base.data && (
+                <ClassScoreBoards
+                  boards={base.data.boards}
+                  open={new Set([...openSquares(state, base.data.boards), ...(saved.classExtra ?? [])])}
+                  fixed={openSquares(state, base.data.boards)}
+                  onSet={(b, ids, on) => {
+                    const keys = ids.map((id) => squareKey(b.id, id))
+                    setSaved((s) => ({ ...s, classExtra: on ? [...new Set([...(s.classExtra ?? []), ...keys])] : (s.classExtra ?? []).filter((x) => !keys.includes(x)) }))
+                  }}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -1204,9 +1179,34 @@ interface Choosing {
   sub?: string
 }
 
+/** 1 行に収まらない文は、収まる大きさまで文字を小さくする */
+function FitLine({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      el.style.fontSize = ''
+      // 丸めで少しはみ出すことがあるので、収まるまで繰り返す
+      for (let i = 0; i < 3 && el.scrollWidth > el.clientWidth && el.clientWidth > 0; i++)
+        el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth - 0.1}px`
+    }
+    fit()
+    const watch = new ResizeObserver(fit)
+    watch.observe(el.parentElement!)
+    return () => watch.disconnect()
+  })
+  return (
+    <span ref={ref} className={className}>
+      {children}
+    </span>
+  )
+}
+
 function TurnView({
   wide,
   ignoreNp,
+  extended,
   showBuffs,
   moveUsed,
   reservedAt,
@@ -1237,6 +1237,8 @@ function TurnView({
   onMoveStep: (kind: 'skills' | 'cards', index: number, toId: string) => void
   wide: boolean
   ignoreNp: boolean
+  /** 控えのスキルも使える */
+  extended: boolean
   showBuffs: boolean
   /** 使ったスキルを押すと、このターンで使い直す */
   moveUsed: boolean
@@ -1549,10 +1551,10 @@ function TurnView({
                 {items.map((b, i) => {
                   const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
                   return (
-                    <span key={i} className={isDebuff(b) ? 'down' : ''}>
-                      {b.label} {buffValue(b.type, b.value)}
+                    <FitLine key={i} className={isDebuff(b) ? 'down' : ''}>
+                      {b.label.replace('オーバーチャージ段階UP', 'OCアップ')} {buffValue(b.type, b.value)}
                       {left && <small>（{left}）</small>}
-                    </span>
+                    </FitLine>
                   )
                 })}
               </span>
@@ -1600,7 +1602,7 @@ function TurnView({
         </div>
       )}
       {wide && steps}
-    <div className={`qc-turn ${r.skipped ? 'skipped' : ''}`}>
+    <div className={`qc-turn ${r.skipped ? 'skipped' : ''} ${extended ? 'ext' : ''}`}>
       <h4>
         Wave {turn.wave + 1}
         {count > 1 && ` - ${no} ターン目`}
@@ -1643,6 +1645,25 @@ function TurnView({
             <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>
           </div>
         )}
+        {extended &&
+          subs.map((m) => {
+            const entry = saved.find((s) => s.entry.uid === m.uid)?.entry
+            const dead = r.dead.includes(m.uid)
+            return (
+              <div key={m.uid} className="qc-column qc-bench">
+                <span className="qc-owner">
+                  {face(m.uid, 36)}
+                  <small className="muted">{dead ? '戦闘不能' : '控え'}</small>
+                </span>
+                <span className="qc-np" role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[m.uid] / 100)} aria-valuemax={300}>
+                  <i style={{ width: `${Math.min(100, r.gauges[m.uid] / 100)}%` }} />
+                  <b>NP {pct(r.gauges[m.uid])}</b>
+                </span>
+                <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(m.uid, k, sk, r.cooldowns[m.uid][k], dead || entry?.skills[k] === 0))}</span>
+                {buffList((r.buffs[m.uid] ?? []).filter((b) => showBuffs || isDebuff(b)))}
+              </div>
+            )
+          })}
       </div>
 
       {swapped.map(({ target: out }) => {

@@ -674,15 +674,17 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-enemy .qc-bar { height: 8px; }
 /* 付いているバフ・デバフ：付けた騎の顔とスキル画像、その下に名前と値 */
 .qc-buffs { display: flex; flex-direction: column; gap: 3px; width: 100%; font-size: 0.78rem; line-height: 1.3; text-align: left; font-weight: normal; }
-.qc-buff-group { display: flex; align-items: flex-start; gap: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
-.qc-buff-src { display: flex; flex-direction: column; gap: 2px; flex: none; width: 20px; }
+.qc-buff-group { display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.qc-buff-src { display: flex; gap: 2px; align-items: center; }
 .qc-buff-src img, .qc-buff-src > * { border-radius: 4px; flex: none; }
 .qc-buff-src .qc-buff-np { display: inline-block; width: 20px; height: 20px; line-height: 20px; font-size: 0.75rem; text-align: center; font-weight: bold; border: 1px solid var(--muted); box-sizing: border-box; }
 .qc-buff-src .step-mc { font-size: 0.65rem; }
-.qc-buff-list { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
-.qc-buff-list > span { background: rgba(59, 118, 217, 0.12); border-radius: 3px; padding: 0 2px; overflow-wrap: anywhere; }
+.qc-buff-list { display: flex; flex-direction: column; min-width: 0; background: rgba(59, 118, 217, 0.12); border-radius: 3px; overflow: hidden; }
+.qc-buff-list > span { padding: 0 2px; white-space: nowrap; overflow: hidden; }
 .qc-buff-list > span.down { background: rgba(194, 59, 59, 0.14); }
-.qc-buffs small { color: var(--muted); font-size: 0.72rem; }
+/* デバフだけの枠は、全体を赤い地にする */
+.qc-buff-list:not(:has(> span:not(.down))) { background: none; }
+.qc-buffs small { color: var(--muted); font-size: 0.92em; }
 /* 小さすぎた文字を底上げする */
 .qc-step { font-size: 0.85rem; }
 .qc-np { height: 17px; }
@@ -799,3 +801,45 @@ summary.effect-head { cursor: pointer; }
 .effect-values { margin: 2px 0 0; padding: 0; list-style: none; }
 .effect-values li { font-weight: bold; }
 .effect-values small { margin-right: 4px; font-weight: normal; }
+
+/* クラススコア */
+.score { display: flex; flex-direction: column; gap: 8px; }
+.score-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }
+.score-tab { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; padding: 4px 2px; font-size: 0.75rem; }
+.score-tab .board-icons { display: flex; flex-wrap: wrap; justify-content: center; }
+.score-tab.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.score-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-size: 0.9rem; border-bottom: 2px solid var(--accent); padding-bottom: 3px; }
+.score-total { margin-left: auto; color: var(--accent); }
+.score-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+.score-card { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0; font-size: 0.75rem; line-height: 1.2; }
+.score-card img { filter: grayscale(1); opacity: 0.45; }
+.score-card.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); font-weight: bold; }
+.score-card.on img { filter: none; opacity: 1; }
+.score-card:disabled { cursor: default; opacity: 1; }
+.score-card small { font-size: 0.62rem; font-weight: normal; }
+
+/* クエスト計算の拡張モード：前衛の列の大きさは変えずに、控えの列を右へ足す（はみ出た分はページの横スクロール） */
+.qc-turn.ext { --col: min(142px, calc((100vw / var(--z) - 58px) / 3)); container-type: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
+.qc-turn.ext > :not(.qc-board) { width: 0; min-width: 100%; }
+.qc-turn.ext .qc-board { grid-template-columns: repeat(6, var(--col)); }
+.qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(3, var(--col)) auto repeat(3, var(--col)); }
+.qc-turn.ext .qc-bench { border-left: 1px dashed var(--line); }
+.section.qc-ext { width: max-content; min-width: 100%; box-sizing: border-box; }
+/* 操作の欄や敵の一覧は、広げる前の幅のまま（画面の幅で見える位置に置く） */
+.qc-ext:not(.qc-wide) .qc-head, .qc-ext:not(.qc-wide) p { max-width: calc(100vw / var(--z) - 32px); }
+.qc-ext:not(.qc-wide) .qc-turn.ext > :not(.qc-board) { width: calc(100vw / var(--z) - 50px); min-width: 0; }
+.section.qc-wide.qc-ext { grid-template-columns: max-content 354px; width: max-content; min-width: min(calc(100vw / var(--z) - 32px), 1720px); }
+.qc-wide.qc-ext .qc-head { width: calc(min(100vw / var(--z) - 32px, 1720px) - 400px - var(--foes) - var(--seq)); }
+.qc-wide.qc-ext .qc-turnrow { grid-template-columns: var(--foes) var(--seq) max-content; }
+/* PC の列の幅は、広げる前と同じくらい（マスター礼装があるとその分だけ狭い） */
+.qc-wide .qc-turn.ext { --col: 131px; }
+.qc-wide .qc-turn.ext:has(.qc-mccol) { --col: 108px; }
+.qc-wide.qc-ext .qc-main > p { width: 0; min-width: calc(100% - var(--foes) - var(--seq) - 20px); }
+@media (max-width: 600px) {
+  /* スマホではマスター礼装を前衛の下の段に（通常の表示と同じ） */
+  .qc-turn.ext .qc-board, .qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(6, var(--col)); gap: 4px; }
+  .qc-turn.ext .qc-mccol { order: 1; grid-column: 1 / 4; flex-direction: row; }
+  .qc-turn.ext .qc-mccol .qc-owner { min-height: 0; }
+  .qc-turn.ext .qc-mccol .qc-skills { width: 132px; }
+  .qc-turn.ext .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
+}

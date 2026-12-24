@@ -737,7 +737,8 @@ export class Battle {
         }
       return true
     }
-    if (!this.front.includes(use.actor)) return false
+    const bench = !!this.ctx.opts.allowBenchSkills && !!this.units[use.actor] && !this.units[use.actor].dead
+    if (!this.front.includes(use.actor) && !bench) return false
     if (use.target !== undefined && !this.front.includes(use.target)) return false
     const u = this.units[use.actor]
     const sk = u?.spec.skills[use.slot]

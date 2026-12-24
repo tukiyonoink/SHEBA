@@ -3,6 +3,7 @@ import { useSeedDefaults } from './seed'
 import { useAppState } from './store'
 import { CalcTab } from './ui/CalcTab'
 import { CeTab } from './ui/CeTab'
+import { ClassScoreTab } from './ui/ClassScore'
 import { EffectTab } from './ui/EffectTab'
 import { MasterTab } from './ui/MasterTab'
 import { QuestTab } from './ui/QuestTab'
@@ -17,6 +18,7 @@ const TABS = [
   ['supports', 'サポート候補'],
   ['ces', '概念礼装'],
   ['master', 'マスター'],
+  ['score', 'クラススコア'],
   ['calc', '手動計算'],
   ['effects', '検索'],
   ['settings', '設定'],
@@ -51,6 +53,7 @@ export default function App() {
         {tab === 'ces' && <CeTab state={state} update={update} />}
         {tab === 'master' && <MasterTab state={state} update={update} />}
         {tab === 'calc' && <CalcTab state={state} update={update} />}
+        {tab === 'score' && <ClassScoreTab state={state} update={update} />}
         {tab === 'effects' && <EffectTab state={state} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
         {tab === 'search' && <SearchTab state={state} update={update} />}

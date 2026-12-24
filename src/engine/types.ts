@@ -318,6 +318,8 @@ export interface SimOptions {
   allowInstantDeath?: boolean
   /** 控えのサポートもオーダーチェンジで前衛に出せるか（手動のクエスト計算用。探索は出さない） */
   allowSupportSwapIn?: boolean
+  /** 控えの騎もスキルを使える（クエスト計算の拡張モード。ゲームには無い。対象は前衛のまま） */
+  allowBenchSkills?: boolean
   /** スターを計算する（クリティカルはスターが 50 個以上あるターンだけ）。省略 = 計算しない（allowCrit ならスター 50 以上を前提） */
   allowStar?: boolean
 }
