@@ -54,18 +54,10 @@ interface VirtualCe {
 /** 札 1 枚への強化：コマンドコードと、手入力のカード強化（％。固定ダメージだけ数値） */
 interface CardSetting {
   code?: number
-  /** カード性能アップ */
-  atk?: number
-  /** NP 獲得量アップ */
-  np?: number
-  /** スター発生率アップ */
-  star?: number
-  /** クリティカル威力アップ */
-  crit?: number
-  /** 固定ダメージ（与ダメージ加算） */
+  /** カード強化（与ダメージ加算。0〜500、既定 0） */
   flat?: number
 }
-const BOOSTS = [['atk', 'カード性能'], ['np', 'NP獲得'], ['star', 'スター発生'], ['crit', 'クリ威力'], ['flat', '固定ダメ']] as const
+const BOOSTS = [['flat', 'カード強化']] as const
 
 /** 手順のカードの「同じ色の何枚目か」。番号の無いものは、空いている番号を前から使う */
 function effectiveKs(cards: QcCard[]): number[] {
@@ -88,11 +80,7 @@ function cardModOf(st: CardSetting | undefined, codes: CommandCodeSummary[]): Ca
   const code = st.code ? codes.find((c) => c.id === st.code) : undefined
   const buffs: CardMod['buffs'] = (code?.buffs ?? []).map((b) => ({ ...b }))
   const add = (buffType: string, value: number | undefined, mul = 10) => value && buffs.push({ buffType, value: value * mul, op: [], self: [] })
-  add('upCommandatk', st.atk)
-  add('upDropnp', st.np)
-  add('upDropstar', st.star)
-  add('upCriticaldamage', st.crit)
-  add('addDamage', st.flat, 1)
+  add('addDamage', Math.min(500, st.flat ?? 0), 1)
   return buffs.length || code?.pierce ? { buffs, pierce: code?.pierce } : undefined
 }
 
@@ -1303,7 +1291,7 @@ function TurnView({
   const settingTip = (uid: string, card: CardType, k: number) => {
     const st = settingOf(uid, card, k)
     if (!st) return undefined
-    const parts = [codeName(uid, card, k), ...BOOSTS.filter(([f]) => st[f]).map(([f, l]) => `${l}+${st[f]}${f === 'flat' ? '' : '%'}`)].filter(Boolean)
+    const parts = [codeName(uid, card, k), ...BOOSTS.filter(([f]) => st[f]).map(([f, l]) => `${l}+${st[f]}`)].filter(Boolean)
     return parts.join('／')
   }
   const addCard = (c: QcCard) => onChange((t) => (t.cards.length >= 3 ? t : { ...t, cards: [...t.cards, c] }))
@@ -1689,8 +1677,8 @@ function TurnView({
                     {BOOSTS.map(([f, l]) => (
                       <label key={f}>
                         {l}
-                        <NumberInput value={st[f] ?? 0} min={0} max={f === 'flat' ? 10000 : 1000} width={60} title={l} onChange={(v) => put({ [f]: v })} />
-                        {f === 'flat' ? '' : '%'}
+                        <NumberInput value={st[f] ?? 0} min={0} max={500} width={60} title={l} onChange={(v) => put({ [f]: v })} />
+                        <small className="muted">（最大 +500・与ダメージ加算）</small>
                       </label>
                     ))}
                   </div>
