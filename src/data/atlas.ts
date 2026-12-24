@@ -20,13 +20,14 @@ import {
   slimClassBoard,
   slimEquip,
   slimEventWars,
+  slimCommandCode,
   slimMysticCode,
   slimServant,
   slimSkill,
 } from './slim'
-import type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
+import type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
-export type { ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
+export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
@@ -186,6 +187,13 @@ export const getEquips = (): Promise<EquipSummary[]> =>
     if (base) for (const e of list) if (e.localIcon) e.face = `${base}ce/${e.id}.jpg`
     return list
   })
+
+export const getCommandCodes = (): Promise<CommandCodeSummary[]> =>
+  cached('command_codes', () =>
+    staticOrApi('command_codes.json', async () =>
+      (await fetchJson<Parameters<typeof slimCommandCode>[0][]>(`/export/${REGION}/nice_command_code.json`)).map(slimCommandCode).filter((c) => c.buffs.length || c.pierce),
+    ),
+  )
 
 export const getMysticCodes = (): Promise<MysticCodeSummary[]> =>
   cached('mystic_codes', () =>

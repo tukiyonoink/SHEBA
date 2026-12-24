@@ -2,6 +2,7 @@
 import type {
   BuffEffect,
   CardType,
+  CardMod,
   CeSpec,
   Condition,
   Effect,
@@ -397,6 +398,8 @@ export interface CommandPick {
   actor: number
   card: CardType | 'np'
   crit?: boolean
+  /** 通常カードに刻印したコマンドコード・カード強化（そのカードの攻撃のあいだだけ付く） */
+  mod?: CardMod
 }
 
 export interface CommandRecord {
@@ -906,11 +909,22 @@ export class Battle {
     const firstCard: CardType = mighty ? 'buster' : colors[0]
     const npFirstCard: CardType = mighty ? 'arts' : colors[0]
     const flat = (u: UnitState, card: CardType) => (same === 'buster' && card === 'buster' ? Math.floor(u.atk * 0.2) : 0)
-    const hit = (actor: number, p: Omit<AttackParams, 'isNp' | 'npMultiplier' | 'superCorrection' | 'pierce' | 'firstCard' | 'npFirstCard'>) => {
+    const hit = (actor: number, p: Omit<AttackParams, 'isNp' | 'npMultiplier' | 'superCorrection' | 'pierce' | 'firstCard' | 'npFirstCard'>, mod?: CardMod) => {
       // 全滅していたら、最後に狙っていた敵をそのまま叩く（オーバーキル扱いで NP が入る）
       const en = this.focusEnemy() ?? this.aim ?? this.enemies[0]
       if (!en) return []
-      const r = this.strike(this.units[actor], en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: false, firstCard, npFirstCard })
+      const u = this.units[actor]
+      // コマンドコード・カード強化は、そのカードの攻撃のあいだだけ付ける
+      const temp: ActiveBuff[] = (mod?.buffs ?? []).map((b) => ({
+        buffType: b.buffType,
+        value: b.value,
+        until: Infinity,
+        count: -1,
+        cond: { self: b.self, selfAnd: false, op: b.op, opAnd: false, holder: [], holderNegative: false },
+      }))
+      u.buffs.push(...temp)
+      const r = this.strike(u, en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: !!mod?.pierce, firstCard, npFirstCard })
+      u.buffs = u.buffs.filter((b) => !temp.includes(b))
       return [{ enemy: en, hp: r.hp, damage: r.dealt }]
     }
     if (brave) {
@@ -933,7 +947,7 @@ export class Battle {
         return
       }
       this.addBp(u, 3)
-      out.push({ card: p.card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card: p.card, position: i, crit: !!p.crit, flatAdd: flat(u, p.card) }) })
+      out.push({ card: p.card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card: p.card, position: i, crit: !!p.crit, flatAdd: flat(u, p.card) }, p.mod) })
     })
     if (brave) {
       const a = picks[0].actor

@@ -22,6 +22,7 @@ import {
   slimClassBoard,
   slimEquip,
   slimFunc,
+  slimCommandCode,
   slimMysticCode,
   slimServant,
 } from '../src/data/slim.ts'
@@ -176,6 +177,8 @@ async function main() {
   console.log('mystic codes, class boards, relations…')
   const mcs = await fetchJson<NiceMysticCode[]>(`/export/${REGION}/nice_mystic_code.json`)
   total += await save('mystic_codes.json', mcs.map(slimMysticCode))
+  const codes = await fetchJson<Parameters<typeof slimCommandCode>[0][]>(`/export/${REGION}/nice_command_code.json`)
+  total += await save('command_codes.json', codes.map(slimCommandCode).filter((c) => c.buffs.length || c.pierce))
   const boards = await fetchJson<NiceClassBoard[]>(`/export/${REGION}/nice_class_board.json`)
   total += await save('class_boards.json', boards.map(slimClassBoard))
   const [classAttackRate, classRelation, attributeRelation] = await Promise.all([

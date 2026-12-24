@@ -2,7 +2,7 @@
 import { Battle } from './engine/battle'
 import type { ActiveBuff } from './engine/battle'
 import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
-import type { CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
+import type { CardMod, CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
 
 /** 騎は uid で指す（編成を並べ替えても手順が壊れないように） */
 export interface QcSkill {
@@ -22,6 +22,8 @@ export interface QcCard {
   crit?: boolean
   /** 同じ色の何枚目の札か（画面で押した札を使用済みにするため） */
   k?: number
+  /** 刻印したコマンドコード・カード強化（画面側で、騎の札ごとの設定から入れる） */
+  mod?: CardMod
 }
 
 export interface QcTurn {
@@ -180,7 +182,7 @@ export function runQuestCalc(
       } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
         return 'デッキの枚数を超えている'
       }
-      picks.push({ actor: i, card: c.card, crit: c.crit })
+      picks.push({ actor: i, card: c.card, crit: c.crit, mod: c.card === 'np' ? undefined : c.mod })
       return null
     })
     const attacks = battle.commandChain(picks).map((r) => ({

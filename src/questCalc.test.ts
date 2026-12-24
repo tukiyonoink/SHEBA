@@ -65,4 +65,16 @@ describe('手動のクエスト計算', () => {
     const [, d] = run(quest([10]), [turn(c), turn(c)])
     expect(d.skipped).toBe(true)
   })
+
+  it('コマンドコード・カード強化は、その札の攻撃だけに効く', () => {
+    const dmg = (mod?: QcTurn['cards'][number]['mod']) => run(quest([1e7]), [turn([{ actor: 'c', card: 'buster', mod }, { actor: 'c', card: 'buster' }])])[0].attacks
+    const base = dmg()
+    const flat = dmg({ buffs: [{ buffType: 'addDamage', value: 1000, op: [], self: [] }] })
+    const total = (a: (typeof base)[number]) => a.targets[0].damage
+    expect(total(flat[0])).toBe(total(base[0]) + 1000)
+    expect(total(flat[1])).toBe(total(base[1]))
+    // 特攻（相手の特性が合うときだけ）
+    const sp = (trait: number) => run(quest([1e7]), [turn([{ actor: 'c', card: 'buster', mod: { buffs: [{ buffType: 'upDamage', value: 500, op: [trait], self: [] }] } }])])[0].attacks[0].targets[0].damage
+    expect(sp(9999)).toBe(total(base[0]))
+  })
 })

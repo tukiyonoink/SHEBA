@@ -289,6 +289,20 @@ export interface Relations {
   attributeRelation: Record<string, Record<string, number>>
 }
 
+/** 通常カード 1 枚だけに付く強化（コマンドコード・カード強化）。攻撃のあいだだけ働く */
+export interface CardBuff {
+  buffType: string
+  /** 千分率（NP 獲得・スター発生率・威力・クリティカル威力・固定ダメージなど） */
+  value: number
+  op: number[]
+  self: number[]
+}
+export interface CardMod {
+  buffs: CardBuff[]
+  /** 防御無視 */
+  pierce?: boolean
+}
+
 export interface SimOptions {
   allowPunch: boolean
   allowCrit: boolean

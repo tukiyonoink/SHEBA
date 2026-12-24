@@ -10,6 +10,61 @@ import type {
   NiceSkill,
 } from './atlasTypes'
 
+/** コマンドコード：刻印したカードに付く効果のうち、ダメージ・NP・スターに関わるものだけを残す */
+export interface CommandCodeSummary {
+  id: number
+  collectionNo: number
+  name: string
+  rarity: number
+  face?: string
+  detail: string
+  buffs: { buffType: string; value: number; op: number[]; self: number[] }[]
+  pierce?: boolean
+}
+
+interface NiceCommandCode {
+  id: number
+  collectionNo: number
+  name: string
+  rarity: number
+  extraAssets?: { faces?: { cc?: Record<string, string> } }
+  skills: NiceSkill[]
+}
+
+const CODE_BUFFS: Record<string, string> = {
+  upDamage: 'upDamage',
+  upDamageIndividuality: 'upDamageIndividuality',
+  upDamageIndividualityActiveonly: 'upDamageIndividualityActiveonly',
+  addDamage: 'addDamage',
+  upCriticaldamage: 'upCriticaldamage',
+  upCriticalpoint: 'upDropstar',
+  upDropnp: 'upDropnp',
+}
+
+export function slimCommandCode(c: NiceCommandCode): CommandCodeSummary {
+  const buffs: CommandCodeSummary['buffs'] = []
+  let pierce = false
+  const skill = c.skills[0]
+  for (const f of skill?.functions ?? []) {
+    for (const b of f.buffs ?? []) {
+      if (b.type === 'pierceDefence') pierce = true
+      const type = CODE_BUFFS[b.type]
+      const value = (f.svals?.[0] as { Value?: number } | undefined)?.Value
+      if (type && typeof value === 'number') buffs.push({ buffType: type, value, op: b.ckOpIndv.map((t) => t.id), self: b.ckSelfIndv.map((t) => t.id) })
+    }
+  }
+  return {
+    id: c.id,
+    collectionNo: c.collectionNo,
+    name: c.name,
+    rarity: c.rarity,
+    face: c.extraAssets?.faces?.cc?.[String(c.id)],
+    detail: skill?.detail ?? '',
+    buffs,
+    ...(pierce ? { pierce } : {}),
+  }
+}
+
 export interface EquipSummary {
   id: number
   collectionNo: number

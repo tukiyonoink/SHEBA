@@ -2,8 +2,10 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
+import { getCommandCodes, getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
+import type { CommandCodeSummary } from '../data/slim'
+import type { CardMod, CardType } from '../engine/types'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
 import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, defaultCeState, ceAtk } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
@@ -49,7 +51,54 @@ interface VirtualCe {
   cardUp?: number
   npUp?: number
 }
+/** 札 1 枚への強化：コマンドコードと、手入力のカード強化（％。固定ダメージだけ数値） */
+interface CardSetting {
+  code?: number
+  /** カード性能アップ */
+  atk?: number
+  /** NP 獲得量アップ */
+  np?: number
+  /** スター発生率アップ */
+  star?: number
+  /** クリティカル威力アップ */
+  crit?: number
+  /** 固定ダメージ（与ダメージ加算） */
+  flat?: number
+}
+const BOOSTS = [['atk', 'カード性能'], ['np', 'NP獲得'], ['star', 'スター発生'], ['crit', 'クリ威力'], ['flat', '固定ダメ']] as const
+
+/** 手順のカードの「同じ色の何枚目か」。番号の無いものは、空いている番号を前から使う */
+function effectiveKs(cards: QcCard[]): number[] {
+  const used = new Map<string, Set<number>>()
+  const key = (c: QcCard) => `${c.actor}:${c.card}`
+  for (const c of cards) if (c.k !== undefined) used.set(key(c), (used.get(key(c)) ?? new Set()).add(c.k))
+  return cards.map((c) => {
+    if (c.k !== undefined) return c.k
+    const set = used.get(key(c)) ?? new Set<number>()
+    let k = 0
+    while (set.has(k)) k++
+    used.set(key(c), set.add(k))
+    return k
+  })
+}
+
+/** 札の設定を、戦闘に渡す形にする */
+function cardModOf(st: CardSetting | undefined, codes: CommandCodeSummary[]): CardMod | undefined {
+  if (!st) return undefined
+  const code = st.code ? codes.find((c) => c.id === st.code) : undefined
+  const buffs: CardMod['buffs'] = (code?.buffs ?? []).map((b) => ({ ...b }))
+  const add = (buffType: string, value: number | undefined, mul = 10) => value && buffs.push({ buffType, value: value * mul, op: [], self: [] })
+  add('upCommandatk', st.atk)
+  add('upDropnp', st.np)
+  add('upDropstar', st.star)
+  add('upCriticaldamage', st.crit)
+  add('addDamage', st.flat, 1)
+  return buffs.length || code?.pierce ? { buffs, pierce: code?.pierce } : undefined
+}
+
 interface SavedMember {
+  /** 札ごとのコマンドコード・カード強化（キーは「色＋何枚目」。例 buster0） */
+  cardSettings?: Record<string, CardSetting>
   /** 編成の枠（0〜2 = 前衛、3〜5 = 控え）。空きは詰めない */
   slot: number
   entry: ServantEntry
@@ -227,6 +276,21 @@ function QuestCalcTab({
     const [rel, basics, boards, mcs, equips] = await Promise.all([getRelations(), getBasicServants(), getClassBoards(), getMysticCodes(), getEquips()])
     return { rel, basics: new Map(basics.map((b) => [b.id, b])), boards, mcs, equips: new Map(equips.map((e) => [e.id, e])) }
   }, [])
+  const codes = useAsync(getCommandCodes, [])
+  const codeList = useMemo(() => codes.data ?? [], [codes.data])
+  /** 手順のカードに、騎の札ごとのコマンドコード・カード強化を入れる */
+  const withMods = (list: QcTurn[]): QcTurn[] =>
+    list.map((t) => {
+      const ks = effectiveKs(t.cards)
+      return {
+        ...t,
+        cards: t.cards.map((c, i) => {
+          if (c.card === 'np') return c
+          const st = saved.members.find((m) => m.entry.uid === c.actor)?.cardSettings?.[`${c.card}${ks[i]}`]
+          return { ...c, mod: cardModOf(st, codeList) }
+        }),
+      }
+    })
   const svtIds = saved.members.map((m) => m.entry.svtId).join(',')
   const svts = useAsync(async () => new Map((await Promise.all(saved.members.map((m) => getServant(m.entry.svtId)))).map((s) => [s.id, s])), [svtIds])
 
@@ -263,8 +327,9 @@ function QuestCalcTab({
 
   const results = useMemo(() => {
     if (!q || !members?.length || !base.data) return null
-    return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), turns, saved.ignoreNp)
-  }, [q, members, mc, base.data, turns, saved.rate, saved.ignoreNp, state.settings.overkillOnKillingHit])
+    return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), withMods(turns), saved.ignoreNp)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, state.settings.overkillOnKillingHit])
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -314,7 +379,7 @@ function QuestCalcTab({
     let list = turns.map((t, k) => (k === i ? withNew : t))
     const added = withNew.skills.find((s) => !before.includes(s))
     if ((saved.reuse ?? 'move') === 'move' && added && q && members && base.data) {
-      const run = (l: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), l, saved.ignoreNp)
+      const run = (l: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(l), saved.ignoreNp)
       const same = (s: QcSkill) => s.actor === actor && s.slot === slot
       const without = () => list.map((t, k) => (k === i ? { ...t, skills: t.skills.filter((s) => s !== added) } : t))
       const drop = (k: number, gone: QcSkill) => (list = list.map((t, n) => (n === k ? { ...t, skills: t.skills.filter((s) => s !== gone) } : t)))
@@ -438,6 +503,19 @@ function QuestCalcTab({
             }}
             onRemove={() => setTurns((list) => list.filter((_, k) => k !== i))}
             canUndo={(actor, slot) => findUse(i, actor, slot) !== null}
+            codes={codeList}
+            onCardSetting={(uid, key, setting) =>
+              setSaved((sv) => ({
+                ...sv,
+                members: sv.members.map((m) => {
+                  if (m.entry.uid !== uid) return m
+                  const rest = { ...m.cardSettings }
+                  if (setting) rest[key] = setting
+                  else delete rest[key]
+                  return { ...m, cardSettings: rest }
+                }),
+              }))
+            }
             onMoveStep={(kind, index, toId) =>
               setTurns((list) => {
                 const to = list.find((t) => t.id === toId)
@@ -1077,7 +1155,12 @@ function TurnView({
   canUndo,
   onUndo,
   onMoveStep,
+  codes,
+  onCardSetting,
 }: {
+  codes: CommandCodeSummary[]
+  /** 騎の札ごとのコマンドコード・カード強化を変える（null で消す） */
+  onCardSetting: (uid: string, key: string, setting: CardSetting | null) => void
   /** 手順の行を別のターンへ移す（kind = スキル / カード、index = そのターンでの位置、toId = 移し先のターン） */
   onMoveStep: (kind: 'skills' | 'cards', index: number, toId: string) => void
   wide: boolean
@@ -1105,24 +1188,22 @@ function TurnView({
   onUndo: (actor: string | 'mc', slot: number) => void
 }) {
   const [choosing, setChoosing] = useState<Choosing | null>(null)
-  /** カードの右クリックメニュー：add = 札を足す、replace = 手順のこの札を選び直す */
-  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; replace?: number; crit: boolean } | null>(null)
+  /** カードの右クリックメニュー：その騎のその札（uid・色・何枚目）のコマンドコード・カード強化 */
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; uid: string; card: CardType; k: number; filter: string } | null>(null)
   useEffect(() => {
     if (!cardMenu) return
     const close = () => setCardMenu(null)
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', key)
-    window.addEventListener('scroll', close, true)
     window.addEventListener('resize', close)
     return () => {
       window.removeEventListener('keydown', key)
-      window.removeEventListener('scroll', close, true)
       window.removeEventListener('resize', close)
     }
   }, [cardMenu])
-  const openCardMenu = (ev: { preventDefault: () => void; clientX: number; clientY: number }, replace?: number, crit = false) => {
+  const openCardMenu = (ev: { preventDefault: () => void; clientX: number; clientY: number }, uid: string, card: CardType, k: number) => {
     ev.preventDefault()
-    setCardMenu({ x: ev.clientX, y: ev.clientY, replace, crit })
+    setCardMenu({ x: ev.clientX, y: ev.clientY, uid, card, k, filter: '' })
   }
   const row = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -1212,6 +1293,19 @@ function TurnView({
     )
   }
 
+  const ks = effectiveKs(turn.cards)
+  const settingOf = (uid: string, card: CardType, k: number) => saved.find((m) => m.entry.uid === uid)?.cardSettings?.[`${card}${k}`]
+  const hasSetting = (uid: string, card: CardType, k: number) => !!settingOf(uid, card, k)
+  const codeName = (uid: string, card: CardType, k: number) => {
+    const st = settingOf(uid, card, k)
+    return st?.code ? codes.find((c) => c.id === st.code)?.name : undefined
+  }
+  const settingTip = (uid: string, card: CardType, k: number) => {
+    const st = settingOf(uid, card, k)
+    if (!st) return undefined
+    const parts = [codeName(uid, card, k), ...BOOSTS.filter(([f]) => st[f]).map(([f, l]) => `${l}+${st[f]}${f === 'flat' ? '' : '%'}`)].filter(Boolean)
+    return parts.join('／')
+  }
   const addCard = (c: QcCard) => onChange((t) => (t.cards.length >= 3 ? t : { ...t, cards: [...t.cards, c] }))
   const cardButtons = (uid: string) => {
     const u = byUid.get(uid)!.spec
@@ -1233,12 +1327,19 @@ function TurnView({
           data-tip={u.np.tip}
           disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0}
           onClick={() => addCard({ actor: uid, card: 'np' })}
-          onContextMenu={(ev) => openCardMenu(ev)}
+          onContextMenu={(ev) => ev.preventDefault()}
         >
           宝
         </button>
         {deck.map(({ card, k }) => (
-          <button key={`${card}${k}`} className={`qc-card ${card} ${taken(card).has(k) ? 'used' : ''}`} disabled={full || taken(card).has(k)} onClick={() => addCard({ actor: uid, card, k })} onContextMenu={(ev) => openCardMenu(ev)}>
+          <button
+            key={`${card}${k}`}
+            className={`qc-card ${card} ${taken(card).has(k) ? 'used' : ''} ${hasSetting(uid, card, k) ? 'has-code' : ''}`}
+            data-tip={settingTip(uid, card, k)}
+            disabled={full || taken(card).has(k)}
+            onClick={() => addCard({ actor: uid, card, k })}
+            onContextMenu={(ev) => openCardMenu(ev, uid, card, k)}
+          >
             {CARD_NAME[card]}
           </button>
         ))}
@@ -1315,7 +1416,7 @@ function TurnView({
       {picked.map((p, i) => {
         const color = p.c.card === 'np' ? (byUid.get(p.c.actor)?.spec.np.card ?? 'arts') : p.c.card
         return (
-          <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)} onContextMenu={(ev) => openCardMenu(ev, i, !!p.c.crit)} data-tip="右クリックでカードを選び直す">
+          <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)} onContextMenu={(ev) => (p.c.card === 'np' ? ev.preventDefault() : openCardMenu(ev, p.c.actor, p.c.card as CardType, ks[i]))} data-tip={p.c.card === 'np' ? undefined : settingTip(p.c.actor, p.c.card as CardType, ks[i]) ?? '右クリックでコマンドコード・カード強化'}>
             <span className="qc-no">{turn.skills.length + i + 1}</span>
             {face(p.c.actor, 28)}
             <b>
@@ -1324,6 +1425,7 @@ function TurnView({
               {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
             </b>
             {p.attack && <span>{total(p.attack)}</span>}
+            {p.c.card !== 'np' && codeName(p.c.actor, p.c.card as CardType, ks[i]) && <small className="muted">{codeName(p.c.actor, p.c.card as CardType, ks[i])}</small>}
             {p.c.card !== 'np' && (
               <label>
                 <input
@@ -1551,37 +1653,53 @@ function TurnView({
         createPortal(
           <>
             <div className="qc-menu-back" onClick={() => setCardMenu(null)} onContextMenu={(ev) => { ev.preventDefault(); setCardMenu(null) }} />
-            <div className="qc-card-menu" role="menu" style={{ left: Math.min(cardMenu.x, window.innerWidth - 230), top: Math.min(cardMenu.y, window.innerHeight - 40 - 46 * r.front.length) }}>
-              <div className="qc-row">
-                <b>{cardMenu.replace === undefined ? 'カードを足す' : 'カードを選び直す'}</b>
-                <label>
-                  <input type="checkbox" checked={cardMenu.crit} onChange={(ev) => setCardMenu({ ...cardMenu, crit: ev.target.checked })} />
-                  クリティカル
-                </label>
-              </div>
-              {r.front.map((uid) => {
-                const u = byUid.get(uid)!.spec
-                const pick = (card: QcCard['card']) => {
-                  const c: QcCard = { actor: uid, card, ...(card !== 'np' && cardMenu.crit ? { crit: true } : {}) }
-                  if (cardMenu.replace === undefined) addCard(c)
-                  else onChange((t) => ({ ...t, cards: t.cards.map((x, k) => (k === cardMenu.replace ? c : x)) }))
-                  setCardMenu(null)
-                }
-                return (
-                  <div key={uid} className="qc-row">
-                    {face(uid, 36)}
-                    <button className={`qc-card np ${u.np.card}`} onClick={() => pick('np')}>
-                      宝
-                    </button>
-                    {(['buster', 'arts', 'quick'] as const).map((card) => (
-                      <button key={card} className={`qc-card ${card}`} disabled={!u.cards.includes(card)} onClick={() => pick(card)}>
-                        {CARD_NAME[card]}
-                      </button>
+            {(() => {
+              const key = `${cardMenu.card}${cardMenu.k}`
+              const st: CardSetting = settingOf(cardMenu.uid, cardMenu.card, cardMenu.k) ?? {}
+              const put = (p: Partial<CardSetting>) => {
+                const next: CardSetting = { ...st, ...p }
+                for (const f of Object.keys(next) as (keyof CardSetting)[]) if (!next[f]) delete next[f]
+                onCardSetting(cardMenu.uid, key, Object.keys(next).length ? next : null)
+              }
+              const q = cardMenu.filter.trim()
+              const list = codes.filter((c) => !q || c.name.includes(q) || c.detail.includes(q)).sort((a, b) => b.collectionNo - a.collectionNo)
+              const chosen = codes.find((c) => c.id === st.code)
+              return (
+                <div className="qc-card-menu" role="menu" style={{ left: Math.max(4, Math.min(cardMenu.x, window.innerWidth - 330)), top: Math.max(4, Math.min(cardMenu.y, window.innerHeight - 420)) }}>
+                  <div className="qc-row">
+                    {face(cardMenu.uid, 32)}
+                    <b>
+                      {CARD_NAME[cardMenu.card]} {cardMenu.k + 1} 枚目
+                    </b>
+                    <button className="mini" onClick={() => setCardMenu(null)}>閉じる</button>
+                  </div>
+                  <b>コマンドコード</b>
+                  <input placeholder="名前・効果で絞り込み" value={cardMenu.filter} onChange={(ev) => setCardMenu({ ...cardMenu, filter: ev.target.value })} />
+                  <select size={6} value={st.code ?? ''} onChange={(ev) => put({ code: Number(ev.target.value) || undefined })}>
+                    <option value="">なし</option>
+                    {list.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        ★{c.rarity} {c.name}（{c.detail.replace('刻印されたカード', '')}）
+                      </option>
+                    ))}
+                  </select>
+                  {chosen && <small className="muted">{chosen.detail}</small>}
+                  <b>カード強化</b>
+                  <div className="qc-boosts">
+                    {BOOSTS.map(([f, l]) => (
+                      <label key={f}>
+                        {l}
+                        <NumberInput value={st[f] ?? 0} min={0} max={f === 'flat' ? 10000 : 1000} width={60} title={l} onChange={(v) => put({ [f]: v })} />
+                        {f === 'flat' ? '' : '%'}
+                      </label>
                     ))}
                   </div>
-                )
-              })}
-            </div>
+                  <button className="mini danger" disabled={!Object.keys(st).length} onClick={() => onCardSetting(cardMenu.uid, key, null)}>
+                    この札の設定をクリア
+                  </button>
+                </div>
+              )
+            })()}
           </>,
           document.body,
         )}
