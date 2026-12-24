@@ -4,6 +4,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
+import { buildEffectIndex } from '../src/data/effectIndex.ts'
 import { buildFaceRefs, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
 import type {
   BasicServant,
@@ -140,6 +141,7 @@ async function main() {
   const slimmed = servants.filter((s) => ids.has(s.id)).map(slimServant)
   await attachSubSkills(slimmed)
   for (const s of slimmed) total += await save(`servants/${s.id}.json`, s)
+  total += await save('effects.json', buildEffectIndex(slimmed))
 
   console.log('faces…')
   total += await buildFaceRefs(servantFaces(servants.filter((s) => ids.has(s.id))), OUT, 'faces')

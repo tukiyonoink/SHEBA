@@ -51,7 +51,6 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
   const [curId, setCurId] = useState<string | null>(state.activeSvtPreset ?? presets[0]?.id ?? null)
   const cur = presets.find((p) => p.id === curId) ?? presets[0]
   const [adding, setAdding] = useState(false)
-  const [ownedOnly, setOwnedOnly] = useState(true)
   /** 詳細を開いているメンバー */
   const [editing, setEditing] = useState<number | null>(null)
   /** 中身を選んでいる枠 */
@@ -195,14 +194,10 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
       {cur && adding && (
         <Modal title={`「${cur.name}」のメンバー（タップで追加・解除）`} onClose={() => setAdding(false)}>
           <div className="row wrap">
-            <label>
-              <input type="checkbox" checked={ownedOnly} onChange={(e) => setOwnedOnly(e.target.checked)} />
-              所持サーヴァントだけ表示
-            </label>
             <button onClick={() => add(state.owned.map((e) => e.svtId))}>所持を全部入れる</button>
           </div>
           <ServantGrid
-            only={ownedOnly ? new Set([...state.owned.map((e) => e.svtId), ...selected.keys()]) : undefined}
+            split={new Set(state.owned.map((e) => e.svtId))}
             selected={selected}
             onToggle={(b, registered) => (registered ? drop([b.id]) : add([b.id]))}
             onClear={drop}

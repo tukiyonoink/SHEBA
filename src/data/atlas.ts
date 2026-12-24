@@ -14,6 +14,8 @@ import type {
   NiceServant,
   NiceWarQuest,
 } from './atlasTypes'
+import type { EffectRow } from './effectIndex'
+import { buildEffectIndex } from './effectIndex'
 import {
   isPlayableServant,
   slimBasicServant,
@@ -301,3 +303,13 @@ export const getQuestPhase = (questId: number, phase: number) =>
       })),
     } satisfies NiceQuestPhase
   })
+
+/** 「検索」タブの索引（同梱データ。無いとき＝開発中は API の全サーヴァントから作る） */
+export function getEffectIndex(): Promise<EffectRow[]> {
+  return cached('effects', () =>
+    staticOrApi('effects.json', async () => {
+      const all = await fetchJson<NiceServant[]>(`/export/${REGION}/nice_servant.json`)
+      return buildEffectIndex(all.filter((s) => s.collectionNo > 0).map(slimServant))
+    }),
+  )
+}

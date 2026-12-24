@@ -1,5 +1,7 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
 import { forPlayer, npTip, skillTip } from './describe'
+import { SKILL_FORMS } from '../data/skillForms'
+export { SKILL_FORMS } from '../data/skillForms'
 import { DEFAULT_ADD } from '../store'
 import type { AddDefaults } from '../store'
 import type { NiceFunction, NiceServant, NiceSkill, SVal } from '../data/atlasTypes'
@@ -338,22 +340,6 @@ function skillEffectsMaxRange(skill: NiceSkill, level: number): Effect[] {
     out.push(...functionToEffects(f, max && sval ? { ...sval, Value: (sval.Value ?? 0) + max } : sval))
   }
   return out
-}
-
-/** 同じ num を持つスキルのうち、強化後（priority 最大）のものを選ぶ */
-/**
- * 霊基（姿）でスキルが入れ替わるサーヴァント。先頭が既定。ほかのサーヴァントは常に強化後のスキルを使う
- * （マシュは優先度の最も高いスキルが通常の姿でないので、既定もここで決める）
- */
-export const SKILL_FORMS: Record<number, { label: string; skills: Record<number, number> }[]> = {
-  800100: [
-    { label: '現在（聖剣装填前）', skills: { 1: 2476450, 2: 2550, 3: 133550 } },
-    { label: 'オルテナウス', skills: { 1: 744450, 2: 460250, 3: 2162350 } },
-  ],
-  4000100: [
-    { label: '第三再臨', skills: { 1: 2512650, 2: 2513450, 3: 2514650 } },
-    { label: '第一・第二再臨', skills: { 1: 2516650, 2: 2517450, 3: 2518650 } },
-  ],
 }
 
 /** スキル番号ごとの使うスキル（強化後＝優先度が最も高いもの。霊基を選ぶサーヴァントは `override` か既定の姿） */
