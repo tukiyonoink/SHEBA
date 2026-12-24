@@ -83,7 +83,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     if (cur) cur.count += Math.max(1, c.count)
     else ceByKey.set(spec.key, { spec, count: Math.max(1, c.count) })
   }
-  // 礼装プリセットの礼装も、探索の礼装プールに入れる（所持と同じ礼装は、多いほうの枚数）
+  // 概念礼装グループの礼装も、探索の礼装プールに入れる（所持と同じ礼装は、多いほうの枚数）
   for (const pr of presetsUsed)
     for (const c of pr.items) {
       const e = equipMap.get(c.equipId)
@@ -97,7 +97,7 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
   const supportIds = new Set<number>(state.settings.supportCeFromOwned ? state.ces.map((c) => c.equipId) : [])
   for (const pr of presetsUsed) for (const c of pr.items) supportIds.add(c.equipId)
   const supportCes = [...supportIds].filter((id) => equipMap.has(id)).map((id) => buildCe(equipMap.get(id)!, true))
-  // 礼装プリセットを選んでいる騎は、そのリストの礼装だけを足せる
+  // 概念礼装グループを選んでいる騎は、そのリストの礼装だけを足せる
   units.forEach((u, idx) => {
     const e = entries[idx].e
     if (e.ceId !== undefined || !e.cePresetId) return

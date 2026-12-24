@@ -27,6 +27,7 @@ import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
 import { QuestTab } from './QuestTab'
+import { slotEntries, slotsOf } from '../presets'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
 import { Face, useAsync, NumberInput } from './common'
@@ -348,6 +349,19 @@ function QuestCalcTab({
     )
 
   const error = quest.error ?? base.error ?? svts.error
+  /** 編成の枠どおりに並べる。枠が空いている場所のサポートは残す */
+  const loadParty = (id: string) => {
+    const preset = state.svtPresets?.find((p) => p.id === id)
+    if (!preset || !base.data) return
+    const loaded = slotEntries(state, preset, base.data.basics)
+    if (saved.members.some((m) => !m.support) && !window.confirm(`編成「${preset.name}」を読み込みます。今の編成と手順は置き換わります。よろしいですか？`)) return
+    setSaved((s) => {
+      const supports = s.members.filter((m) => m.support && !loaded.some((x) => x.slot === m.slot))
+      // 登録している内容は写して使う（ここでの変更は登録に影響しない）
+      const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, support: false, ce: null }))
+      return { ...s, turns: [], members: bySlot([...members, ...supports]) }
+    })
+  }
   /** このターン以前で、そのスキルを最後に使った手順（取り消せなければ null） */
   const findUse = (turn: number, actor: string | 'mc', slot: number): { turn: number; skill: number } | null => {
     for (let k = turn; k >= 0; k--) {
@@ -414,6 +428,19 @@ function QuestCalcTab({
         <button className="danger mini" onClick={() => setTurns((t) => normalizeTurns([], q?.waves.length ?? t.length))}>
           手順をすべてクリア
         </button>
+        {!!state.svtPresets?.length && (
+          <select aria-label="編成を読み込む" value="" onChange={(ev) => loadParty(ev.target.value)} disabled={!base.data}>
+            <option value="">編成を読み込む…</option>
+            {state.svtPresets.map((p) => {
+              const n = slotsOf(p).filter((x) => x !== null).length
+              return (
+                <option key={p.id} value={p.id} disabled={!n}>
+                  {p.name}（{n ? `枠 ${n} 騎` : '枠が空'}）
+                </option>
+              )
+            })}
+          </select>
+        )}
         <button
           className="danger mini"
           disabled={!saved.members.length}

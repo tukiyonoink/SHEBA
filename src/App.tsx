@@ -6,6 +6,7 @@ import { CeTab } from './ui/CeTab'
 import { MasterTab } from './ui/MasterTab'
 import { QuestTab } from './ui/QuestTab'
 import { SearchTab } from './ui/SearchTab'
+import { OwnedTab } from './ui/OwnedTab'
 import { ServantTab } from './ui/ServantTab'
 import { SettingsTab } from './ui/SettingsTab'
 
@@ -43,8 +44,8 @@ export default function App() {
       </nav>
       <main>
         {tab === 'quest' && <QuestTab state={state} update={update} />}
-        {tab === 'owned' && <ServantTab state={state} update={update} mode="owned" />}
-        {tab === 'supports' && <ServantTab state={state} update={update} mode="supports" />}
+        {tab === 'owned' && <OwnedTab state={state} update={update} />}
+        {tab === 'supports' && <ServantTab state={state} update={update} />}
         {tab === 'ces' && <CeTab state={state} update={update} />}
         {tab === 'master' && <MasterTab state={state} update={update} />}
         {tab === 'calc' && <CalcTab state={state} update={update} />}

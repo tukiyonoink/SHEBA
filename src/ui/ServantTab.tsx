@@ -1,21 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { AppState, ServantEntry } from '../store'
 import { favoritesOf, newServantEntry, toggleFavorite } from '../store'
 import { Section, useBasicServants } from './common'
 import { ServantFields } from './ServantFields'
 import { ServantInfo } from './ServantInfo'
-import { ImportPanel } from './ImportPanel'
 import { ServantGrid } from './ServantGrid'
 import { SupportCePicker } from './SupportCePicker'
-import { defaultNpLevel } from '../seed'
-import { PresetEditor } from './PresetBar'
-
-/** 画面下に数秒だけ出す通知（解除直後の「元に戻す」） */
-type Toast = { key: number; text: string; action: string; run: () => void }
-const TOAST_MS = 5000
-
-type Mode = 'owned' | 'supports'
+import { useToast } from './Toast'
 
 /** サポートでよく使うサーヴァント（図鑑番号） */
 const COMMON_SUPPORTS = [
@@ -28,50 +20,27 @@ const COMMON_SUPPORTS = [
   150, // マーリン
 ]
 
-export function ServantTab({
-  state,
-  update,
-  mode,
-}: {
-  state: AppState
-  update: (fn: (s: AppState) => AppState) => void
-  mode: Mode
-}) {
+/** サポート候補タブ */
+export function ServantTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const { data: basics } = useBasicServants()
   const byId = useMemo(() => new Map((basics ?? []).map((b) => [b.id, b])), [basics])
-  const list = state[mode]
+  const list = state.supports
   const selectedMap = useMemo(() => {
     const m = new Map<number, number>()
     for (const e of list) m.set(e.svtId, (m.get(e.svtId) ?? 0) + 1)
     return m
   }, [list])
   // 登録済み一覧もレアリティ順（同じレアリティ内は図鑑番号順）に並べる
-  const favs = favoritesOf(state, mode)
-  const sortedList = useMemo(() => {
-    const base =
-      mode === 'supports' ? [...list] : [...list].sort((a, b) => {
-        const ba = byId.get(a.svtId)
-        const bb = byId.get(b.svtId)
-        return (bb?.rarity ?? 0) - (ba?.rarity ?? 0) || (ba?.collectionNo ?? 0) - (bb?.collectionNo ?? 0)
-      })
-    // お気に入りを先頭に（それ以外の並びは保つ）
-    return [...base.filter((e) => favs.includes(e.svtId)), ...base.filter((e) => !favs.includes(e.svtId))]
-  }, [list, byId, mode, favs])
-  const isSupport = mode === 'supports'
+  const favs = favoritesOf(state, 'supports')
+  const sortedList = useMemo(() => [...list.filter((e) => favs.includes(e.svtId)), ...list.filter((e) => !favs.includes(e.svtId))], [list, favs])
   /** 詳細パネルに出しているサーヴァント */
   const [focusId, setFocusId] = useState<number | null>(null)
   /** 詳細パネルをたたんでいるか（スマホで一覧のアイコン以外をタップするとたたむ） */
   const [folded, setFolded] = useState(false)
   /** サポート候補：選んだだけで、まだ登録していないサーヴァント（右の詳細で礼装などを決めて「登録」を押す） */
   const [draft, setDraft] = useState<ServantEntry | null>(null)
-  const [toast, setToast] = useState<Toast | null>(null)
-  const toastKey = useRef(0)
-  useEffect(() => {
-    if (!toast) return
-    const t = window.setTimeout(() => setToast(null), TOAST_MS)
-    return () => window.clearTimeout(t)
-  }, [toast])
-  const showToast = (t: Omit<Toast, 'key'>) => setToast({ ...t, key: ++toastKey.current })
+  const toast = useToast()
+  const showToast = toast.show
 
   // 宝具レベルが 2 以上ならアイコンに表示する（同じサーヴァントが複数なら最大値）
   const badges = useMemo(() => {
@@ -82,7 +51,7 @@ export function ServantTab({
     return m
   }, [list])
 
-  const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, [mode]: fn(s[mode]) }))
+  const setList = (fn: (l: ServantEntry[]) => ServantEntry[]) => update((s) => ({ ...s, supports: fn(s.supports) }))
   const patch = (uid: string, p: Partial<ServantEntry>) => setList((l) => l.map((e) => (e.uid === uid ? { ...e, ...p } : e)))
 
   /** フレポ・巡霊の祝祭のボタン：まだ登録していないものをまとめて登録する */
@@ -90,7 +59,7 @@ export function ServantTab({
     const have = new Set(list.map((e) => e.svtId))
     const add = bs.filter((b) => !have.has(b.id))
     if (!add.length) return
-    const entries = add.map((b) => newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b, state.addDefaults), b.rarity))
+    const entries = add.map((b) => newServantEntry(b.id, true, 1, b.rarity))
     setList((l) => [...entries, ...l])
     showToast({
       text: `${add.length} 騎を登録しました`,
@@ -108,7 +77,7 @@ export function ServantTab({
     if (removed.length)
       showToast({ text: `${removed.length} 件を解除しました`, action: '元に戻す', run: () => setList((l) => [...removed, ...l]) })
   }
-  const favorite = (b: BasicServant) => update((s) => toggleFavorite(s, mode, b.id))
+  const favorite = (b: BasicServant) => update((s) => toggleFavorite(s, 'supports', b.id))
 
   const unregister = (b: BasicServant) => {
     const removed = list.filter((x) => x.svtId === b.id)
@@ -120,14 +89,11 @@ export function ServantTab({
       run: () => setList((l) => [...l.filter((x) => x.svtId !== b.id), ...removed]),
     })
   }
-  /**
-   * アイコンのタップ：未登録なら登録して詳細を出す。登録済みなら詳細を出し、詳細を出しているものをもう一度タップすると解除する
-   */
+  /** アイコンのタップ：未登録なら右に出す。登録済みなら詳細を出し、出しているものをもう一度タップすると解除する */
   const tap = (b: BasicServant, registered: boolean) => {
-    setToast(null)
     const wasFolded = folded
     setFolded(false)
-    if (!registered && isSupport) {
+    if (!registered) {
       // サポート候補は、選ぶと右に出るだけ（登録は「登録」ボタン）。選んでいるものをもう一度タップすると選択を外す
       if (draft?.svtId === b.id && focusId === b.id && !wasFolded) {
         setDraft(null)
@@ -136,12 +102,6 @@ export function ServantTab({
         setDraft(newServantEntry(b.id, true, 1, b.rarity))
         setFocusId(b.id)
       }
-    } else if (!registered) {
-      setList((l) => [...l, newServantEntry(b.id, isSupport, isSupport ? 1 : defaultNpLevel(b, state.addDefaults), b.rarity)])
-      setFocusId(b.id)
-    } else if (!isSupport) {
-      // 所持サーヴァントは、タップのたびに登録／解除を切り替える（入力は下の「登録済み」一覧で行う）
-      unregister(b)
     } else if (focusId !== b.id) {
       setDraft(null)
       setFocusId(b.id)
@@ -186,19 +146,6 @@ export function ServantTab({
 
   return (
     <div>
-      {!isSupport && (
-        <Section title="スクショから取り込み">
-          <p className="muted">
-            ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後にアイコンをタップして入力してください。
-          </p>
-          <ImportPanel defaults={state.addDefaults} owned={list} byId={byId} onApply={setList} />
-        </Section>
-      )}
-      {!isSupport && (
-        <Section title="プリセット（探索に使う騎）">
-          <PresetEditor state={state} update={update} byId={byId} />
-        </Section>
-      )}
       {/* PC は左に一覧・右に詳細、スマホは上に一覧・下に詳細（画面の下に貼り付く） */}
       <div className="svt-split">
         <div
@@ -208,7 +155,7 @@ export function ServantTab({
             if (!(ev.target as Element).closest('.svt-tile') && window.matchMedia('(max-width: 899px)').matches) setFolded(true)
           }}
         >
-          <Section title={isSupport ? 'サポート候補（フレンド）' : '所持サーヴァント'}>
+          <Section title="サポート候補（フレンド）">
             <ServantGrid
               selected={selectedMap}
               onToggle={tap}
@@ -222,7 +169,7 @@ export function ServantTab({
               pinnedTitle="よく使うサポート"
             />
             <p className="muted notes">
-              {isSupport ? 'アイコンをタップすると右に詳細が出ます。礼装などを決めて「登録」を押すと登録されます（明るいアイコンが登録済み、枠が太いものが表示中）。登録済みのものを表示中にもう一度タップすると解除します。登録したものは、下の一覧の一番上に並びます。' : 'アイコンをタップするたびに、登録と解除が切り替わります（明るいアイコンが登録済み）。レベルやスキルなどの入力は、下の「登録済み」の一覧で行います。'}スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
+              アイコンをタップすると右に詳細が出ます。礼装などを決めて「登録」を押すと登録されます（明るいアイコンが登録済み、枠が太いものが表示中）。登録済みのものを表示中にもう一度タップすると解除します。登録したものは、下の一覧の一番上に並びます。スマホでは、アイコン以外の場所をタップすると詳細をたたみます。
             </p>
           </Section>
         </div>
@@ -286,26 +233,12 @@ export function ServantTab({
         </div>
         <div className="notes">
           <p className="muted">
-            {isSupport
-              ? 'フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。'
-              : '周回に使う可能性のあるサーヴァントを登録してください。登録数が多いほど探索に時間がかかります。'}
+            フレンドから借りる前提のサーヴァントです。編成には最大 1 騎まで入ります。フレンドの育成状況を想定して入力してください。
           </p>
           <p className="muted">スキル・アペンド・宝具の数字は、スマホでは上下にドラッグすると回せます（下に引くと大きく、最大の次は最小に戻ります）。PC では入力欄の △▽ や ↑↓ キーで変えられます。</p>
         </div>
       </Section>
-      {toast && (
-        <div key={toast.key} className="toast" role="status">
-          <span>{toast.text}</span>
-          <button
-            onClick={() => {
-              toast.run()
-              setToast(null)
-            }}
-          >
-            {toast.action}
-          </button>
-        </div>
-      )}
+      {toast.view}
     </div>
   )
 }

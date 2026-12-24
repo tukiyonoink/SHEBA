@@ -6,7 +6,7 @@ import { STEP_PHASES } from '../engine/search'
 import type { NearMiss, SearchInput, SearchProgress, Solution, StepInfo, Suggestion } from '../engine/search'
 import { DEBUG_SIZES, debugPresetLabel, debugPresetNote, debugPresetState, debugQuestLabel, debugServantNames } from '../debugPreset'
 import { prepareSearch } from '../prepare'
-import { PresetSelect } from './PresetBar'
+import { PartySelect } from './PartyPanel'
 import { useBasicServants } from './common'
 import { clearSaved, loadLast, loadSaved, saveLast, saveSearch, searchSignature } from '../searchResume'
 import type { LastSaved } from '../searchResume'
@@ -298,7 +298,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
   return (
     <div>
       <Section title="編成を探す">
-        <PresetSelect state={state} update={update} byId={basicMap} />
+        <PartySelect state={state} update={update} byId={basicMap} />
         <p className="muted">
           1 Wave 1 ターンずつ倒しきれる編成を探します。乱数は設定の値（既定は最低乱数）、オーバーキルは保守的に計算します。見つからないとき・もっと良い編成が少しの強化で出せるときは、提案も出します。
         </p>

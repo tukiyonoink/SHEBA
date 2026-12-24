@@ -96,7 +96,10 @@ export function ServantGrid({
   favorites,
   onFavorite,
   onSelectMany,
+  only,
 }: {
+  /** 渡すと、この中のサーヴァントだけを出す */
+  only?: Set<number>
   /** 登録済みのサーヴァント ID と登録数 */
   selected: Map<number, number>
   onToggle: (s: BasicServant, registered: boolean) => void
@@ -139,6 +142,7 @@ export function ServantGrid({
     if (!data) return []
     const query = q.trim()
     const filtered = data
+      .filter((s) => !only || only.has(s.id))
       .filter((s) => !rarities.length || rarities.includes(s.rarity))
       .filter((s) => !classes.length || classes.includes(classKey(s)))
       .filter((s) => !npCards.length || (s.npCard && npCards.includes(s.npCard)))
@@ -151,7 +155,7 @@ export function ServantGrid({
     const byRarity = new Map<number, BasicServant[]>()
     for (const s of filtered) byRarity.set(s.rarity, [...(byRarity.get(s.rarity) ?? []), s])
     return [...byRarity.entries()].sort((a, b) => b[0] - a[0])
-  }, [data, rarities, classes, npCards, npTargets, decks, attrs, q, onlySelected, selected])
+  }, [data, rarities, classes, npCards, npTargets, decks, attrs, q, onlySelected, selected, only])
 
   const pinnedList = useMemo(() => {
     if (!data || !pinned) return []

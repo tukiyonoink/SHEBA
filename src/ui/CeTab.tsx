@@ -1,81 +1,48 @@
+// 概念礼装タブ：スクショ取り込み・所持の登録（「＋」のポップアップ）・概念礼装グループ。
 import { useMemo, useState } from 'react'
 import { getEquips } from '../data/atlas'
-import { buildCe, ceAtk, ceLevelCaps, isRelevantEffect } from '../engine/parse'
 import { favoritesOf, toggleFavorite } from '../store'
 import type { AppState, CeEntry } from '../store'
-import { ceLevel, newDefaultCe, normalizeCes, withLevel, withLimit } from '../ceEntries'
-import { LimitStars } from './LimitStars'
+import { newDefaultCe } from '../ceEntries'
+import { CeGroupPanel } from './CeGroupPanel'
 import { CeImportPanel } from './CeImportPanel'
-import { CePresetPanel } from './CePresetPanel'
-import { Face, NumberInput, Section, useAsync } from './common'
-import { ClearButton } from './ServantGrid'
-import { CeFilterTable, groupCes, tagsOf } from './ceGroups'
-import type { CeInfo, Tag } from './ceGroups'
+import { CeRows, CeTiles } from './CeItems'
+import { CeSelectGrid } from './CeSelectGrid'
+import { Section, useAsync } from './common'
+import { Modal } from './Modal'
+import { useToast } from './Toast'
 
 export function CeTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const { data, error, loading } = useAsync(getEquips, [])
-  const [q, setQ] = useState('')
-  const [usefulOnly, setUsefulOnly] = useState(true)
-  const [onlySelected, setOnlySelected] = useState(false)
-  const [favEdit, setFavEdit] = useState(false)
-  const favIds = favoritesOf(state, 'ces')
-  const [rarities, setRarities] = useState<number[]>([])
-  const [tags, setTags] = useState<Tag[]>([])
-  // 絆礼装・イベント礼装の枠は数が多いので最初は閉じておき、開いたものだけ覚える
-  const [opened, setOpened] = useState<Set<string>>(() => new Set())
-
-  const infos = useMemo(() => {
-    const m = new Map<number, CeInfo>()
-    for (const e of data ?? []) {
-      const spec = buildCe(e, true)
-      m.set(e.id, { equip: e, tags: tagsOf(spec.effects), useful: spec.effects.some(isRelevantEffect) })
-    }
-    return m
-  }, [data])
-
   const equipMap = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data])
-  const ownedSvts = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const registered = useMemo(() => new Set(state.ces.map((c) => c.equipId)), [state.ces])
-
-  const groups = useMemo(() => {
-    const query = q.trim()
-    const list = [...infos.values()]
-      .filter((c) => !usefulOnly || c.useful || registered.has(c.equip.id))
-      .filter((c) => !onlySelected || registered.has(c.equip.id))
-      .filter((c) => !rarities.length || rarities.includes(c.equip.rarity))
-      .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
-      .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
-      .sort((a, b) => a.equip.collectionNo - b.equip.collectionNo)
-    return groupCes(list, favIds, ownedSvts)
-  }, [infos, q, usefulOnly, onlySelected, rarities, tags, registered, ownedSvts, favIds])
-
-  const toggleOpen = (key: string) =>
-    setOpened((s) => {
-      const n = new Set(s)
-      if (!n.delete(key)) n.add(key)
-      return n
-    })
+  const favIds = favoritesOf(state, 'ces')
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<number | null>(null)
+  const toast = useToast()
 
   const setCes = (fn: (l: CeEntry[]) => CeEntry[]) => update((s) => ({ ...s, ces: fn(s.ces) }))
-  const clear = (ids: number[]) => setCes((l) => l.filter((c) => !ids.includes(c.equipId)))
-  const toggle = (id: number) =>
-    setCes((l) => {
-      if (l.some((c) => c.equipId === id)) return l.filter((c) => c.equipId !== id)
-      const e = equipMap.get(id)
-      return e ? [...l, newDefaultCe(e, state.addDefaults)] : l
+  const unregister = (ids: number[]) => {
+    const removed = state.ces.filter((c) => ids.includes(c.equipId))
+    if (!removed.length) return
+    setCes((l) => l.filter((c) => !ids.includes(c.equipId)))
+    toast.show({
+      text: `${ids.length === 1 ? (equipMap.get(ids[0])?.name ?? ids[0]) : `${ids.length} 件`} を解除しました`,
+      action: '元に戻す',
+      run: () => setCes((l) => [...l.filter((c) => !ids.includes(c.equipId)), ...removed]),
     })
-  /** 凸・レベルが同じになった礼装をまとめる */
-  const tidy = () => setCes((l) => normalizeCes(l, equipMap))
-  const patchCe = (uid: string, p: Partial<CeEntry> | ((c: CeEntry) => CeEntry), merge = false) =>
-    setCes((l) => {
-      const n = l.map((x) => (x.uid === uid ? (typeof p === 'function' ? p(x) : { ...x, ...p }) : x))
-      return merge ? normalizeCes(n, equipMap) : n
-    })
-  const kinds = new Set(state.ces.map((c) => c.equipId)).size
+  }
+  const toggle = (id: number) => {
+    if (registered.has(id)) return unregister([id])
+    const e = equipMap.get(id)
+    if (e) setCes((l) => [...l, newDefaultCe(e, state.addDefaults)])
+  }
   const total = state.ces.reduce((s, c) => s + c.count, 0)
 
   return (
     <div>
+      {loading && <p className="muted">礼装データを読み込み中…</p>}
+      {error && <p className="error">読み込み失敗: {error}</p>}
       {data && (
         <Section title="スクショから取り込む">
           <p className="muted">
@@ -84,153 +51,38 @@ export function CeTab({ state, update }: { state: AppState; update: (fn: (s: App
           <CeImportPanel owned={state.ces} equips={equipMap} onApply={setCes} />
         </Section>
       )}
-      <Section title="所持概念礼装">
-        <p className="muted">
-          アイコンをタップすると登録・解除できます（明るいアイコンが登録済み）。★4・★5 とイベント礼装は未凸の Lv20、それ以外の★1〜3 は限凸の Lv1
-          で登録します。凸数は登録済みの一覧の星を左右にスワイプ（タップでも可）して変えます。いまの凸数の上限を超えるレベルを入れると凸数も上がります。未登録の枠は「自由枠」（ATK 0）として扱います。イベント礼装と絆礼装は枠を閉じてあります（見出しを押すと開きます）。絆礼装は所持サーヴァントのものを先に並べます。
-        </p>
-        {loading && <p className="muted">礼装データを読み込み中…</p>}
-        {error && <p className="error">読み込み失敗: {error}</p>}
-        {data && (
-          <div className="svt-grid-wrap">
-            <CeFilterTable rarities={rarities} onRarities={setRarities} tags={tags} onTags={setTags} />
-            <div className="row wrap">
-              <input placeholder="礼装名または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
-              <label>
-                <input type="checkbox" checked={usefulOnly} onChange={(e) => setUsefulOnly(e.target.checked)} />
-                周回向けの効果のみ
-              </label>
-              <label>
-                <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
-                登録済みのみ
-              </label>
-              <label title="オンのあいだ、アイコンをタップすると登録ではなくお気に入り（★）の付け外しになります">
-                <input type="checkbox" checked={favEdit} onChange={(e) => setFavEdit(e.target.checked)} />
-                お気に入りを編集（★）
-              </label>
-            </div>
-            {groups.map(({ key, label, list, foldable, sub }) => {
-              // 名前で探しているときは閉じた枠も開く
-              const isClosed = foldable && !opened.has(key) && !q.trim()
-              return (
-                <div key={key} className={`rarity-group ${key === 'bond' ? 'bond-group' : ''} ${sub ? 'sub-group' : ''} ${key === 'fav' ? 'fav-group' : ''}`}>
-                  <h3>
-                    {foldable ? (
-                      <button className="group-toggle" aria-expanded={!isClosed} onClick={() => toggleOpen(key)}>
-                        {isClosed ? '▶' : '▼'} {label}
-                      </button>
-                    ) : (
-                      label
-                    )}
-                  <small className="muted">
-                    {' '}
-                    {list.filter((c) => registered.has(c.equip.id)).length} / {list.length}
-                  </small>
-                  {key !== 'fav' && (
-                  <ClearButton
-                    ids={list.filter((c) => registered.has(c.equip.id)).map((c) => c.equip.id)}
-                    label={label}
-                    onClear={clear}
-                  />
-                  )}
-                </h3>
-                  {!isClosed && (
-                <div className="svt-grid">
-                  {list.map((c) => (
-                    <button
-                      key={c.equip.id}
-                      className={`svt-tile ${registered.has(c.equip.id) ? 'on' : ''}`}
-                      title={`No.${c.equip.collectionNo} ${c.equip.name}`}
-                      onClick={() => (favEdit ? update((s) => toggleFavorite(s, 'ces', c.equip.id)) : toggle(c.equip.id))}
-                    >
-                      <Face src={c.equip.face} size={52} />
-                      {favIds.includes(c.equip.id) && <span className="fav-mark">★</span>}
-                    </button>
-                  ))}
-                </div>
-                  )}
-                </div>
-              )
-            })}
-            {groups.length === 0 && <p className="muted">該当する礼装がありません。</p>}
+      <Section
+        title={`所持概念礼装（${registered.size} 種類・${total} 枚）`}
+        actions={
+          <button className="add-btn" aria-label="所持概念礼装を登録" title="所持概念礼装を登録" disabled={!data} onClick={() => setAdding(true)}>
+            ＋
+          </button>
+        }
+      >
+        {state.ces.length === 0 && <p className="muted">「＋」を押して、持っている礼装を登録してください。未登録の枠は「自由枠」（ATK 0）として扱います。</p>}
+        {data && <CeTiles items={state.ces} equips={equipMap} favorites={favIds} onOpen={setEditing} />}
+        {state.ces.length > 0 && <p className="muted small">アイコンをタップすると、凸数・レベル・枚数の入力と登録の解除ができます。</p>}
+      </Section>
+      {data && <CeGroupPanel state={state} update={update} equips={equipMap} />}
+
+      {data && adding && (
+        <Modal title="所持概念礼装を登録（タップで登録・解除）" onClose={() => setAdding(false)}>
+          <p className="muted small">★4・★5 とイベント礼装は未凸の Lv20、それ以外の★1〜3 は限凸の Lv1 で登録します。</p>
+          <CeSelectGrid equips={data} state={state} update={update} selected={registered} onToggle={toggle} onClear={unregister} />
+          {toast.view}
+        </Modal>
+      )}
+      {data && editing !== null && registered.has(editing) && (
+        <Modal title={equipMap.get(editing)?.name ?? editing} onClose={() => setEditing(null)}>
+          <div className="row">
+            <button className={`fav-btn ${favIds.includes(editing) ? 'on' : ''}`} onClick={() => update((s) => toggleFavorite(s, 'ces', editing))}>
+              {favIds.includes(editing) ? '★ お気に入り' : '☆ お気に入り'}
+            </button>
           </div>
-        )}
-      </Section>
-      <CePresetPanel state={state} update={update} />
-      <Section title={`登録済み（${kinds} 種類・${total} 枚）`}>
-        {state.ces.length === 0 && <p className="muted">まだ登録がありません。</p>}
-        {state.ces.length > 0 && (
-          <p className="muted">
-            礼装は凸数・レベルごとに 1 行で、凸数もレベルも同じものだけ枚数でまとめます。レベルの違う 1 枚を持っているときは「＋1 枚」で行を増やしてください。
-          </p>
-        )}
-        <div className="svt-list">
-          {[...state.ces]
-            .sort((a, b) => {
-              const ea = infos.get(a.equipId)?.equip
-              const eb = infos.get(b.equipId)?.equip
-              return (
-                Number(favIds.includes(b.equipId)) - Number(favIds.includes(a.equipId)) ||
-                (eb?.rarity ?? 0) - (ea?.rarity ?? 0) ||
-                (eb?.collectionNo ?? 0) - (ea?.collectionNo ?? 0) ||
-                b.limit - a.limit ||
-                ceLevel(b, eb) - ceLevel(a, ea)
-              )
-            })
-            .map((c) => {
-              const e = infos.get(c.equipId)?.equip
-              return (
-                // レベルの入力中にまとめると行が消えてしまうので、入力欄から離れたときにまとめる
-                <div key={c.uid} className="svt-row" onBlur={tidy}>
-                  <div className="svt-name">
-                    <Face src={e?.face} />
-                    <div>
-                      <div>{e?.name ?? c.equipId}</div>
-                      {e && <small className="muted">★{e.rarity}</small>}
-                    </div>
-                  </div>
-                  <div className="svt-fields">
-                    {e && ceLevelCaps(e) && (
-                      <LimitStars value={c.limit} onChange={(n) => patchCe(c.uid, (x) => withLimit(x, e, n), true)} />
-                    )}
-                    {e && (
-                      <span className="field" title="礼装のレベル（ATK に影響します。効果量は限凸かどうかだけで決まります）">
-                        Lv
-                        <NumberInput
-                          value={ceLevel(c, e)}
-                          min={1}
-                          max={e.lvMax ?? 100}
-                          width={56}
-                          // いまの凸数の上限を超えるレベルなら、必要な凸数まで上げる
-                          onChange={(v) => patchCe(c.uid, (x) => withLevel(x, e, v))}
-                        />
-                        {e.lvMax && ceLevel(c, e) !== e.lvMax && (
-                          <button className="mini" onClick={() => patchCe(c.uid, (x) => withLevel(x, e, e.lvMax!), true)}>
-                            最大
-                          </button>
-                        )}
-                        <small className="muted">ATK {ceAtk(e, c.mlb, c.level)}</small>
-                      </span>
-                    )}
-                    <label>
-                      枚数
-                      <NumberInput value={c.count} min={1} max={99} width={48} onChange={(v) => patchCe(c.uid, { count: v })} />
-                    </label>
-                    <button
-                      title="凸・レベルの違う 1 枚を追加します（既定の凸・レベルで追加するので、直してください）"
-                      onClick={() => e && setCes((l) => normalizeCes([...l, newDefaultCe(e, state.addDefaults)], equipMap))}
-                    >
-                      ＋1 枚
-                    </button>
-                    <button className="danger" onClick={() => setCes((l) => l.filter((x) => x.uid !== c.uid))}>
-                      削除
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-        </div>
-      </Section>
+          <CeRows equipId={editing} items={state.ces} equips={equipMap} addDefaults={state.addDefaults} setItems={setCes} removeLabel="削除" merge />
+        </Modal>
+      )}
+      {!adding && toast.view}
     </div>
   )
 }

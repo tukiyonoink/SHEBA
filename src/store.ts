@@ -21,7 +21,7 @@ export interface ServantEntry {
   bond?: number
   /** サポートの概念礼装（図鑑の礼装 ID。0 = なし、未設定 = 探索が選ぶ。完凸 Lv 最大として扱う） */
   ceId?: number
-  /** 礼装プリセットの ID（設定すると、その礼装リストの中から探索が選ぶ。ceId が 0 以外ならそちらが優先） */
+  /** 概念礼装グループの ID（設定すると、その礼装リストの中から探索が選ぶ。ceId が 0 以外ならそちらが優先） */
   cePresetId?: string
   /** 使う宝具の ID（宝具タイプ変更・形態変化のあるサーヴァントだけ。未設定は既定） */
   npId?: number
@@ -47,10 +47,10 @@ export interface CeEntry {
   level?: number
 }
 
-/** 上書きできる項目（プリセットの騎ごとに、所持の値を一時的に変えて試す） */
+/** 上書きできる項目（編成の騎ごとに、所持の値を一時的に変えて試す） */
 export type ServantOverride = Partial<Pick<ServantEntry, 'level' | 'npLevel' | 'skills' | 'appends' | 'fou' | 'grand' | 'bond' | 'npId' | 'skillIds' | 'npSeconds' | 'ceId' | 'cePresetId'>>
 
-/** サーヴァントのプリセット：所持サーヴァントの中から（所持外も可）探索に使う騎を選ぶ。人数の制限は無い */
+/** 編成（旧称プリセット）の 1 騎。所持サーヴァントの中から（所持外も可）選ぶ。人数の制限は無い */
 export interface PresetMember {
   svtId: number
   /** 所持の値の上書き（所持外の騎は、既定値への上書き） */
@@ -60,9 +60,11 @@ export interface SvtPreset {
   id: string
   name: string
   members: PresetMember[]
+  /** クエスト計算の枠（0〜2 = 前衛、3〜5 = 控え）に入れる騎の svtId。任意 */
+  slots?: (number | null)[]
 }
 
-/** 概念礼装のプリセット：礼装のリスト（凸・レベル・枚数つき）。複数の騎で使い回せる */
+/** 概念礼装グループ：礼装のリスト（凸・レベル・枚数つき）。複数の騎で使い回せる */
 export interface CePreset {
   id: string
   name: string
@@ -167,11 +169,11 @@ export interface AppState {
   settings: Settings
   /** 既定で登録したことのある ID（解除したものを再び足さないため。`src/seed.ts`） */
   seededMcs?: number[]
-  /** 概念礼装のプリセット（所持礼装は大元。騎ごとに、おまかせ・なし・固定・プリセットから選ぶ） */
+  /** 概念礼装グループ（所持礼装は大元。騎ごとに、おまかせ・なし・固定・グループから選ぶ） */
   cePresets?: CePreset[]
-  /** サーヴァントのプリセット（所持サーヴァントは大元。探索に使う騎の選び方） */
+  /** 編成（所持サーヴァントは大元。探索に使う騎の選び方） */
   svtPresets?: SvtPreset[]
-  /** 使っているプリセットの ID（未設定 = 所持サーヴァント全部） */
+  /** 探索で使っている編成の ID（未設定 = 所持サーヴァント全部） */
   activeSvtPreset?: string | null
   /** お気に入り（サーヴァントは図鑑の ID、礼装は礼装の ID）。一覧の一番上に並べる */
   favorites?: { owned: number[]; supports: number[]; ces: number[] }
