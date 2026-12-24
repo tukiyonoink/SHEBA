@@ -515,7 +515,6 @@ function QuestCalcTab({
             onShown={() => setAdded(null)}
             quest={q}
             turn={turns[i]}
-            turnNo={i + 1}
             no={turns.slice(0, i).filter((t) => t.wave === turns[i].wave).length + 1}
             count={turns.filter((t) => t.wave === turns[i].wave).length}
             result={r}
@@ -1187,13 +1186,15 @@ function FitLine({ className, children }: { className: string; children: ReactNo
     const el = ref.current
     if (!el) return
     const fit = () => {
-      el.style.fontSize = el.style.width = el.style.transform = ''
-      if (el.scrollWidth <= el.clientWidth) return
-      el.style.width = '111.1%'
-      el.style.transform = 'scaleX(0.9)'
+      // 文字の大きさ（高さ）はそろえ、1 行に収まらない行は横幅だけ詰める
+      el.style.width = el.style.transform = ''
+      let scale = 1
       // 丸めで少しはみ出すことがあるので、収まるまで繰り返す
-      for (let i = 0; i < 3 && el.scrollWidth > el.clientWidth && el.clientWidth > 0; i++)
-        el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth - 0.1}px`
+      for (let i = 0; i < 4 && el.clientWidth > 0 && el.scrollWidth > el.clientWidth; i++) {
+        scale *= (el.clientWidth / el.scrollWidth) * (i ? 0.99 : 1)
+        el.style.width = `${100 / scale}%`
+        el.style.transform = `scaleX(${scale})`
+      }
     }
     fit()
     const watch = new ResizeObserver(fit)
@@ -1220,7 +1221,6 @@ function TurnView({
   quest,
   turn,
   no,
-  turnNo,
   count,
   result: r,
   members,
@@ -1255,8 +1255,6 @@ function TurnView({
   quest: QuestSpec
   turn: QcTurn
   no: number
-  /** 戦闘の最初から数えたターン */
-  turnNo: number
   count: number
   result: QcTurnResult
   members: QcMember[]
@@ -1572,25 +1570,9 @@ function TurnView({
     )
   }
 
-  // 敵の表示はゲームの画面に合わせる：菱形のクラスアイコン・名前・HP バー、上に BATTLE / ENEMY / TURN
+  // 敵の表示はゲームの画面に合わせる：菱形のクラスアイコン・名前・HP バー
   const enemyList = (
     <div className="qc-enemy-area">
-      <dl className="qc-battle">
-        <div>
-          <dt className="bt-battle">BATTLE</dt>
-          <dd>
-            {turn.wave + 1}/{quest.waves.length}
-          </dd>
-        </div>
-        <div>
-          <dt className="bt-enemy">ENEMY</dt>
-          <dd>残り{r.enemies.filter((s) => s.hpAfter > 0).length}体</dd>
-        </div>
-        <div>
-          <dt className="bt-turn">TURN</dt>
-          <dd>{turnNo}ターン</dd>
-        </div>
-      </dl>
       <div className="qc-enemies">
         {enemies.map((e, i) => {
           const s = r.enemies[i]
@@ -1605,7 +1587,7 @@ function TurnView({
             >
               <span className="qc-enemy-mark">
                 <span className="qc-diamond">
-                  <ClassIcon className={e.className} size={28} />
+                  <ClassIcon className={e.className} size={20} />
                 </span>
                 <span className="qc-class">{e.className.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()}</span>
                 {e.servant && <span className="qc-servant">SERVANT</span>}
@@ -1613,7 +1595,7 @@ function TurnView({
               </span>
               <span className="qc-enemy-body">
                 <span className="qc-enemy-head">
-                  <span className="qc-name">{e.name}</span>
+                  <FitLine className="qc-name">{e.name}</FitLine>
                 </span>
                 <span className="qc-hp">
                   <span className="qc-bar">
@@ -1623,7 +1605,7 @@ function TurnView({
                   <b>{dead ? '撃破' : s.hpAfter.toLocaleString()}</b>
                 </span>
                 <span className="qc-enemy-sub">
-                  <Face src={e.face} size={28} />
+                  <Face src={e.face} size={18} />
                   <small>
                     {!s.active && '控え '}/ {e.hp.toLocaleString()}
                   </small>

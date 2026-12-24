@@ -56,7 +56,7 @@
 
 ## フォント
 
-画面の文字は BIZ UDPゴシック（© The BIZ UDGothic Project Authors）、クエスト計算の敵の名前と HP は [源暎ラテミン](https://okoneya.jp/font/genei-latin.html)（© おたもん）を Web 用に変換したもの（`SHEBA Enemy`）を同梱しています。どちらも [SIL Open Font License 1.1](https://openfontlicense.org/) です（[敵の書体のライセンス](public/fonts/enemy-font-LICENSE.txt)）。作り直すときは `scripts/make-enemy-font.py`。
+クエスト計算の敵の名前と HP には、[源暎ラテミン](https://okoneya.jp/font/genei-latin.html)（© おたもん）を Web 用に変換したもの（`SHEBA Enemy`）を同梱しています（[SIL Open Font License 1.1](public/fonts/enemy-font-LICENSE.txt)）。ほかの文字は端末の標準フォントです。作り直すときは `scripts/make-enemy-font.py`。
 
 ## 開発
 
