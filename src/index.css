@@ -7,7 +7,7 @@
   --accent: #2f5bd3;
   --accent-soft: #e8eefc;
   --danger: #c23b3b;
-  font-family: 'M PLUS 1 Variable', system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-family: 'BIZ UDPGothic', system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   color: var(--text);
   background: var(--bg);
   font-size: 15px;
@@ -836,10 +836,6 @@ summary.effect-head { cursor: pointer; }
   .qc-turn.ext .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
 }
 
-/* 見出しと宝具名は明朝 */
-h1, h2, .np-title { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 700; }
-.np-title * { font-family: inherit; }
-
 /* クエスト計算の敵：ゲームの画面の上部に合わせた暗い板（明るい表示でも同じ） */
 .qc-enemy-area { margin-bottom: 8px; }
 .qc-battle { margin: 0 0 4px auto; width: min(100%, 190px); font-weight: 800; line-height: 1.35; }
@@ -850,33 +846,43 @@ h1, h2, .np-title { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', s
 .qc-battle dt.bt-turn { color: #5cc4d6; }
 .qc-battle dd { margin: 0; font-variant-numeric: tabular-nums; }
 .qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.qc-enemy { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: start; align-items: start; column-gap: 3px; row-gap: 3px; min-width: 0; padding: 4px 3px; font-size: 0.75rem; color: #fff; background: linear-gradient(#3a4152, #262b38); border: 1px solid #565d70; border-radius: 8px; text-align: left; }
-/* 並びはゲームと同じく右から、板の中は左から */
-.qc-enemy { direction: ltr; }
-.qc-enemy:hover:not(:disabled) { border-color: #8d95a8; }
-.qc-enemy.on { border-color: #6fc3ff; box-shadow: 0 0 0 2px rgba(111, 195, 255, 0.6); }
+.qc-enemy > .qc-buffs { grid-column: 1 / -1; color: var(--text); background: var(--panel); border-radius: 6px; padding: 2px; }
+
+/* 敵 1 体ぶん。ゲームの画面に合わせ、菱形に HP バーを差し込み、名前と数字は黒く縁取る。
+   書体は源暎ラテミンから作ったもの（scripts/make-enemy-font.py、public/fonts/ にライセンス） */
+@font-face { font-family: 'SHEBA Enemy'; src: url('./assets/fonts/enemy-base.woff2') format('woff2'); font-display: swap; unicode-range: U+20-24F, U+2000-26FF, U+3000-30FF, U+FF00-FFEF; }
+@font-face { font-family: 'SHEBA Enemy'; src: url('./assets/fonts/enemy-kanji.woff2') format('woff2'); font-display: swap; unicode-range: U+2700-2FFF, U+3100-FAFF, U+20000-2FFFF; }
+/* 並びはゲームと同じく右から、1 体の中は左から */
+.qc-enemy { direction: ltr; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-content: start; align-items: start; row-gap: 3px; min-width: 0; padding: 4px 2px; font-size: 0.75rem; color: #fff; background: linear-gradient(#7b8496, #4a5164 55%, #333948); border: 1px solid #555c6e; border-radius: 8px; text-align: left; }
+.qc-enemy:hover:not(:disabled) { border-color: #c5cbd8; }
+.qc-enemy.on { border-color: #7cc8ff; }
 .qc-enemy.reserve { border-style: dashed; }
 .qc-enemy.down .qc-diamond, .qc-enemy.down .qc-enemy-body { opacity: 0.55; }
 .qc-enemy > .qc-buffs { grid-column: 1 / -1; color: var(--text); background: var(--panel); border-radius: 6px; padding: 2px; }
-.qc-enemy-mark { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
-.qc-diamond { display: grid; place-items: center; width: 25px; height: 25px; margin: 5px 0 6px; transform: rotate(45deg); background: #12151d; border: 2px solid #c9ced8; box-sizing: border-box; }
+.qc-enemy-mark { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
+.qc-diamond { display: grid; place-items: center; width: 27px; height: 27px; margin: 7px 0 8px; transform: rotate(45deg); background: radial-gradient(#3a3f4c, #07080c 75%); border: 2px solid #eef0f4; outline: 1px solid #23252c; box-shadow: inset 0 0 0 1px #6d7280, 0 0 3px #000; box-sizing: border-box; }
 .qc-diamond .class-icon, .qc-diamond .class-text { transform: rotate(-45deg); flex: none; max-width: none; }
 .qc-diamond .class-text { font-size: 0.55rem; }
-.qc-enemy.on .qc-diamond { border-color: #6fc3ff; box-shadow: 0 0 8px 2px #3f9cff; }
-.qc-class { font-size: 0.5rem; font-weight: 800; white-space: nowrap; letter-spacing: -0.03em; }
-.qc-servant { font-size: 0.5rem; font-weight: 800; color: #f2c94c; }
-.qc-target { margin-top: 2px; font-size: 0.55rem; font-weight: 800; color: #a9dcff; text-shadow: 0 0 4px #3f9cff; }
-.qc-enemy-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.qc-enemy-head { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; text-shadow: 0 0 2px #000; }
-.qc-enemy .qc-bar { height: 17px; border-radius: 2px; border: 1px solid #c8a557; background: #15171f; }
-.qc-enemy .qc-bar i.was { background: rgba(214, 72, 62, 0.45); }
-.qc-enemy .qc-bar i.now { background: linear-gradient(#e0483f, #8f1d1a); }
-.qc-enemy .qc-bar b { position: relative; display: block; line-height: 15px; padding-right: 2px; text-align: right; font-size: 0.82rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
-.qc-enemy-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px; }
-.qc-enemy-sub small { font-size: 0.6rem; color: #b9bfcc; }
+.qc-enemy.on .qc-diamond { border-color: #bfe6ff; box-shadow: inset 0 0 0 1px #2f86e0, 0 0 4px 2px #6cc4ff, 0 0 12px 4px #2a78e8; }
+.qc-class, .qc-servant, .qc-target { font-family: 'SHEBA Enemy', serif; font-size: 0.56rem; font-weight: 700; white-space: nowrap; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
+.qc-servant { color: #ffd45a; }
+.qc-target { margin-top: 1px; color: #cfeaff; text-shadow: 0 0 2px #0b3f8a, 0 0 4px #2a8cff, 0 0 6px #2a8cff; }
+.qc-enemy-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.qc-enemy-head { display: flex; min-width: 0; padding-left: 4px; line-height: 1.25; }
+.qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'SHEBA Enemy', serif; font-size: 0.85rem; text-shadow: -1px -1px 0 #14151a, 1px -1px 0 #14151a, -1px 1px 0 #14151a, 1px 1px 0 #14151a, 0 0 3px #000; }
+.qc-hp { position: relative; display: block; margin-left: -9px; height: 19px; }
+/* 金の枠（右端はとがらせる）の中に、赤黒いゲージ */
+.qc-enemy .qc-bar { position: absolute; inset: 2px 0 3px; height: auto; margin: 0; border: 0; border-radius: 0; background: linear-gradient(#f6e3a4, #b98c3c 45%, #6d4a1c 60%, #d8b462); clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%); }
+.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1.5px; background: #1c0b0d; clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%); }
+.qc-enemy .qc-bar i { position: absolute; top: 1.5px; bottom: 1.5px; left: 1.5px; max-width: calc(100% - 3px); clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
+.qc-enemy .qc-bar i.was { background: #e8a23c; opacity: 0.55; }
+.qc-enemy .qc-bar i.now { background: linear-gradient(#e2575a, #b01c2a 40%, #6e0a16 70%, #94202a); }
+.qc-hp b { position: absolute; right: 6px; bottom: -1px; font-family: 'SHEBA Enemy', serif; font-size: 1.05rem; font-weight: 700; line-height: 21px; white-space: nowrap; font-variant-numeric: tabular-nums; color: #fff; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 3px #000; }
+.qc-enemy-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px; padding-left: 4px; }
+.qc-enemy-sub small { font-family: 'SHEBA Enemy', serif; font-size: 0.65rem; color: #e3e6ee; text-shadow: 0 0 2px #000; }
 .qc-enemy-sub .face { border-radius: 4px; }
 .qc-foes .qc-enemy { grid-template-columns: 52px minmax(0, 1fr); }
-.qc-foes .qc-class, .qc-foes .qc-servant, .qc-foes .qc-target { font-size: 0.6rem; }
-.qc-foes .qc-name { font-size: 0.85rem; }
-.qc-foes .qc-enemy .qc-bar b { font-size: 0.95rem; }
+.qc-foes .qc-class, .qc-foes .qc-servant, .qc-foes .qc-target { font-size: 0.7rem; }
+.qc-foes .qc-name { font-size: 1rem; }
+.qc-foes .qc-hp { height: 24px; margin-left: -14px; }
+.qc-foes .qc-hp b { font-size: 1.35rem; line-height: 26px; }

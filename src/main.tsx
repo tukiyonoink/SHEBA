@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-// フォントは同梱する（M PLUS 1 と しっぽり明朝 B1。どちらも SIL OFL）
-import '@fontsource-variable/m-plus-1/index.css'
-import '@fontsource/shippori-mincho-b1/700.css'
+// フォントは同梱する（BIZ UDPゴシック。敵の名前と HP の書体は index.css）
+import '@fontsource/biz-udpgothic/400.css'
+import '@fontsource/biz-udpgothic/700.css'
 import './index.css'
 import App from './App.tsx'
 

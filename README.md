@@ -56,7 +56,7 @@
 
 ## フォント
 
-画面の文字は M PLUS 1（© The M+ Project Authors）、見出しと宝具名はしっぽり明朝 B1（© The Shippori Mincho Project Authors）を同梱して使っています。どちらも [SIL Open Font License 1.1](https://openfontlicense.org/) です。
+画面の文字は BIZ UDPゴシック（© The BIZ UDGothic Project Authors）、クエスト計算の敵の名前と HP は [源暎ラテミン](https://okoneya.jp/font/genei-latin.html)（© おたもん）を Web 用に変換したもの（`SHEBA Enemy`）を同梱しています。どちらも [SIL Open Font License 1.1](https://openfontlicense.org/) です（[敵の書体のライセンス](public/fonts/enemy-font-LICENSE.txt)）。作り直すときは `scripts/make-enemy-font.py`。
 
 ## 開発
 

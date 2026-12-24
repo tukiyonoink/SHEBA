@@ -78,7 +78,7 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
           <div className="info-block">
             <h4>宝具</h4>
             <div className="info-line">
-              <b className="np-title">{np.name}</b>
+              <b>{np.name}</b>
               {npCard && <i className={`card-chip ${npCard.cls}`}>{npCard.label[0]}</i>}
               {npGain !== undefined && <small className="muted"> ・NP獲得 {(npGain / 100).toFixed(2)}%</small>}
               {entry && <small className="muted"> ・宝具Lv{entry.npLevel}</small>}
