@@ -209,7 +209,9 @@ export const DEFAULT_SETTINGS: Settings = {
 export const GRAND_ATK = 1000
 
 /** 聖杯を使わない最大レベル（★5=90, ★4=80, ★3=70, ★2=60, ★1=50） */
-export const defaultServantLevel = (rarity?: number) => (rarity && rarity >= 1 && rarity <= 5 ? 50 + (rarity - 1) * 10 : 90)
+const MAX_LEVEL = [65, 60, 65, 70, 80, 90]
+/** 聖杯を使っていないときの最大レベル（レアリティ順の値はゲームデータの lvMax） */
+export const defaultServantLevel = (rarity?: number) => MAX_LEVEL[rarity ?? -1] ?? 90
 
 export function newServantEntry(svtId: number, support: boolean, npLevel = 1, rarity?: number): ServantEntry {
   return {

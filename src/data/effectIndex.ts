@@ -2,6 +2,7 @@
 // データ生成スクリプト（node）からも読むので、型以外の依存は増やさない。
 import type { NiceFunction, NiceServant, NiceSkill, NiceNP } from './atlasTypes'
 import { SKILL_FORMS } from './skillForms.ts'
+import { amountOf, forPlayer } from '../engine/describe.ts'
 
 /** 効果の対象（絞り込みの「対象範囲」） */
 export type EffectTarget = 'party' | 'others' | 'one' | 'self' | 'enemyAll' | 'enemy'
@@ -27,49 +28,144 @@ export interface EffectRow {
   c?: 'arts' | 'buster' | 'quick'
   /** スキル Lv10 の CT */
   ct?: number
-  /** 効果：[分類キー, 対象, 持続ターン（0 = 永続・即時）] */
-  e: [string, EffectTarget | '', number][]
+  /** スキルのアイコン */
+  i?: string
+  /** 効果：[分類キー, 対象, 持続ターン（0 = 永続・即時）, 数値（スキルは Lv10、宝具は Lv1〜5 や OC の並び）] */
+  e: [string, EffectTarget | '', number, string][]
 }
 
 const CARD = { arts: 4001, buster: 4002, quick: 4003 } as const
 
-export interface EffectDef {
-  key: string
-  label: string
-}
+/** 系統（検索タブの表の 1 マス）。keys に一致する効果を持つものを出す */
 export interface EffectCategory {
   label: string
-  effects: EffectDef[]
+  /** スキルアイコンの番号 */
+  icon: number
+  keys: string[]
+  /** 特攻のように名前がデータ次第のもの */
+  prefixes?: string[]
+  /** 色違いの性能アップを 2 つ以上持つものだけ */
+  multiColor?: boolean
 }
-
-const defs = (list: string[]): EffectDef[] => list.map((x) => ({ key: x, label: x }))
-
-/** 効果の一覧（キー = 表示名。特攻宝具・特攻付与は索引から作る） */
-export const EFFECT_CATEGORIES: EffectCategory[] = [
-  { label: 'NP系', effects: defs(['NPチャージ', '毎ターンNP獲得', 'NP獲得量アップ', '被ダメNP獲得量アップ']) },
-  {
-    label: '火力系',
-    effects: defs(['攻撃力アップ', '防御力ダウン', 'クリ威力アップ', '宝具威力アップ', 'バスター性能アップ', 'クイック性能アップ', 'アーツ性能アップ', 'バスター耐性ダウン', 'クイック耐性ダウン', 'アーツ耐性ダウン', '宝具威力アップブースト']),
-  },
-  { label: 'スター系', effects: defs(['スター獲得', '毎ターンスター獲得', 'スター発生率アップ', 'スター集中度アップ', 'スター集中度ダウン']) },
-  { label: '貫通/集中/無視', effects: defs(['無敵貫通', '必中', '防御無視付与', '防御無視攻撃']) },
-  { label: '強化解除', effects: defs(['強化解除', '強化解除耐性アップ']) },
-  { label: '強化成功率', effects: defs(['強化無効', '強化成功率ダウン', '被強化成功率アップ', '強化成功率アップ']) },
-  { label: '固定ダメージ', effects: defs(['毒', '蝕毒', '呪い', '呪厄', 'やけど', '延焼', 'ダメージプラス']) },
-  { label: '弱体対策', effects: defs(['弱体無効', '弱体耐性アップ', '弱体解除', '即死無効', '即死耐性アップ']) },
-  { label: '特性/状況付与', effects: defs(['特性付与', 'フィールド']) },
-  { label: '即死系', effects: defs(['即死耐性ダウン', '即死成功率アップ', '即死']) },
-  { label: '封印', effects: defs(['宝具封印', 'スキル封印']) },
-  { label: '妨害系', effects: defs(['弱体耐性ダウン', '弱体成功率アップ', 'チャージ減少', 'スタン', '魅了', '魅了耐性ダウン', '豚化', '帯電', '石化', '睡眠', '混乱', '拘束', '幻惑', '恐怖', 'チャージ増加無効']) },
-  {
-    label: '防御系',
-    effects: defs(['無敵', '回避', '対粛正防御', '防御力アップ', '特防', '宝具攻撃耐性アップ', '被クリ発生耐性アップ', '攻撃力ダウン', '宝具威力ダウン', 'クリ発生率ダウン', 'クリ威力ダウン', 'ダメージカット']),
-  },
-  { label: 'HP回復', effects: defs(['HP回復', '毎ターンHP回復', '最大HP増加', 'ガッツ', 'HP吸収', 'HP回復量アップ', 'HP回復量ダウン']) },
-  { label: 'その他', effects: defs(['ヒット数増加', 'ターゲット集中', 'スキルCT短縮', 'クラス相性変更', 'カード操作', 'OC増加']) },
-]
 export const SPECIAL_NP = '特攻宝具:'
 export const SPECIAL_BUFF = '特攻付与:'
+
+const cat = (label: string, ...keys: string[]): Omit<EffectCategory, 'icon'> => ({ label, keys })
+const COLOR_UP = ['バスター性能アップ', 'クイック性能アップ', 'アーツ性能アップ']
+
+/** 系統の表（AppMedia の「効果別一覧ページ」の並び） */
+/** 系統のアイコン（ゲームの汎用スキルアイコンの番号） */
+const CATEGORY_ICON: Record<string, number> = {
+  '攻撃力': 300,
+  'Bバフ': 306,
+  'Aバフ': 305,
+  'Qバフ': 304,
+  '複合色バフ': 315,
+  'EXバフ': 300,
+  'カード耐性': 506,
+  '宝具威力': 302,
+  'クリ威力': 303,
+  '特攻': 301,
+  '与ダメ上昇': 326,
+  'スリップ': 510,
+  'NPチャージ': 601,
+  'NP獲得量': 602,
+  'OC増加': 313,
+  'CT短縮': 609,
+  'Hit数増加': 323,
+  'スター獲得': 603,
+  'スター集中': 311,
+  'スター発生': 604,
+  '必中/無敵貫通': 312,
+  '防御無視/ダメカ貫通': 334,
+  '防御力/ダメカ': 400,
+  '無敵/回避/対粛正': 402,
+  'ガッツ': 404,
+  'タゲ集中': 700,
+  'クリデバフ': 520,
+  'HP回復': 600,
+  '弱体解除': 608,
+  '弱体無効/耐性': 411,
+  '強化解除耐性': 416,
+  '相性変更': 610,
+  '強化解除': 512,
+  '強化無効': 521,
+  '弱体ダウン': 502,
+  'スキル封印': 514,
+  'チャー減/宝具封印': 513,
+  '行動不能': 508,
+  '精神異常': 509,
+  '即死付与/成功率': 522,
+  '即死無効/耐性': 409,
+  '強化成功率': 417,
+  'カード操作': 703,
+  'フィールドセット': 706,
+  'フィールド発動': 813,
+  '特性付与': 110,
+  '効果延長': 321,
+  'マスター強化': 708,
+  '自爆': 107,
+  'デメリット': 515,
+}
+
+export const EFFECT_CATEGORIES: EffectCategory[] = ([
+  cat('攻撃力', '攻撃力アップ', '防御力ダウン'),
+  cat('Bバフ', 'バスター性能アップ', 'バスター耐性ダウン'),
+  cat('Aバフ', 'アーツ性能アップ', 'アーツ耐性ダウン'),
+  cat('Qバフ', 'クイック性能アップ', 'クイック耐性ダウン'),
+  { label: '複合色バフ', keys: COLOR_UP, multiColor: true },
+  cat('EXバフ', 'EX性能アップ'),
+  cat('カード耐性', 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
+  cat('宝具威力', '宝具威力アップ', '宝具威力アップブースト'),
+  cat('クリ威力', 'クリ威力アップ'),
+  { label: '特攻', keys: [], prefixes: [SPECIAL_NP, SPECIAL_BUFF] },
+  cat('与ダメ上昇', 'ダメージプラス'),
+  cat('スリップ', '毒', '蝕毒', '呪い', '呪厄', 'やけど', '延焼'),
+  cat('NPチャージ', 'NPチャージ', '毎ターンNP獲得'),
+  cat('NP獲得量', 'NP獲得量アップ', '被ダメNP獲得量アップ'),
+  cat('OC増加', 'OC増加'),
+  cat('CT短縮', 'スキルCT短縮'),
+  cat('Hit数増加', 'ヒット数増加'),
+  cat('スター獲得', 'スター獲得', '毎ターンスター獲得'),
+  cat('スター集中', 'スター集中度アップ', 'スター集中度ダウン'),
+  cat('スター発生', 'スター発生率アップ'),
+  cat('必中/無敵貫通', '必中', '無敵貫通'),
+  cat('防御無視/ダメカ貫通', '防御無視付与', '防御無視攻撃', 'ダメカ貫通'),
+  cat('防御力/ダメカ', '防御力アップ', '特防', 'ダメージカット', '宝具攻撃耐性アップ', '攻撃力ダウン', '宝具威力ダウン'),
+  cat('無敵/回避/対粛正', '無敵', '回避', '対粛正防御'),
+  cat('ガッツ', 'ガッツ'),
+  cat('タゲ集中', 'ターゲット集中'),
+  cat('クリデバフ', '被クリ発生耐性アップ', 'クリ発生率ダウン', 'クリ威力ダウン'),
+  cat('HP回復', 'HP回復', '毎ターンHP回復', '最大HP増加', 'HP吸収', 'HP回復量アップ', 'HP回復量ダウン'),
+  cat('弱体解除', '弱体解除'),
+  cat('弱体無効/耐性', '弱体無効', '弱体耐性アップ'),
+  cat('強化解除耐性', '強化解除耐性アップ'),
+  cat('相性変更', 'クラス相性変更'),
+  cat('強化解除', '強化解除'),
+  cat('強化無効', '強化無効'),
+  cat('弱体ダウン', '弱体耐性ダウン', '弱体成功率アップ', '魅了耐性ダウン'),
+  cat('スキル封印', 'スキル封印'),
+  cat('チャー減/宝具封印', 'チャージ減少', '宝具封印', 'チャージ増加無効'),
+  cat('行動不能', 'スタン', '豚化', '石化', '睡眠', '拘束', '帯電'),
+  cat('精神異常', '魅了', '混乱', '恐怖', '幻惑'),
+  cat('即死付与/成功率', '即死', '即死成功率アップ', '即死耐性ダウン'),
+  cat('即死無効/耐性', '即死無効', '即死耐性アップ'),
+  cat('強化成功率', '強化成功率アップ', '強化成功率ダウン', '被強化成功率アップ'),
+  cat('カード操作', 'カード操作'),
+  cat('フィールドセット', 'フィールド'),
+  cat('フィールド発動', 'フィールド発動'),
+  cat('特性付与', '特性付与'),
+  cat('効果延長', '効果延長'),
+  cat('マスター強化', 'マスター強化'),
+  cat('自爆', '自爆'),
+  cat('デメリット', 'デメリット'),
+] as Omit<EffectCategory, 'icon'>[]).map((c) => ({ ...c, icon: CATEGORY_ICON[c.label] }))
+
+/** 系統に当てはまる効果（当てはまらなければ空） */
+export function matchCategory(row: EffectRow, c: EffectCategory): EffectRow['e'] {
+  const hit = row.e.filter(([k]) => c.keys.includes(k) || c.prefixes?.some((p) => k.startsWith(p)))
+  return c.multiColor && new Set(hit.map(([k]) => k)).size < 2 ? [] : hit
+}
 
 /** バフの種類 → 分類（対象や名前で分けないもの） */
 const BUFF_KEY: Record<string, string> = {
@@ -123,6 +219,9 @@ const BUFF_KEY: Record<string, string> = {
   fixCommandcard: 'カード操作',
   changeCommandCardType: 'カード操作',
   upChagetd: 'OC増加',
+  upCommandatk: 'EX性能アップ',
+  pierceSubdamage: 'ダメカ貫通',
+  masterSkillValueUp: 'マスター強化',
 }
 /** 名前で決まる状態異常（名前に含まれていればその分類） */
 const AILMENTS = ['スタン', '魅了', '豚化', '帯電', '石化', '睡眠', '混乱', '拘束', '幻惑', '恐怖']
@@ -181,7 +280,9 @@ export function effectKeys(f: NiceFunction, traitNames: Map<number, string>): st
   if (type === 'delayNpturn') return ['チャージ減少']
   if (type === 'shortenSkill') return enemy ? [] : ['スキルCT短縮']
   if (type === 'cardReset') return ['カード操作']
-  if (type === 'instantDeath' || type === 'forceInstantDeath') return enemy ? ['即死'] : []
+  if (type === 'extendBuffturn') return ['効果延長']
+  if (type === 'extendUserEquipSkill' || type === 'addStateShortUserEquipSkillAvailable') return ['マスター強化']
+  if (type === 'instantDeath' || type === 'forceInstantDeath') return enemy ? ['即死'] : f.funcTargetType === 'self' ? ['自爆'] : []
   if (type === 'addFieldChangeToField') return ['フィールド']
   if (type.startsWith('damageNp')) {
     const out = type === 'damageNpPierce' ? ['防御無視攻撃'] : []
@@ -204,6 +305,7 @@ export function effectKeys(f: NiceFunction, traitNames: Map<number, string>): st
   if (b.type === 'upCommandall' || b.type === 'downDefencecommandall') {
     // 性能アップは持ち主の札、耐性ダウンは攻撃してくる札で色が決まる
     const card = cardOf((b.type === 'upCommandall' ? b.ckSelfIndv : b.ckOpIndv).map((t) => t.id))
+    if (b.type === 'upCommandall' && b.ckSelfIndv.some((t) => t.id === 4004)) return ['EX性能アップ']
     return card ? [`${CARD_JP[card]}${b.type === 'upCommandall' ? '性能アップ' : '耐性ダウン'}`] : []
   }
   if (b.type === 'upDamage' || b.type === 'upDamageIndividuality' || b.type === 'upDamageIndividualityActiveonly') {
@@ -252,6 +354,15 @@ function latestNps(list: NiceNP[]): NiceNP[] {
   return [...by.values()]
 }
 
+/** 効果の数値。スキルは Lv10、宝具は宝具 Lv1〜5（OC で変わるものは OC1〜5 も） */
+function amount(f: NiceFunction, np: boolean): string {
+  if (!np) return amountOf({ f, levels: [f.svals[Math.min(9, f.svals.length - 1)]] }, '')
+  const byLevel = amountOf({ f, levels: f.svals.slice(0, 5) }, '')
+  const byOc = amountOf({ f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[0]) }, '')
+  if (!byOc.includes('/')) return byLevel
+  return byLevel.includes('/') ? `${byLevel}（OC ${byOc}）` : `OC ${byOc}`
+}
+
 export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
   // 特性の名前は、特攻バフの名前（威力アップ〔魔性〕など）から集める
   const traitNames = new Map<number, string>()
@@ -268,16 +379,22 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
       const seen = new Set<string>()
       const e: EffectRow['e'] = []
       for (const f of x.functions) {
-        // 敵が使うときだけの効果は除く（敵にかける妨害は、相手側の指定が enemy でも残す）
-        if (f.funcTargetTeam === 'enemy' && !f.funcTargetType.startsWith('enemy')) continue
+        // 敵が使うときの効果は除く
+        if (!forPlayer(f)) continue
         const turn = f.svals[0]?.Turn
         for (const key of effectKeys(f, traitNames)) {
-          const item: EffectRow['e'][number] = [key, targetOf(f), turn && turn > 0 ? turn : 0]
+          const item: EffectRow['e'][number] = [key, targetOf(f), turn && turn > 0 ? turn : 0, amount(f, k === 1)]
           if (!seen.has(item.join())) e.push(item)
           seen.add(item.join())
         }
       }
-      if (e.length) rows.push({ s: s.id, k, n: x.name, d: x.detail ?? '', e, ...extra })
+      // 説明文から分かるもの
+      const detail = x.detail ?? ''
+      if (/フィールド(において|にいる|の時|のとき)/.test(detail)) e.push(['フィールド発動', '', 0, ''])
+      if (detail.includes('【デメリット】')) e.push(['デメリット', '', 0, ''])
+      if (/自身に即死効果|後に戦闘不能/.test(detail) && !e.some(([key]) => key === '自爆')) e.push(['自爆', 'self', 0, ''])
+      const icon = 'icon' in x ? x.icon : undefined
+      if (e.length) rows.push({ s: s.id, k, n: x.name, d: detail, e, ...(icon ? { i: icon } : {}), ...extra })
     }
     for (const sk of latest(s.skills, s.id)) add(0, sk, { ct: sk.coolDown[sk.coolDown.length - 1] })
     for (const np of latestNps(s.noblePhantasms)) add(1, np, { c: NP_CARD[np.card] })

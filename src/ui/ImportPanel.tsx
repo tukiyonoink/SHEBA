@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
-import { newServantEntry } from '../store'
+import { defaultServantLevel, newServantEntry } from '../store'
 import { defaultNpLevel } from '../seed'
 import type { AddDefaults } from '../store'
 import { Face, NumberInput } from './common'
@@ -36,6 +36,8 @@ function statusOf(item: Item, owned: ServantEntry[]): Status {
 }
 
 const STATUS_LABEL: Record<Status, string> = { new: '新規', update: '更新', same: '変更なし' }
+
+const stepLevel = (v: number, rarity?: number) => (v < 1 ? defaultServantLevel(rarity) : Math.min(120, v))
 
 export function ImportPanel({
   owned,
@@ -158,10 +160,25 @@ export function ImportPanel({
                       <option value={0}>（取り込まない）</option>
                     </select>
                     <div className="row wrap">
-                      <label>
+                      <span className="field">
                         Lv
-                        <NumberInput value={x.level ?? 0} min={1} max={120} width={52} onChange={(v) => patch(x.key, { level: v })} />
-                      </label>
+                        <input
+                          type="number"
+                          aria-label="レベル"
+                          value={x.level ?? ''}
+                          min={0}
+                          max={120}
+                          style={{ width: 52 }}
+                          // 1 より下にすると、聖杯を使っていないときの最大レベルになる（入力欄を空にしたときは何もしない）
+                          onChange={(e) => e.target.value !== '' && patch(x.key, { level: stepLevel(Number(e.target.value), byId.get(x.svtId)?.rarity) })}
+                        />
+                        <button className="mini" aria-label="レベルを下げる" onClick={() => patch(x.key, { level: stepLevel((x.level ?? 1) - 1, byId.get(x.svtId)?.rarity) })}>
+                          ▼
+                        </button>
+                        <button className="mini" aria-label="レベルを上げる" onClick={() => patch(x.key, { level: Math.min(120, (x.level ?? 0) + 1) })}>
+                          ▲
+                        </button>
+                      </span>
                       <label title="スキルレベル（0 = 未開放）">
                         スキル
                         {[0, 1, 2].map((i) => (

@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
-export function Modal({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, className = '' }: { title: ReactNode; onClose: () => void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -14,7 +14,7 @@ export function Modal({ title, onClose, children }: { title: ReactNode; onClose:
   }, [onClose])
   return (
     <div ref={ref} className="modal-back" onClick={onClose}>
-      <div className="modal" role="dialog" onClick={(ev) => ev.stopPropagation()}>
+      <div className={`modal ${className}`} role="dialog" onClick={(ev) => ev.stopPropagation()}>
         <div className="modal-head sticky">
           <strong>{title}</strong>
           <button onClick={onClose}>閉じる</button>

@@ -4,7 +4,7 @@ import type { BasicServant } from '../data/atlasTypes'
 import type { AppState, ServantEntry } from '../store'
 import { favoritesOf, newServantEntry, toggleFavorite } from '../store'
 import { defaultNpLevel } from '../seed'
-import { Face, Section, useBasicServants } from './common'
+import { Section, useBasicServants } from './common'
 import { ImportPanel } from './ImportPanel'
 import { Modal } from './Modal'
 import { PartyPanel } from './PartyPanel'
@@ -20,7 +20,7 @@ export function OwnedTab({ state, update }: { state: AppState; update: (fn: (s: 
   const list = state.owned
   const favs = favoritesOf(state, 'owned')
   const [adding, setAdding] = useState(false)
-  /** 詳細を開いているサーヴァント */
+  /** 登録のポップアップで詳細を出しているサーヴァント */
   const [focusId, setFocusId] = useState<number | null>(null)
   const toast = useToast()
 
@@ -73,12 +73,65 @@ export function OwnedTab({ state, update }: { state: AppState; update: (fn: (s: 
 
   const focus = focusId === null ? undefined : byId.get(focusId)
   const focusEntries = list.filter((e) => e.svtId === focusId)
+  const closeAdding = () => {
+    setAdding(false)
+    setFocusId(null)
+  }
+  /** 登録ポップアップのタップ：未登録なら登録、登録済みは詳細を出す。詳細を出している騎をもう一度タップすると解除 */
+  const tap = (b: BasicServant, registered: boolean) => {
+    if (!registered) {
+      setList((l) => [...l, entryOf(b)])
+      setFocusId(b.id)
+    } else if (focusId !== b.id) setFocusId(b.id)
+    else {
+      unregister([b.id], `${b.name} を解除しました`)
+      setFocusId(null)
+    }
+  }
+
+  /** 1 騎分の詳細（所持の一覧と、登録ポップアップの詳細欄で同じもの） */
+  const card = (e: ServantEntry, servant: BasicServant, label?: string) => (
+    <div key={e.uid} className="svt-entry">
+      <ServantFields
+        entry={e}
+        servant={servant}
+        label={label}
+        showVariants
+        defaultNpSeconds={state.settings.defaultNpSeconds}
+        otherGrand={(() => {
+          const g = list.find((x) => x.grand && x.uid !== e.uid)
+          return g ? (byId.get(g.svtId)?.name ?? String(g.svtId)) : undefined
+        })()}
+        onPatch={(p) => patch(e.uid, p)}
+        onDelete={() => {
+          if ((selected.get(e.svtId) ?? 0) > 1) setList((l) => l.filter((x) => x.uid !== e.uid))
+          else unregister([e.svtId], `${servant.name} を解除しました`)
+        }}
+        ceRow={
+          <SupportCePicker
+            ceId={e.ceId}
+            favorites={favoritesOf(state, 'ces')}
+            onChange={(ceId) => patch(e.uid, { ceId, ...(ceId !== undefined ? { cePresetId: undefined } : {}) })}
+            presets={state.cePresets ?? []}
+            presetId={e.cePresetId}
+            onPreset={(cePresetId) => patch(e.uid, { cePresetId })}
+          />
+        }
+      />
+      <div className="row wrap">
+        <button className={`fav-btn ${favs.includes(servant.id) ? 'on' : ''}`} title="お気に入り（一覧の一番上に並べます）" onClick={() => favorite(servant.id)}>
+          {favs.includes(servant.id) ? '★' : '☆'}
+        </button>
+      </div>
+      <ServantInfo svtId={servant.id} entry={e} />
+    </div>
+  )
 
   return (
     <div>
       <Section title="スクショから取り込み">
         <p className="muted">
-          ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後にアイコンをタップして入力してください。
+          ゲームの「サーヴァントスキル強化」画面（並び順は何でも可、アイコンの大きさも問いません）のスクショを選ぶと、サーヴァント・レベル・スキルレベルを読み取ります。複数枚まとめて選べます。宝具レベル・アペンドは読めないので、登録後に下の一覧で入力してください。
         </p>
         <ImportPanel defaults={state.addDefaults} owned={list} byId={byId} onApply={setList} />
       </Section>
@@ -95,74 +148,48 @@ export function OwnedTab({ state, update }: { state: AppState; update: (fn: (s: 
         {groups.map((g) => (
           <div key={g.label} className="rarity-group">
             <h3>{g.label}</h3>
-            <div className="svt-grid">
-              {g.ids.map((id) => (
-                <button key={id} className="svt-tile on picker-tile" title={byId.get(id)?.name ?? String(id)} onClick={() => setFocusId(id)}>
-                  <Face src={byId.get(id)?.face} size={52} />
-                  {badges.has(id) && <span className="np-badge">{badges.get(id)}</span>}
-                </button>
-              ))}
+            <div className="owned-list">
+              {g.ids.flatMap((id) => {
+                const b = byId.get(id)
+                const entries = list.filter((e) => e.svtId === id)
+                return b ? entries.map((e, i) => card(e, b, entries.length > 1 ? `${i + 1} 騎目` : undefined)) : []
+              })}
             </div>
           </div>
         ))}
-        {list.length > 0 && <p className="muted small">アイコンをタップすると、レベル・スキル・宝具などの入力と登録の解除ができます。</p>}
       </Section>
 
       <PartyPanel state={state} update={update} byId={byId} />
 
       {adding && (
-        <Modal title="所持サーヴァントを登録（タップで登録・解除）" onClose={() => setAdding(false)}>
-          <ServantGrid
-            selected={selected}
-            badges={badges}
-            onToggle={(b, registered) => (registered ? unregister([b.id], `${b.name} を解除しました`) : setList((l) => [...l, entryOf(b)]))}
-            onClear={(ids) => unregister(ids, `${ids.length} 件を解除しました`)}
-            onSelectMany={registerMany}
-            favorites={favs}
-            onFavorite={(b) => favorite(b.id)}
-          />
-          {toast.view}
-        </Modal>
-      )}
-
-      {focus && focusEntries.length > 0 && (
-        <Modal title={focus.name} onClose={() => setFocusId(null)}>
-          <div className="row">
-            <button className={`fav-btn ${favs.includes(focus.id) ? 'on' : ''}`} title="お気に入り（一覧の一番上に並べます）" onClick={() => favorite(focus.id)}>
-              {favs.includes(focus.id) ? '★ お気に入り' : '☆ お気に入り'}
-            </button>
+        <Modal className="reg-modal" title="所持サーヴァントを登録（タップで登録・詳細、もう一度で解除）" onClose={closeAdding}>
+          <div className={`reg-split ${focus && focusEntries.length ? 'with-detail' : ''}`}>
+            <div className="reg-main">
+              <ServantGrid
+                selected={selected}
+                focused={focusId ?? undefined}
+                badges={badges}
+                onToggle={tap}
+                onClear={(ids) => unregister(ids, `${ids.length} 件を解除しました`)}
+                onSelectMany={registerMany}
+                favorites={favs}
+                onFavorite={(b) => favorite(b.id)}
+              />
+            </div>
+            {/* PC は右側、スマホは下からせり上がる */}
+            {focus && focusEntries.length > 0 && (
+              <aside className="reg-detail" aria-label="サーヴァントの詳細">
+                <div className="row reg-detail-head">
+                  <strong>{focus.name}</strong>
+                  <button className="mini" onClick={() => setFocusId(null)}>
+                    詳細を閉じる
+                  </button>
+                </div>
+                {focusEntries.map((e, i) => card(e, focus, focusEntries.length > 1 ? `${i + 1} 騎目` : undefined))}
+              </aside>
+            )}
           </div>
-          {focusEntries.map((e, i) => (
-            <ServantFields
-              key={e.uid}
-              entry={e}
-              servant={focus}
-              label={focusEntries.length > 1 ? `${i + 1} 騎目` : undefined}
-              showVariants
-              defaultNpSeconds={state.settings.defaultNpSeconds}
-              otherGrand={(() => {
-                const g = list.find((x) => x.grand && x.uid !== e.uid)
-                return g ? (byId.get(g.svtId)?.name ?? String(g.svtId)) : undefined
-              })()}
-              onPatch={(p) => patch(e.uid, p)}
-              onDelete={() => {
-                if (focusEntries.length > 1) return setList((l) => l.filter((x) => x.uid !== e.uid))
-                unregister([focus.id], `${focus.name} を解除しました`)
-                setFocusId(null)
-              }}
-              ceRow={
-                <SupportCePicker
-                  ceId={e.ceId}
-                  favorites={favoritesOf(state, 'ces')}
-                  onChange={(ceId) => patch(e.uid, { ceId, ...(ceId !== undefined ? { cePresetId: undefined } : {}) })}
-                  presets={state.cePresets ?? []}
-                  presetId={e.cePresetId}
-                  onPreset={(cePresetId) => patch(e.uid, { cePresetId })}
-                />
-              }
-            />
-          ))}
-          <ServantInfo key={focus.id} svtId={focus.id} entry={focusEntries[0]} />
+          {toast.view}
         </Modal>
       )}
       {!adding && toast.view}

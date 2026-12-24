@@ -45,7 +45,7 @@ function unitOf(f: NiceFunction): [string, number] | null {
 }
 
 /** 値の幅。値を持たない効果（スタンなど）は、100% 未満なら成功率を出す */
-function amountOf({ f, levels }: Entry, segment: string): string {
+export function amountOf({ f, levels }: Entry, segment: string): string {
   // 中で別のスキルを呼ぶ効果（ターン終了時に NP 減少など）は、呼び先の値を出す
   if (/Function/.test(f.buffs[0]?.type ?? '')) {
     // 「」の中に効果がいくつもあるときは、どの値か決められないので出さない

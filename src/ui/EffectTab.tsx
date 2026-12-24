@@ -1,23 +1,29 @@
-// 検索タブ：効果を選ぶと、その効果を持つサーヴァントを一覧にする。
+// 検索タブ：系統を選ぶと、詳細絞り込みと、その効果を持つサーヴァント（数値つき）が下に出る。
 import { useMemo, useState } from 'react'
-import { getEffectIndex } from '../data/atlas'
-import { EFFECT_CATEGORIES, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL } from '../data/effectIndex'
-import type { EffectCategory, EffectRow, EffectTarget } from '../data/effectIndex'
+import { getEffectIndex, REGION } from '../data/atlas'
+import { EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL } from '../data/effectIndex'
+import type { EffectRow, EffectTarget } from '../data/effectIndex'
 import type { AppState } from '../store'
 import { CLASS_ORDER, Face, Section, useAsync, useBasicServants } from './common'
 import { ClassIcon, FilterChips } from './ServantGrid'
+
+const keyLabel = (key: string) =>
+  key.startsWith(SPECIAL_NP) ? `特攻宝具〔${key.slice(SPECIAL_NP.length)}〕` : key.startsWith(SPECIAL_BUFF) ? `特攻付与〔${key.slice(SPECIAL_BUFF.length)}〕` : key
 
 const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
 const RANGE_LABEL = { all: '全体', one: '単体', support: '補助' } as const
 const PAGE = 60
+const iconUrl = (n: number) => `https://static.atlasacademy.io/${REGION}/SkillIcons/skill_${String(n).padStart(5, '0')}.png`
 
 export function EffectTab({ state }: { state: AppState }) {
   const index = useAsync(getEffectIndex, [])
   const { data: basics } = useBasicServants()
   const byId = useMemo(() => new Map((basics ?? []).map((b) => [b.id, b])), [basics])
+  /** 選んでいる系統 */
+  const [catLabel, setCatLabel] = useState<string | null>(null)
+  /** 系統の中で絞る効果（選ばなければ全部） */
   const [picked, setPicked] = useState<string[]>([])
-  const [and, setAnd] = useState(true)
   const [kinds, setKinds] = useState<number[]>([])
   const [targets, setTargets] = useState<EffectTarget[]>([])
   const [turns, setTurns] = useState<number[]>([])
@@ -29,52 +35,46 @@ export function EffectTab({ state }: { state: AppState }) {
   const [ownedOnly, setOwnedOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
 
-  // 特攻は、データに出てくるものだけを並べる
-  const categories = useMemo((): EffectCategory[] => {
-    const special = (prefix: string, label: string): EffectCategory => {
-      const count = new Map<string, number>()
-      for (const r of index.data ?? []) for (const [k] of r.e) if (k.startsWith(prefix)) count.set(k, (count.get(k) ?? 0) + 1)
-      const effects = [...count].sort((a, b) => b[1] - a[1]).map(([key]) => ({ key, label: key.slice(prefix.length) }))
-      return { label, effects }
-    }
-    // 持つサーヴァントがいない効果は出さない
-    const present = new Set((index.data ?? []).flatMap((r) => r.e.map(([k]) => k)))
-    const fixed = EFFECT_CATEGORIES.map((c) => ({ ...c, effects: c.effects.filter((e) => present.has(e.key)) })).filter((c) => c.effects.length)
-    return [...fixed, special(SPECIAL_NP, '特攻宝具'), special(SPECIAL_BUFF, '特攻付与')]
-  }, [index.data])
-  const labelOf = useMemo(() => new Map(categories.flatMap((c) => c.effects.map((e) => [e.key, c.label.startsWith('特攻') ? `${c.label}〔${e.label}〕` : e.label]))), [categories])
+  const category = EFFECT_CATEGORIES.find((c) => c.label === catLabel)
+  // 持つサーヴァントがいない系統は押せない（宝具だけの系統はアイコンが無いので、アイコンの有無では決めない）
+  const present = useMemo(() => new Set(EFFECT_CATEGORIES.filter((c) => (index.data ?? []).some((r) => matchCategory(r, c).length)).map((c) => c.label)), [index.data])
+  /** 選んでいる系統の中の効果（多い順） */
+  const subKeys = useMemo(() => {
+    if (!category) return []
+    const count = new Map<string, number>()
+    for (const r of index.data ?? []) for (const [k] of matchCategory(r, category)) count.set(k, (count.get(k) ?? 0) + 1)
+    return [...count].sort((a, b) => b[1] - a[1]).map(([k]) => k)
+  }, [index.data, category])
 
   const owned = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const results = useMemo(() => {
-    if (!picked.length) return []
-    const matched = new Map<number, { rows: EffectRow[]; keys: Set<string> }>()
+    if (!category) return []
+    const matched = new Map<number, { row: EffectRow; hit: EffectRow['e'] }[]>()
     for (const r of index.data ?? []) {
       if (kinds.length && !kinds.includes(r.k)) continue
       if (cts.length && !(r.ct !== undefined && cts.includes(r.ct))) continue
-      const hit = r.e.filter(([k, t, turn]) => picked.includes(k) && (!targets.length || (t && targets.includes(t))) && (!turns.length || turns.includes(turn)))
+      const hit = matchCategory(r, category).filter(([k, t, turn]) => (!picked.length || picked.includes(k)) && (!targets.length || (t && targets.includes(t))) && (!turns.length || turns.includes(turn)))
       if (!hit.length) continue
-      const m = matched.get(r.s) ?? { rows: [], keys: new Set<string>() }
-      m.rows.push(r)
-      for (const [k] of hit) m.keys.add(k)
-      matched.set(r.s, m)
+      matched.set(r.s, [...(matched.get(r.s) ?? []), { row: r, hit }])
     }
     return [...matched]
       .flatMap(([id, m]) => {
         const b = byId.get(id)
-        if (!b || (and && m.keys.size < picked.length)) return []
+        if (!b) return []
         if (rarities.length && !rarities.includes(b.rarity)) return []
         if (classes.length && !classes.includes(CLASS_ORDER.includes(b.className) ? b.className : 'other')) return []
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
-        return [{ b, rows: m.rows.sort((x, y) => x.k - y.k) }]
+        return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k) }]
       })
       .sort((x, y) => y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
-  }, [index.data, byId, picked, and, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned])
+  }, [index.data, byId, category, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned])
 
-  const toggle = (key: string) => {
+  const choose = (label: string) => {
     setLimit(PAGE)
-    setPicked((p) => (p.includes(key) ? p.filter((x) => x !== key) : [...p, key]))
+    setPicked([])
+    setCatLabel((c) => (c === label ? null : label))
   }
   const clearFilters = () => {
     for (const set of [setKinds, setTurns, setCts, setRarities]) set([])
@@ -93,51 +93,20 @@ export function EffectTab({ state }: { state: AppState }) {
 
   return (
     <div className="effect-tab">
-      <Section title="スキル・宝具の効果で探す">
+      <Section title="効果で探す">
         {index.loading && <p className="muted">読み込み中…</p>}
         {index.error && <p className="error">読み込み失敗: {index.error}</p>}
-        <div className="row wrap">
-          <span className="calc-seg">
-            <button className={and ? 'on' : ''} onClick={() => setAnd(true)}>
-              AND
+        <div className="cat-grid">
+          {EFFECT_CATEGORIES.map((c) => (
+            <button key={c.label} className={`cat-btn ${catLabel === c.label ? 'on' : ''}`} aria-pressed={catLabel === c.label} disabled={!!index.data && !present.has(c.label)} onClick={() => choose(c.label)}>
+              <img src={iconUrl(c.icon)} alt="" loading="lazy" />
+              {c.label}
             </button>
-            <button className={and ? '' : 'on'} onClick={() => setAnd(false)}>
-              OR
-            </button>
-          </span>
-          <span className="muted small">{and ? '選んだ効果をすべて持つ' : '選んだ効果のどれかを持つ'}</span>
-          {picked.length > 0 && (
-            <button className="mini" onClick={() => setPicked([])}>
-              選択を解除（{picked.length}）
-            </button>
-          )}
+          ))}
         </div>
-        {categories.map((c) => {
-          const buttons = (
-            <div className="effect-grid">
-              {c.effects.map((e) => (
-                <button key={e.key} className={`effect-btn ${picked.includes(e.key) ? 'on' : ''}`} aria-pressed={picked.includes(e.key)} onClick={() => toggle(e.key)}>
-                  {e.label}
-                </button>
-              ))}
-            </div>
-          )
-          // 特攻は数が多いので閉じておく
-          return c.label.startsWith('特攻') ? (
-            <details key={c.label} className="effect-group">
-              <summary className="effect-head">{c.label}</summary>
-              {buttons}
-            </details>
-          ) : (
-            <div key={c.label} className="effect-group">
-              <h3 className="effect-head">{c.label}</h3>
-              {buttons}
-            </div>
-          )
-        })}
       </Section>
 
-      {picked.length > 0 && (
+      {category && (
         <>
           <Section
             title="詳細絞り込み"
@@ -147,9 +116,9 @@ export function EffectTab({ state }: { state: AppState }) {
               </button>
             }
           >
-            <p className="small">{picked.map((k) => labelOf.get(k) ?? k).join(and ? ' かつ ' : ' または ')}</p>
             <table className="filter-table">
               <tbody>
+                {subKeys.length > 1 && filterRow('効果', <FilterChips options={subKeys.map((k): [string, string] => [k, keyLabel(k)])} value={picked} onChange={setPicked} />)}
                 {filterRow('スキル/宝具', <FilterChips options={KIND_LABEL.map((l, i) => [i, l])} value={kinds} onChange={setKinds} />)}
                 {filterRow('対象範囲', <FilterChips options={Object.entries(TARGET_LABEL) as [EffectTarget, string][]} value={targets} onChange={setTargets} />)}
                 {filterRow('持続', <FilterChips options={[6, 5, 3, 2, 1].map((n) => [n, `${n}T`])} value={turns} onChange={setTurns} />)}
@@ -169,7 +138,7 @@ export function EffectTab({ state }: { state: AppState }) {
             </label>
           </Section>
 
-          <Section title={`サーヴァント（${results.length}）`}>
+          <Section title={`${category.label}：サーヴァント（${results.length}）`}>
             {results.length === 0 && !index.loading && <p className="muted">該当するサーヴァントがいません。</p>}
             <table className="effect-result">
               <thead>
@@ -193,7 +162,7 @@ export function EffectTab({ state }: { state: AppState }) {
                       </small>
                     </td>
                     <td>
-                      {rows.map((r, i) => (
+                      {rows.map(({ row: r, hit }, i) => (
                         <div key={i} className="effect-skill">
                           <strong>
                             【{r.c && <span className={`c-${r.c[0]}`}>{NP_CARD_LABEL[r.c]} </span>}
@@ -203,7 +172,20 @@ export function EffectTab({ state }: { state: AppState }) {
                             {KIND_LABEL[r.k]}
                             {r.ct !== undefined ? `・CT${r.ct}` : ''}
                           </small>
-                          <div>{r.d}</div>
+                          <ul className="effect-values">
+                            {hit
+                              .filter(([, t, , v]) => t || v)
+                              .map(([k, t, turn, v], j) => (
+                                <li key={j}>
+                                  {keyLabel(k)} {v}
+                                  <small className="muted">
+                                    {' '}
+                                    {[t && TARGET_LABEL[t], turn ? `${turn}T` : ''].filter(Boolean).join('・')}
+                                  </small>
+                                </li>
+                              ))}
+                          </ul>
+                          <div className="muted">{r.d}</div>
                         </div>
                       ))}
                     </td>
