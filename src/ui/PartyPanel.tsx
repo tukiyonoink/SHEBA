@@ -2,11 +2,13 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BasicServant } from '../data/atlasTypes'
+import { diffFromOwned, updateOwned } from '../ownedDiff'
 import { activePreset, memberEntry, newPresetId, presetWarnings, removeMember, setSlot, slotsOf } from '../presets'
 import type { AppState, PresetMember, ServantOverride, SvtPreset } from '../store'
 import { favoritesOf, toggleFavorite } from '../store'
 import { Face, Section } from './common'
 import { Modal } from './Modal'
+import { OwnedDiffNotice } from './OwnedDiffNotice'
 import { ServantGrid } from './ServantGrid'
 import { ServantFields } from './ServantFields'
 import { SupportCePicker } from './SupportCePicker'
@@ -87,13 +89,13 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
       <button
         key={m.svtId}
         className="svt-tile on party-member"
-        title={`${b?.name ?? m.svtId}${owned ? '' : '（所持外）'}${overridden ? '（上書きあり）' : ''}`}
+        title={`${b?.name ?? m.svtId}${owned ? (overridden ? '（所持の登録と違う）' : '') : '（所持外）'}`}
         onPointerDown={(ev) => start(ev, m.svtId, dragFrom, b?.face)}
         onClick={() => !moved() && onClick()}
       >
         <Face src={b?.face} size={52} />
         {entry.npLevel > 1 && <span className="np-badge">宝{entry.npLevel}</span>}
-        {(!owned || overridden) && <span className="member-mark">{owned ? '上書き' : '所持外'}</span>}
+        {(!owned || overridden) && <span className="member-mark">{owned ? '所持と違う' : '所持外'}</span>}
       </button>
     )
   }
@@ -151,7 +153,7 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
           {cur.members.length === 0 && <p className="muted">まだ誰も入っていません。</p>}
           <div className="svt-grid">{cur.members.map((m) => memberTile(m, () => setEditing(m.svtId)))}</div>
           {cur.members.length > 0 && (
-            <p className="muted small">アイコンを枠へドラッグ（スマホは長押ししてから）すると枠に入ります。枠をタップして選ぶこともできます。メンバーをタップすると、育成の上書きと削除ができます。</p>
+            <p className="muted small">アイコンを枠へドラッグ（スマホは長押ししてから）すると枠に入ります。枠をタップして選ぶこともできます。メンバーをタップすると、この編成だけの育成の変更と削除ができます。</p>
           )}
         </>
       )}
@@ -220,11 +222,25 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
             drop([id])
             setEditing(null)
           }
+          const diff = diffFromOwned(state.owned, entry)
+          const clearOverride = () => patch((p) => ({ ...p, members: p.members.map((x) => (x.svtId === id ? { svtId: id } : x)) }))
           return (
             <Modal title={b?.name ?? id} onClose={() => setEditing(null)}>
               <p className="muted small">
-                {owned ? 'ここで変えた値は、この編成の中だけの上書きです（所持の登録は変わりません）。' : '所持していないサーヴァントです。ここの値はこの編成だけで使います。'}
+                {owned ? 'ここで変えた値は、この編成の中だけで使います（所持の登録は変わりません）。' : '所持していないサーヴァントです。ここの値はこの編成だけで使います。'}
               </p>
+              {diff && (
+                <OwnedDiffNotice
+                  name={b?.name ?? String(id)}
+                  diff={diff}
+                  onReset={clearOverride}
+                  onUpdate={() => {
+                    update((s) => updateOwned(s, entry, diff))
+                    clearOverride()
+                  }}
+                  onKeep={() => setEditing(null)}
+                />
+              )}
               <ServantFields
                 entry={entry}
                 servant={b}
@@ -244,7 +260,7 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
                 }
               />
               <div className="row wrap">
-                {overridden && <button onClick={() => patch((p) => ({ ...p, members: p.members.map((x) => (x.svtId === id ? { svtId: id } : x)) }))}>上書きを消す</button>}
+                {!owned && overridden && <button onClick={clearOverride}>変えた値を消す</button>}
                 <button className="danger" onClick={leave}>
                   編成から外す
                 </button>

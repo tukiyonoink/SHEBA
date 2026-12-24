@@ -3,6 +3,7 @@ import type { BasicServant } from './data/atlasTypes'
 import type { AppState, PresetMember, ServantEntry, SvtPreset } from './store'
 import { newServantEntry } from './store'
 import { defaultNpLevel } from './seed'
+import { diffFromOwned } from './ownedDiff'
 
 export const newPresetId = () => `p-${Math.random().toString(36).slice(2, 8)}`
 
@@ -33,7 +34,10 @@ export function memberEntry(s: AppState, m: PresetMember, basic?: BasicServant):
   const own = s.owned.find((e) => e.svtId === m.svtId)
   const base = own ?? { ...newServantEntry(m.svtId, false, defaultNpLevel(basic, s.addDefaults), basic?.rarity), uid: `pre-${m.svtId}` }
   const ov = m.override ?? {}
-  return { entry: { ...base, ...ov }, owned: !!own, overridden: Object.keys(ov).length > 0 }
+  const entry = { ...base, ...ov }
+  // 所持している騎は、値が実際に違うときだけ「違う」とする
+  const overridden = own ? !!diffFromOwned(s.owned, entry) : Object.keys(ov).length > 0
+  return { entry, owned: !!own, overridden }
 }
 
 /** クエスト計算の枠に並べる騎（枠に入れた順ではなく、枠の番号つき） */
@@ -57,7 +61,7 @@ export function presetWarnings(s: AppState, p: SvtPreset | undefined, basics: Ma
   const out: string[] = []
   const unowned = p.members.filter((m) => !s.owned.some((e) => e.svtId === m.svtId)).map((m) => basics.get(m.svtId)?.name ?? String(m.svtId))
   if (unowned.length) out.push(`所持していないサーヴァントを含みます（${unowned.join('・')}）。結果はそのままでは実行できません。`)
-  const over = p.members.filter((m) => m.override && Object.keys(m.override).length).map((m) => basics.get(m.svtId)?.name ?? String(m.svtId))
-  if (over.length) out.push(`育成状況を一時的に上書きしています（${over.join('・')}）。`)
+  const over = p.members.filter((m) => s.owned.some((e) => e.svtId === m.svtId) && memberEntry(s, m, basics.get(m.svtId)).overridden).map((m) => basics.get(m.svtId)?.name ?? String(m.svtId))
+  if (over.length) out.push(`所持サーヴァントの登録と一部違う値を使っています（${over.join('・')}）。`)
   return out
 }

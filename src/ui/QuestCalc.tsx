@@ -27,7 +27,9 @@ import { Tips } from './Tips'
 import { ServantInfo } from './ServantInfo'
 import { ServantFields } from './ServantFields'
 import { QuestTab } from './QuestTab'
+import { changedValues, diffFromOwned, resetToOwned, updateOwned } from '../ownedDiff'
 import { slotEntries, slotsOf } from '../presets'
+import { OwnedDiffNotice } from './OwnedDiffNotice'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
 import { Face, useAsync, NumberInput } from './common'
@@ -93,6 +95,10 @@ interface SavedMember {
   entry: ServantEntry
   support: boolean
   ce: SavedCe | null
+  /** 読み込んだ編成の ID */
+  fromParty?: string
+  /** 「この値のまま保存」を選んだときの違いの内容（また値を変えたら聞き直す） */
+  kept?: string
 }
 interface Saved {
   /** 手順を作ったクエスト。別のクエストになったら手順だけ作り直す */
@@ -358,7 +364,7 @@ function QuestCalcTab({
     setSaved((s) => {
       const supports = s.members.filter((m) => m.support && !loaded.some((x) => x.slot === m.slot))
       // 登録している内容は写して使う（ここでの変更は登録に影響しない）
-      const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, support: false, ce: null }))
+      const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, support: false, ce: null, fromParty: preset.id }))
       return { ...s, turns: [], members: bySlot([...members, ...supports]) }
     })
   }
@@ -731,6 +737,44 @@ function Party({
   const { drag, handlers, moved } = useSlotDrag(drop)
   const current = saved.members.find((m) => m.entry.uid === open)
   const basic = (id: number) => data?.basics.get(id)
+  /** 所持の登録との違い（サポートは対象外） */
+  const diffOf = (m: SavedMember) => (m.support ? null : diffFromOwned(state.owned, m.entry))
+  const diffNotice = (m: SavedMember) => {
+    const diff = diffOf(m)
+    if (!diff) return null
+    const name = basic(m.entry.svtId)?.name ?? String(m.entry.svtId)
+    const kept = m.kept === diff.sig
+    /** 読み込み元の編成に、この値（null なら所持の値）を覚えさせる */
+    const saveToParty = (override: Partial<ServantEntry> | null) =>
+      update((s) => ({
+        ...s,
+        svtPresets: s.svtPresets?.map((p) =>
+          p.id === m.fromParty
+            ? { ...p, members: p.members.map((x) => (x.svtId !== m.entry.svtId ? x : override ? { ...x, override: { ...x.override, ...override } } : { svtId: x.svtId })) }
+            : p,
+        ),
+      }))
+    return (
+      <OwnedDiffNotice
+        key={m.entry.uid}
+        name={name}
+        diff={diff}
+        onReset={() => patchMember(m.entry.uid, (x) => ({ ...x, entry: resetToOwned(x.entry, diff), kept: undefined }))}
+        onUpdate={() => {
+          update((s) => updateOwned(s, m.entry, diff))
+          if (m.fromParty) saveToParty(null)
+        }}
+        onKeep={
+          kept
+            ? undefined
+            : () => {
+                if (m.fromParty) saveToParty(changedValues(m.entry, diff))
+                patchMember(m.entry.uid, (x) => ({ ...x, kept: diff.sig }))
+              }
+        }
+      />
+    )
+  }
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
   /** 装備中の礼装の凸数とレベル */
@@ -807,6 +851,7 @@ function Party({
           </button>
         )}
       </div>
+      {m.kept !== undefined && m.kept === diffOf(m)?.sig && diffNotice(m)}
       {copyFrom === m.entry.uid && <small className="muted">複製先の礼装枠をタップしてください（もう一度「礼装を複製」で中止）。</small>}
       <ServantFields
         entry={m.entry}
@@ -871,6 +916,7 @@ function Party({
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
                         {m.support && <span className="tag">サポ</span>}
+                        {diffOf(m) && <span className="diff-mark" title="所持サーヴァントの登録と一部違います">⚠</span>}
                         <button className="qc-remove" aria-label={`${SLOT_LABEL[i]}を外す`} onClick={() => removeMember(m.entry.uid)}>
                           ×
                         </button>
@@ -902,6 +948,17 @@ function Party({
       </div>
       {beside}
       </div>
+      {saved.members.filter((m) => diffOf(m) && m.kept !== diffOf(m)!.sig).map(diffNotice)}
+      {saved.members.some((m) => diffOf(m) && m.kept === diffOf(m)!.sig) && (
+        <p className="error small">
+          ⚠ 所持サーヴァントの登録と一部違う値で計算しています（
+          {saved.members
+            .filter((m) => diffOf(m) && m.kept === diffOf(m)!.sig)
+            .map((m) => basic(m.entry.svtId)?.name ?? m.entry.svtId)
+            .join('・')}
+          ）。戻すときは、その騎の詳細を開いてください。
+        </p>
+      )}
 
       {drag &&
         createPortal(

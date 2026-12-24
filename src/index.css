@@ -751,3 +751,9 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .party-member img { pointer-events: none; }
 .member-mark { position: absolute; left: 1px; top: 1px; background: rgba(180, 40, 40, 0.85); color: #fff; font-size: 0.6rem; line-height: 1.2; padding: 0 3px; border-radius: 4px; pointer-events: none; }
 .modal .toast { z-index: 60; }
+
+/* 所持の登録との違いの警告 */
+.owned-diff { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
+.owned-diff p { margin: 0 0 4px; }
+.qc-party .slot-face { position: relative; }
+.diff-mark { position: absolute; left: 2px; top: 2px; font-size: 0.8rem; pointer-events: none; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
