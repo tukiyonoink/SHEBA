@@ -693,7 +693,7 @@ export class Battle {
   private orderChange(out: number | undefined, inn: number | undefined): boolean {
     if (out === undefined || inn === undefined) return false
     if (!this.front.includes(out) || this.front.includes(inn) || !this.units[inn]) return false
-    if (this.units[inn].spec.isSupport) return false
+    if (this.units[inn].spec.isSupport && !this.ctx.opts.allowSupportSwapIn) return false
     this.front[this.front.indexOf(out)] = inn
     const bi = this.bench.indexOf(inn)
     if (bi >= 0) this.bench[bi] = out

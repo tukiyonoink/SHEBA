@@ -13,9 +13,11 @@ import type { AppState, ServantEntry } from '../store'
 import { runQuestCalc } from '../questCalc'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
-import { ClassIcon } from './ServantGrid'
+import { CLASS_ICON_ID, ClassIcon } from './ServantGrid'
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
+import { VIRTUAL_ATK, virtualCeSpec } from '../engine/search'
+import type { CeSpec, Effect } from '../engine/types'
 import { McSkills } from './McSkills'
 import { LimitStars } from './LimitStars'
 import starOn from '../assets/star-on.png'
@@ -28,11 +30,24 @@ import type { PickSource } from './SlotPicker'
 import { Face, useAsync, NumberInput } from './common'
 
 interface SavedCe {
+  /** 0 = 仮想礼装（virtual を見る） */
   equipId: number
+  /** 仮想礼装：NP だけ・ATK だけ・両方・自由（ATK・開始時 NP・主な強化を自分で入れる） */
+  virtual?: VirtualCe
   mlb: boolean
   /** 凸数。無い保存分は mlb なら 4、そうでなければ 0 */
   limit?: number
   level?: number
+}
+interface VirtualCe {
+  kind: 'np' | 'atk' | 'both' | 'free'
+  atk: number
+  /** 開始時 NP（%） */
+  np: number
+  /** 自由：攻撃力アップ・カード性能アップ（全色）・宝具威力アップ（%） */
+  atkUp?: number
+  cardUp?: number
+  npUp?: number
 }
 interface SavedMember {
   /** 編成の枠（0〜2 = 前衛、3〜5 = 控え）。空きは詰めない */
@@ -58,9 +73,12 @@ interface Saved {
   reserve?: boolean
   /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
   reuse?: 'move' | 'undo' | 'undoSameWave'
+  /** このタブのクラススコア（無ければ所持データの設定を使う） */
+  classBoards?: number[]
+  classLocked?: number[]
 }
 
-const KEY = 'sheba:qcalc:v1'
+const KEY = 'sheba:qcalc:v1' // 旧：タブ導入前の保存（読み込みだけ）
 const MAX_MEMBERS = 6
 const SLOT_LABEL = ['前衛1', '前衛2', '前衛3', '控え1', '控え2', '控え3']
 const bySlot = (list: SavedMember[]) => [...list].sort((a, b) => a.slot - b.slot)
@@ -87,6 +105,24 @@ function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
   }).flat()
 }
 
+const VIRTUAL_LABEL = { np: 'NPのみ', atk: 'ATKのみ', both: 'NPとATKのみ', free: '自由' } as const
+
+/** 仮想礼装を計算用の礼装にする（自由は、ATK・開始時 NP に加えて攻撃力・カード性能・宝具威力アップを持つ） */
+function virtualToSpec(v: VirtualCe): CeSpec {
+  const base = virtualCeSpec(v.kind === 'free' ? 'both' : v.kind, v.kind === 'np' ? 0 : v.atk, v.kind === 'atk' ? 0 : Math.round(v.np * 100))
+  if (v.kind !== 'free') return base
+  const buff = (buffType: string, pct?: number): Effect[] =>
+    pct
+      ? [{ kind: 'buff', target: 'self', buffType, value: Math.round(pct * 10), turn: -1, count: -1, rate: 1000, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [] }]
+      : []
+  return {
+    ...base,
+    key: `${base.key}:${v.atkUp ?? 0}:${v.cardUp ?? 0}:${v.npUp ?? 0}`,
+    name: '仮想礼装（自由）',
+    effects: [...base.effects, ...buff('upAtk', v.atkUp), ...buff('upCommandall', v.cardUp), ...buff('upNpdamage', v.npUp)],
+  }
+}
+
 const pct = (g: number) => `${Math.floor(g / 100)}%`
 
 /** 左に敵、右に詳細を並べられる幅（PC） */
@@ -102,14 +138,86 @@ function useWide(): boolean {
   )
 }
 
+const TABS_KEY = 'sheba:qcalc:tabs:v1'
+interface Tabs {
+  list: Saved[]
+  idx: number
+}
+function loadTabs(): Tabs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TABS_KEY) ?? 'null')
+    if (raw && Array.isArray(raw.list) && raw.list.length) {
+      const list = (raw.list as Saved[]).map((r) => {
+        const members = bySlot(((r.members ?? []) as SavedMember[]).map((m, i) => ({ ...m, slot: m.slot ?? i })))
+        return { ...r, members } as Saved
+      })
+      return { list, idx: Math.min(Math.max(0, raw.idx ?? 0), list.length - 1) }
+    }
+  } catch {
+    /* 壊れていたら初期値 */
+  }
+  return { list: [load()], idx: 0 }
+}
+
+/** クエスト計算：タブごとに編成と手順を持つ */
 export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
-  const [saved, setSaved] = useState<Saved>(load)
+  const [tabs, setTabs] = useState<Tabs>(loadTabs)
+  useEffect(() => localStorage.setItem(TABS_KEY, JSON.stringify(tabs)), [tabs])
+  const idx = Math.min(tabs.idx, tabs.list.length - 1)
+  const setSaved = (fn: (s: Saved) => Saved) =>
+    setTabs((t) => {
+      const i = Math.min(t.idx, t.list.length - 1)
+      return { ...t, list: t.list.map((x, k) => (k === i ? fn(x) : x)) }
+    })
+  const empty = (): Saved => ({ quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true })
+  return (
+    <div>
+      <nav className="calc-tabbar">
+        {tabs.list.map((_, i) => (
+          <button key={i} className={idx === i ? 'on' : ''} onClick={() => setTabs((t) => ({ ...t, idx: i }))}>
+            タブ{i + 1}
+          </button>
+        ))}
+        <button className="calc-tab-add" aria-label="タブを追加" title="タブを追加" onClick={() => setTabs((t) => ({ list: [...t.list, empty()], idx: t.list.length }))}>
+          ＋
+        </button>
+        {tabs.list.length > 1 && (
+          <button
+            className="calc-tab-add"
+            aria-label="このタブを削除"
+            title="このタブを削除"
+            onClick={() => window.confirm(`タブ${idx + 1}（編成と手順）を削除しますか？`) && setTabs((t) => ({ list: t.list.filter((_, k) => k !== idx), idx: Math.max(0, Math.min(idx, t.list.length - 2)) }))}
+          >
+            ×
+          </button>
+        )}
+      </nav>
+      <QuestCalcTab key={idx} saved={tabs.list[idx]} setSaved={setSaved} state={state} update={update} />
+    </div>
+  )
+}
+
+function QuestCalcTab({
+  saved,
+  setSaved,
+  state: appState,
+  update,
+}: {
+  saved: Saved
+  setSaved: (fn: (s: Saved) => Saved) => void
+  state: AppState
+  update: (fn: (s: AppState) => AppState) => void
+}) {
+  // このタブのクラススコアを、所持データの設定に重ねて使う
+  const state = useMemo(
+    () => ({ ...appState, classBoards: saved.classBoards ?? appState.classBoards, classLocked: saved.classLocked ?? appState.classLocked }),
+    [appState, saved.classBoards, saved.classLocked],
+  )
   /** クエストを選ぶポップアップ（開いたときのクエストを覚えておき、別のを選んだら閉じる） */
   const [questPicking, setQuestPicking] = useState<string | null>(null)
   const questRef = state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
   if (questPicking !== null && questPicking !== questRef) setQuestPicking(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(saved)), [saved])
 
   const questKey = state.customWaves?.length ? `custom:${JSON.stringify(state.customWaves)}` : state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
   const quest = useAsync(async () => ({ key: questKey, quest: await loadQuest(state) }), [questKey])
@@ -130,8 +238,9 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
     return saved.members.map((m) => {
       const b = d.basics.get(m.entry.svtId)
       const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.support, boards, b?.face)
-      const equip = m.ce ? d.equips.get(m.ce.equipId) : undefined
-      return { uid: m.entry.uid, spec, ce: equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null, front: m.slot < 3 }
+      const equip = m.ce && !m.ce.virtual ? d.equips.get(m.ce.equipId) : undefined
+      const ce = m.ce?.virtual ? virtualToSpec(m.ce.virtual) : equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null
+      return { uid: m.entry.uid, spec, ce, front: m.slot < 3 }
     })
   }, [base.data, svts.data, saved.members, state])
 
@@ -147,6 +256,7 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
     allowCrit: true,
     allowStar: true,
     allowInstantDeath: true,
+    allowSupportSwapIn: true,
     overkillOnKillingHit: state.settings.overkillOnKillingHit,
     randomRate: saved.rate,
   })
@@ -328,6 +438,20 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
             }}
             onRemove={() => setTurns((list) => list.filter((_, k) => k !== i))}
             canUndo={(actor, slot) => findUse(i, actor, slot) !== null}
+            onMoveStep={(kind, index, toId) =>
+              setTurns((list) => {
+                const to = list.find((t) => t.id === toId)
+                const from = list[i]
+                if (!to) return list
+                if (kind === 'cards') {
+                  if (to.cards.length >= 3) return list
+                  const card = from.cards[index]
+                  return list.map((t) => (t === from ? { ...t, cards: t.cards.filter((_, k) => k !== index) } : t === to ? { ...t, cards: [...t.cards, card] } : t))
+                }
+                const skill = { ...from.skills[index], enemy: to.target }
+                return list.map((t) => (t === from ? { ...t, skills: t.skills.filter((_, k) => k !== index) } : t === to ? { ...t, skills: [...t.skills, skill] } : t))
+              })
+            }
             onUndo={(actor, slot) => {
               const at = findUse(i, actor, slot)
               if (at) setTurns((list) => list.map((t, k) => (k === at.turn ? { ...t, skills: t.skills.filter((_, j) => j !== at.skill) } : t)))
@@ -359,6 +483,56 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
                 <small className="muted">後のターンで使う予定（薄い表示）のスキルを押したときも、「このターンで使う」なら CT が足りない方の使用を削除します。</small>
               </span>
             </label>
+            <div className="qc-class-score">
+              <b>クラススコア（このタブだけ）</b>
+              <small className="muted">
+                {saved.classBoards ? 'このタブ専用の設定です。' : '今は所持データ（マスタータブ）の設定を使っています。'}
+                チェックを入れたクラスは全マス解放として扱います。
+              </small>
+              {saved.classBoards && (
+                <button className="mini" onClick={() => setSaved((s) => ({ ...s, classBoards: undefined, classLocked: undefined }))}>
+                  所持データの設定に戻す
+                </button>
+              )}
+              <div className="grid-list">
+                {base.data?.boards
+                  .filter((b) => b.id < 10000)
+                  .map((b) => {
+                    const on = state.classBoards.includes(b.id)
+                    const locked = state.classLocked ?? []
+                    const edit = (p: { classBoards?: number[]; classLocked?: number[] }) =>
+                      setSaved((s) => ({ ...s, classBoards: s.classBoards ?? state.classBoards, classLocked: s.classLocked ?? state.classLocked ?? [], ...p }))
+                    return (
+                      <label key={b.id} className="grid-item">
+                        <span className="mc-label">
+                          <input type="checkbox" checked={on} onChange={(ev) => edit({ classBoards: ev.target.checked ? [...state.classBoards, b.id] : state.classBoards.filter((x) => x !== b.id) })} />
+                          <span className="board-icons">
+                            {b.classes.filter((c) => CLASS_ICON_ID[c.className]).map((c) => (
+                              <ClassIcon key={c.className} className={c.className} size={b.classes.length > 1 ? 22 : 30} />
+                            ))}
+                          </span>
+                          {b.name}
+                        </span>
+                        {on && (
+                          <details className="small">
+                            <summary>マスを選ぶ（{b.squares.filter((q) => !locked.includes(q.id)).length}/{b.squares.length}）</summary>
+                            {b.squares.map((q) => (
+                              <label key={q.id} style={{ display: 'block' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={!locked.includes(q.id)}
+                                  onChange={(ev) => edit({ classLocked: ev.target.checked ? locked.filter((x) => x !== q.id) : [...locked, q.id] })}
+                                />
+                                {q.targetSkill.name}
+                              </label>
+                            ))}
+                          </details>
+                        )}
+                      </label>
+                    )
+                  })}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -406,6 +580,19 @@ function Party({
   const [picking, setPicking] = useState<string | number | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
+  /** 礼装の複製元（複製先の礼装枠をタップする待ち） */
+  const [copyFrom, setCopyFrom] = useState<string | null>(null)
+  /** 礼装枠のタップ：複製待ちなら複製、そうでなければ礼装を選ぶ */
+  const ceTap = (m: SavedMember) => {
+    const src = copyFrom ? saved.members.find((x) => x.entry.uid === copyFrom) : undefined
+    if (src && src.entry.uid !== m.entry.uid) {
+      patchMember(m.entry.uid, (x) => ({ ...x, ce: src.ce && { ...src.ce, virtual: src.ce.virtual && { ...src.ce.virtual } } }))
+      setCopyFrom(null)
+    } else {
+      setCopyFrom(null)
+      setCePicking(m.entry.uid)
+    }
+  }
   const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
 
   const pick = (b: BasicServant, source: PickSource, registered?: ServantEntry) => {
@@ -435,12 +622,14 @@ function Party({
     setCePicking(null)
   }
   /** ドラッグで入れ替える（from / to は枠の番号）：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
-  const drop = (kind: DragKind, from: number, to: number) =>
+  const drop = (kind: DragKind, from: number, to: number, copy: boolean) =>
     setSaved((s) => {
       const a = s.members.find((m) => m.slot === from)
       const b = s.members.find((m) => m.slot === to)
       if (!a || from === to) return s
       const members = s.members.map((m) => {
+        // Ctrl / Alt / Shift を押したまま礼装をドロップすると、複製（元の礼装は残る）
+        if (kind === 'ce' && copy) return b && m === b ? { ...m, ce: a.ce && { ...a.ce, virtual: a.ce.virtual && { ...a.ce.virtual } } } : m
         if (kind === 'ce') return b && m === a ? { ...m, ce: b.ce } : b && m === b ? { ...m, ce: a.ce } : m
         return m === a ? { ...m, slot: to } : m === b ? { ...m, slot: from } : m
       })
@@ -453,6 +642,34 @@ function Party({
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
   /** 装備中の礼装の凸数とレベル */
   const ceInputs = (m: SavedMember) => {
+    const v = m.ce?.virtual
+    if (v) {
+      const set = (p: Partial<VirtualCe>) => patchMember(m.entry.uid, (x) => ({ ...x, ce: x.ce && { ...x.ce, virtual: { ...v, ...p } } }))
+      return (
+        <div className="qc-ce-row">
+          <span className="muted">仮想礼装（{VIRTUAL_LABEL[v.kind]}）</span>
+          {v.kind !== 'np' && (
+            <label>
+              ATK
+              <NumberInput value={v.atk} min={0} max={VIRTUAL_ATK} width={60} title="仮想礼装の ATK" onChange={(n) => set({ atk: n })} />
+            </label>
+          )}
+          {v.kind !== 'atk' && (
+            <label>
+              開始NP
+              <NumberInput value={v.np} min={0} max={100} width={52} title="開始時の NP（%）" onChange={(n) => set({ np: n })} />%
+            </label>
+          )}
+          {v.kind === 'free' &&
+            ([['atkUp', '攻撃力'], ['cardUp', 'カード性能'], ['npUp', '宝具威力']] as const).map(([k, l]) => (
+              <label key={k}>
+                {l}
+                <NumberInput value={v[k] ?? 0} min={0} max={400} width={52} title={`${l}アップ（%）`} onChange={(n) => set({ [k]: n })} />%
+              </label>
+            ))}
+        </div>
+      )
+    }
     const e = equip(m.ce)
     if (!m.ce || !e) return null
     const caps = ceLevelCaps(e)
@@ -482,12 +699,22 @@ function Party({
           <input type="checkbox" checked={m.support} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, support: ev.target.checked }))} />
           サポート
         </label>
+        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
+          <input type="checkbox" checked={!!m.entry.grand} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, grand: ev.target.checked } }))} />
+          グランド
+        </label>
+        {m.ce && (
+          <button className={`mini ${copyFrom === m.entry.uid ? 'active' : ''}`} data-tip="この礼装を別の騎にも付ける（複製先の礼装枠をタップ。礼装をドラッグするとき Ctrl / Alt / Shift を押しても複製）" onClick={() => setCopyFrom((c) => (c === m.entry.uid ? null : m.entry.uid))}>
+            礼装を複製
+          </button>
+        )}
         {!side && (
           <button className="mini" onClick={() => setOpen(null)}>
             閉じる
           </button>
         )}
       </div>
+      {copyFrom === m.entry.uid && <small className="muted">複製先の礼装枠をタップしてください（もう一度「礼装を複製」で中止）。</small>}
       <ServantFields
         entry={m.entry}
         servant={basic(m.entry.svtId)}
@@ -499,8 +726,8 @@ function Party({
         onFaceClick={() => setPicking(m.entry.uid)}
         underFace={
           <span className="ce-wrap">
-            <button className="qc-ce" data-tip={equip(m.ce)?.name ?? '概念礼装を選ぶ'} onClick={() => setCePicking(m.entry.uid)}>
-              {equip(m.ce)?.face ? <img className="ce-img" src={equip(m.ce)!.face} alt={equip(m.ce)!.name} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
+            <button className="qc-ce" data-tip={equip(m.ce)?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} onClick={() => ceTap(m)}>
+              {equip(m.ce)?.face ? <img className="ce-img" src={equip(m.ce)!.face} alt={equip(m.ce)!.name} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
             </button>
             {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
           </span>
@@ -555,8 +782,8 @@ function Party({
                           ×
                         </button>
                         <div className="ce-wrap">
-                          <button className="qc-ce" data-tip={e?.name ?? '概念礼装を選ぶ'} {...handlers('ce', i, e?.face)} onClick={() => !moved() && setCePicking(m.entry.uid)}>
-                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce ? '礼装' : '礼装なし'}</span>}
+                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && ceTap(m)}>
+                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
                           {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
                         </div>
@@ -637,6 +864,7 @@ function Party({
           onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
           onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
           onNone={() => setCe(null)}
+          onPickVirtual={(kind) => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } })}
           onClose={() => setCePicking(null)}
         />
       )}
@@ -703,7 +931,7 @@ interface Drag {
 }
 
 /** 指・マウスのドラッグで枠を入れ替える。少し動かすまではドラッグにせず、タップはそのまま押せる */
-function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number) => void) {
+function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number, copy: boolean) => void) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const start = useRef<{ x: number; y: number; dragging: boolean; over: number | null } | null>(null)
   const dragged = useRef(false)
@@ -731,9 +959,9 @@ function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number) => void)
       p.over = slotAt(ev.clientX, ev.clientY)
       setDrag({ kind, from, over: p.over, image, x: ev.clientX, y: ev.clientY })
     },
-    onPointerUp: () => {
+    onPointerUp: (ev: PointerEvent<HTMLElement>) => {
       const p = start.current
-      if (p?.dragging && p.over !== null) onDrop(kind, from, p.over)
+      if (p?.dragging && p.over !== null) onDrop(kind, from, p.over, ev.ctrlKey || ev.altKey || ev.shiftKey)
       end()
     },
     onPointerCancel: end,
@@ -750,7 +978,7 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
 }
 
 /** 手順の行をドラッグして並べ替える。ボタンやチェックの上からは始めない */
-function useListDrag(onMove: (from: number, to: number) => void) {
+function useListDrag(onMove: (from: number, to: number) => void, onOutside?: (from: number, x: number, y: number) => boolean) {
   const [state, setState] = useState<{ from: number; over: number; dx: number; dy: number; shift: number; settle?: boolean } | null>(null)
   const start = useRef<{ from: number; x: number; y: number; over: number; dragging: boolean; rects: DOMRect[] } | null>(null)
   const busy = useRef(false)
@@ -792,6 +1020,8 @@ function useListDrag(onMove: (from: number, to: number) => void) {
         const p = start.current
         start.current = null
         if (!p?.dragging) return setState(null)
+        // 別のターンの手順の上で離したら、そのターンへ移す
+        if (onOutside?.(p.from, ev.clientX, ev.clientY)) return setState(null)
         const z = p.rects[p.from].height / ev.currentTarget.offsetHeight || 1
         // 空けた場所へ滑り込ませてから、並びを入れ替える
         const me = p.rects[p.from]
@@ -846,7 +1076,10 @@ function TurnView({
   onRemove,
   canUndo,
   onUndo,
+  onMoveStep,
 }: {
+  /** 手順の行を別のターンへ移す（kind = スキル / カード、index = そのターンでの位置、toId = 移し先のターン） */
+  onMoveStep: (kind: 'skills' | 'cards', index: number, toId: string) => void
   wide: boolean
   ignoreNp: boolean
   showBuffs: boolean
@@ -872,6 +1105,25 @@ function TurnView({
   onUndo: (actor: string | 'mc', slot: number) => void
 }) {
   const [choosing, setChoosing] = useState<Choosing | null>(null)
+  /** カードの右クリックメニュー：add = 札を足す、replace = 手順のこの札を選び直す */
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; replace?: number; crit: boolean } | null>(null)
+  useEffect(() => {
+    if (!cardMenu) return
+    const close = () => setCardMenu(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('keydown', key)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [cardMenu])
+  const openCardMenu = (ev: { preventDefault: () => void; clientX: number; clientY: number }, replace?: number, crit = false) => {
+    ev.preventDefault()
+    setCardMenu({ x: ev.clientX, y: ev.clientY, replace, crit })
+  }
   const row = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = row.current
@@ -981,11 +1233,12 @@ function TurnView({
           data-tip={u.np.tip}
           disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0}
           onClick={() => addCard({ actor: uid, card: 'np' })}
+          onContextMenu={(ev) => openCardMenu(ev)}
         >
           宝
         </button>
         {deck.map(({ card, k }) => (
-          <button key={`${card}${k}`} className={`qc-card ${card} ${taken(card).has(k) ? 'used' : ''}`} disabled={full || taken(card).has(k)} onClick={() => addCard({ actor: uid, card, k })}>
+          <button key={`${card}${k}`} className={`qc-card ${card} ${taken(card).has(k) ? 'used' : ''}`} disabled={full || taken(card).has(k)} onClick={() => addCard({ actor: uid, card, k })} onContextMenu={(ev) => openCardMenu(ev)}>
             {CARD_NAME[card]}
           </button>
         ))}
@@ -1002,10 +1255,22 @@ function TurnView({
   const extra = r.attacks.find((a) => a.card === 'extra')
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
 
-  const sortSkills = useListDrag((from, to) => onChange((t) => ({ ...t, skills: moveItem(t.skills, from, to) })))
-  const sortCards = useListDrag((from, to) => onChange((t) => ({ ...t, cards: moveItem(t.cards, from, to) })))
+  /** 離した位置にある別ターンの手順欄（data-seq-turn）を探す */
+  const turnAt = (x: number, y: number) => {
+    const el = document.elementsFromPoint(x, y).find((e) => e.closest('[data-seq-turn]'))?.closest('[data-seq-turn]')
+    const id = el?.getAttribute('data-seq-turn')
+    return id && id !== turn.id ? id : null
+  }
+  const outside = (kind: 'skills' | 'cards') => (from: number, x: number, y: number) => {
+    const id = turnAt(x, y)
+    if (!id) return false
+    onMoveStep(kind, from, id)
+    return true
+  }
+  const sortSkills = useListDrag((from, to) => onChange((t) => ({ ...t, skills: moveItem(t.skills, from, to) })), outside('skills'))
+  const sortCards = useListDrag((from, to) => onChange((t) => ({ ...t, cards: moveItem(t.cards, from, to) })), outside('cards'))
   const steps = (
-    <div className="qc-seq">
+    <div className="qc-seq" data-seq-turn={turn.id}>
       <span className="qc-seq-head">
         <small className="muted">手順</small>
         <button className="mini danger" disabled={!turn.skills.length && !turn.cards.length} onClick={() => onChange((t) => ({ ...t, skills: [], cards: [] }))}>
@@ -1050,7 +1315,7 @@ function TurnView({
       {picked.map((p, i) => {
         const color = p.c.card === 'np' ? (byUid.get(p.c.actor)?.spec.np.card ?? 'arts') : p.c.card
         return (
-          <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)}>
+          <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)} onContextMenu={(ev) => openCardMenu(ev, i, !!p.c.crit)} data-tip="右クリックでカードを選び直す">
             <span className="qc-no">{turn.skills.length + i + 1}</span>
             {face(p.c.actor, 28)}
             <b>
@@ -1249,8 +1514,7 @@ function TurnView({
                         key={m.uid}
                         className={choosing.sub === m.uid ? 'on' : ''}
                         aria-pressed={choosing.sub === m.uid}
-                        disabled={m.spec.isSupport}
-                        data-tip={m.spec.isSupport ? '控えのサポートは出せません' : m.spec.name}
+                        data-tip={m.spec.name}
                         onClick={() => setChoosing({ ...choosing, sub: m.uid })}
                       >
                         {face(m.uid, 40)}
@@ -1282,6 +1546,45 @@ function TurnView({
       {!wide && steps}
 
       {!wide && enemyList}
+
+      {cardMenu &&
+        createPortal(
+          <>
+            <div className="qc-menu-back" onClick={() => setCardMenu(null)} onContextMenu={(ev) => { ev.preventDefault(); setCardMenu(null) }} />
+            <div className="qc-card-menu" role="menu" style={{ left: Math.min(cardMenu.x, window.innerWidth - 230), top: Math.min(cardMenu.y, window.innerHeight - 40 - 46 * r.front.length) }}>
+              <div className="qc-row">
+                <b>{cardMenu.replace === undefined ? 'カードを足す' : 'カードを選び直す'}</b>
+                <label>
+                  <input type="checkbox" checked={cardMenu.crit} onChange={(ev) => setCardMenu({ ...cardMenu, crit: ev.target.checked })} />
+                  クリティカル
+                </label>
+              </div>
+              {r.front.map((uid) => {
+                const u = byUid.get(uid)!.spec
+                const pick = (card: QcCard['card']) => {
+                  const c: QcCard = { actor: uid, card, ...(card !== 'np' && cardMenu.crit ? { crit: true } : {}) }
+                  if (cardMenu.replace === undefined) addCard(c)
+                  else onChange((t) => ({ ...t, cards: t.cards.map((x, k) => (k === cardMenu.replace ? c : x)) }))
+                  setCardMenu(null)
+                }
+                return (
+                  <div key={uid} className="qc-row">
+                    {face(uid, 36)}
+                    <button className={`qc-card np ${u.np.card}`} onClick={() => pick('np')}>
+                      宝
+                    </button>
+                    {(['buster', 'arts', 'quick'] as const).map((card) => (
+                      <button key={card} className={`qc-card ${card}`} disabled={!u.cards.includes(card)} onClick={() => pick(card)}>
+                        {CARD_NAME[card]}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+          </>,
+          document.body,
+        )}
 
 
       {r.attacks.length > 0 && (

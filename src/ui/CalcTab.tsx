@@ -49,7 +49,7 @@ const num = (s: string) => {
 function load(): Calc[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (Array.isArray(raw) && raw.length === 4) return raw.map((c) => ({ ...EMPTY, ...c }))
+    if (Array.isArray(raw) && raw.length >= 1) return raw.map((c) => ({ ...EMPTY, ...c }))
   } catch {
     /* 保存が壊れていたら初期値 */
   }
@@ -108,7 +108,7 @@ export function CalcTab({ state, update }: { state: AppState; update: (fn: (s: A
 function SingleCalc({ state }: { state: AppState }) {
   const [calcs, setCalcs] = useState<Calc[]>(load)
   const [idx, setIdx] = useState(0)
-  const c = calcs[idx]
+  const c = calcs[Math.min(idx, calcs.length - 1)]
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(calcs)), [calcs])
   const set = (p: Partial<Calc>) => setCalcs((l) => l.map((x, i) => (i === idx ? { ...x, ...p } : x)))
 
@@ -228,6 +228,23 @@ function SingleCalc({ state }: { state: AppState }) {
             {x.face ? <Face src={x.face} size={20} /> : null} タブ{i + 1}
           </button>
         ))}
+        <button className="calc-tab-add" aria-label="タブを追加" title="タブを追加" onClick={() => { setCalcs((l) => [...l, { ...EMPTY }]); setIdx(calcs.length) }}>
+          ＋
+        </button>
+        {calcs.length > 1 && (
+          <button
+            className="calc-tab-add"
+            aria-label="このタブを削除"
+            title="このタブを削除"
+            onClick={() => {
+              if (!window.confirm(`タブ${idx + 1}を削除しますか？`)) return
+              setCalcs((l) => l.filter((_, i) => i !== idx))
+              setIdx((i) => Math.max(0, Math.min(i, calcs.length - 2)))
+            }}
+          >
+            ×
+          </button>
+        )}
       </nav>
       <section className="section calc">
         <div className="calc-svt">

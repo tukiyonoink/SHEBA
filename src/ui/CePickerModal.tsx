@@ -23,6 +23,7 @@ export function CePickerModal({
   ownedSvts,
   defaults = DEFAULT_ADD,
   onDefaults,
+  onPickVirtual,
 }: {
   defaults?: AddDefaults
   /** 渡すと、選んだときの凸とレベルの既定を変えられる（渡さなければ完凸・最大レベル扱い） */
@@ -38,6 +39,8 @@ export function CePickerModal({
   onClose: () => void
   /** 所持サーヴァント（絆礼装はその持ち主のものを先に並べる） */
   ownedSvts?: Set<number>
+  /** 渡すと、実在しない仮想礼装（NP のみ・ATK のみ・NP と ATK・自由）を一番上に出す */
+  onPickVirtual?: (kind: 'np' | 'atk' | 'both' | 'free') => void
 }) {
   const { data, loading, error } = useAsync(getEquips, [])
   const [q, setQ] = useState('')
@@ -112,6 +115,23 @@ export function CePickerModal({
           <button onClick={onClose}>閉じる</button>
         </div>
         <div className="svt-grid-wrap">
+          {onPickVirtual && (
+            <div className="chips ce-virtual">
+              <span className="muted">仮想礼装</span>
+              {(
+                [
+                  ['np', 'NPのみ'],
+                  ['atk', 'ATKのみ'],
+                  ['both', 'NPとATKのみ'],
+                  ['free', '自由'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} className="chip" onClick={() => onPickVirtual(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
           {(owned || onNone) && (
             <div className="chips">
               {owned && (

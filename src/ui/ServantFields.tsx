@@ -102,10 +102,12 @@ export function ServantFields({
           <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
         </label>
       )}
-      <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
-        <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
-        グランド
-      </label>
+      {!icons && (
+        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
+          <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
+          グランド
+        </label>
+      )}
     </>
   )
   return (
