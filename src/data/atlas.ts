@@ -34,7 +34,7 @@ export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, Fre
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 23
+const CACHE_VERSION = 24
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -292,6 +292,7 @@ export const getQuestPhase = (questId: number, phase: number) =>
           hp: e.hp,
           deathRate: e.deathRate,
           lv: e.lv,
+          roleType: e.roleType,
           svt: { id: e.svt.id, name: e.svt.name, className: e.svt.className, attribute: e.svt.attribute, face: e.svt.face },
           traits: e.traits,
           serverMod: e.serverMod,

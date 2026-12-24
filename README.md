@@ -54,6 +54,10 @@
 - ダメージ式・NP 獲得式は、実機と照合済みの値（Chaldea のテストケース）と一致することを確認済みです（`src/engine/__tests__/formula.test.ts`）。
   ただし敵側の特殊な補正やバフの上限値など、検証していない部分もあります。ギリギリの結果は余裕（%）を見て判断してください。
 
+## フォント
+
+画面の文字は M PLUS 1（© The M+ Project Authors）、見出しと宝具名はしっぽり明朝 B1（© The Shippori Mincho Project Authors）を同梱して使っています。どちらも [SIL Open Font License 1.1](https://openfontlicense.org/) です。
+
 ## 開発
 
 ```bash

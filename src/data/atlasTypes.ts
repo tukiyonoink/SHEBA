@@ -163,6 +163,8 @@ export interface QuestEnemy {
   /** 即死率（1000 = 100%） */
   deathRate?: number
   lv: number
+  /** HP ゲージの枠の種類（'servant' はサーヴァントの敵） */
+  roleType?: string
   svt: { id: number; name: string; className: string; attribute: string; face?: string }
   traits: Trait[]
   serverMod: { tdRate: number; tdAttackRate: number; starRate: number }

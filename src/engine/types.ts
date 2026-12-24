@@ -247,6 +247,8 @@ export interface EnemySpec {
   /** スター発生補正（千分率の加算。Atlas の serverMod.starRate） */
   starRate?: number
   face?: string
+  /** 見た目用（手入力の敵には無い） */
+  servant?: boolean
   /** 戦闘開始時から付いている防御系の常時効果（クラススキル等）。手入力の敵には無い */
   passives?: BuffEffect[]
 }

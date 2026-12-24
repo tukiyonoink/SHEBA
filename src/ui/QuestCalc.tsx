@@ -515,6 +515,7 @@ function QuestCalcTab({
             onShown={() => setAdded(null)}
             quest={q}
             turn={turns[i]}
+            turnNo={i + 1}
             no={turns.slice(0, i).filter((t) => t.wave === turns[i].wave).length + 1}
             count={turns.filter((t) => t.wave === turns[i].wave).length}
             result={r}
@@ -1186,7 +1187,10 @@ function FitLine({ className, children }: { className: string; children: ReactNo
     const el = ref.current
     if (!el) return
     const fit = () => {
-      el.style.fontSize = ''
+      el.style.fontSize = el.style.width = el.style.transform = ''
+      if (el.scrollWidth <= el.clientWidth) return
+      el.style.width = '111.1%'
+      el.style.transform = 'scaleX(0.9)'
       // 丸めで少しはみ出すことがあるので、収まるまで繰り返す
       for (let i = 0; i < 3 && el.scrollWidth > el.clientWidth && el.clientWidth > 0; i++)
         el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth - 0.1}px`
@@ -1216,6 +1220,7 @@ function TurnView({
   quest,
   turn,
   no,
+  turnNo,
   count,
   result: r,
   members,
@@ -1250,6 +1255,8 @@ function TurnView({
   quest: QuestSpec
   turn: QcTurn
   no: number
+  /** 戦闘の最初から数えたターン */
+  turnNo: number
   count: number
   result: QcTurnResult
   members: QcMember[]
@@ -1565,28 +1572,66 @@ function TurnView({
     )
   }
 
+  // 敵の表示はゲームの画面に合わせる：菱形のクラスアイコン・名前・HP バー、上に BATTLE / ENEMY / TURN
   const enemyList = (
-    <div className="qc-enemies">
-      {enemies.map((e, i) => {
-        const s = r.enemies[i]
-        return (
-          <button key={i} className={`qc-enemy ${r.target === i ? 'on' : ''} ${s.active ? '' : 'reserve'}`} onClick={() => onChange((t) => ({ ...t, target: i }))}>
-            <span className="qc-enemy-head">
-              <ClassIcon className={e.className} size={30} />
-              <span className="qc-name">{e.name}</span>
-            </span>
-            <span className="qc-bar">
-              <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
-              <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
-              <b>{s.hpAfter <= 0 ? '撃破' : s.hpAfter.toLocaleString()}</b>
-            </span>
-            <small className="muted">/ {e.hp.toLocaleString()}</small>
-            <Face src={e.face} size={44} />
-            {!s.active && <small className="muted">控え</small>}
-            {buffList(r.enemyBuffs[i] ?? [])}
-          </button>
-        )
-      })}
+    <div className="qc-enemy-area">
+      <dl className="qc-battle">
+        <div>
+          <dt className="bt-battle">BATTLE</dt>
+          <dd>
+            {turn.wave + 1}/{quest.waves.length}
+          </dd>
+        </div>
+        <div>
+          <dt className="bt-enemy">ENEMY</dt>
+          <dd>残り{r.enemies.filter((s) => s.hpAfter > 0).length}体</dd>
+        </div>
+        <div>
+          <dt className="bt-turn">TURN</dt>
+          <dd>{turnNo}ターン</dd>
+        </div>
+      </dl>
+      <div className="qc-enemies">
+        {enemies.map((e, i) => {
+          const s = r.enemies[i]
+          const target = r.target === i
+          const dead = s.hpAfter <= 0
+          return (
+            <button
+              key={i}
+              className={`qc-enemy ${target ? 'on' : ''} ${s.active ? '' : 'reserve'} ${dead ? 'down' : ''}`}
+              aria-pressed={target}
+              onClick={() => onChange((t) => ({ ...t, target: i }))}
+            >
+              <span className="qc-enemy-mark">
+                <span className="qc-diamond">
+                  <ClassIcon className={e.className} size={28} />
+                </span>
+                <span className="qc-class">{e.className.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()}</span>
+                {e.servant && <span className="qc-servant">SERVANT</span>}
+                {target && <span className="qc-target">TARGET</span>}
+              </span>
+              <span className="qc-enemy-body">
+                <span className="qc-enemy-head">
+                  <span className="qc-name">{e.name}</span>
+                </span>
+                <span className="qc-bar">
+                  <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
+                  <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+                  <b>{dead ? '撃破' : s.hpAfter.toLocaleString()}</b>
+                </span>
+                <span className="qc-enemy-sub">
+                  <Face src={e.face} size={28} />
+                  <small>
+                    {!s.active && '控え '}/ {e.hp.toLocaleString()}
+                  </small>
+                </span>
+              </span>
+              {buffList(r.enemyBuffs[i] ?? [])}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 

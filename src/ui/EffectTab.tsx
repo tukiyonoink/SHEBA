@@ -164,7 +164,7 @@ export function EffectTab({ state }: { state: AppState }) {
                     <td>
                       {rows.map(({ row: r, hit }, i) => (
                         <div key={i} className="effect-skill">
-                          <strong>
+                          <strong className={r.k === 1 ? 'np-title' : ''}>
                             【{r.c && <span className={`c-${r.c[0]}`}>{NP_CARD_LABEL[r.c]} </span>}
                             {r.n}】
                           </strong>

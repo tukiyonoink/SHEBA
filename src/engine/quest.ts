@@ -52,6 +52,7 @@ function enemyFromQuest(e: QuestEnemy): EnemySpec {
     tdRate: e.serverMod?.tdRate ?? 1000,
     ...(e.serverMod?.starRate ? { starRate: e.serverMod.starRate } : {}),
     face: e.svt.face,
+    ...(e.roleType === 'servant' ? { servant: true } : {}),
     ...(passives.length ? { passives } : {}),
   }
 }

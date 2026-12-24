@@ -7,7 +7,7 @@
   --accent: #2f5bd3;
   --accent-soft: #e8eefc;
   --danger: #c23b3b;
-  font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-family: 'M PLUS 1 Variable', system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   color: var(--text);
   background: var(--bg);
   font-size: 15px;
@@ -453,12 +453,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-turn { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 10px; text-align: left; }
 .qc-turn.skipped { opacity: 0.55; }
 .qc-turn h4 { margin: 0 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
-.qc-enemy { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; font-size: 0.75rem; min-width: 0; }
-.qc-enemy.on { border-color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
-.qc-enemy.reserve { border-style: dashed; }
-.qc-enemy b { font-size: 0.9rem; }
-.qc-enemy .dead { color: var(--muted); }
 .qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qc-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
 .qc-bar i { position: absolute; inset: 0 auto 0 0; }
@@ -528,7 +522,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-main { min-width: 0; --foes: 270px; --seq: 140px; }
 .qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
 .qc-wide .qc-head, .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
-.qc-foes .qc-enemies { margin: 4px 0 10px; }
+.qc-foes .qc-enemies { margin: 4px 0 10px; grid-template-columns: minmax(0, 1fr); }
 .qc-side { position: sticky; top: 52px; max-height: calc(100vh / var(--z) - 64px); overflow-y: auto; }
 .qc-side .qc-editor { margin: 6px 0 0; }
 .qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
@@ -543,7 +537,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-ignore { font-size: 0.8rem; max-width: 12em; }
 /* 敵はゲームと同じく右から並べる */
 .qc-enemies { direction: rtl; }
-.qc-enemy { direction: ltr; }
 /* ドラッグ中は元の位置に画像を残さない */
 .qc-party td.qc-src-svt .slot-face, .qc-party td.qc-src-ce .ce-wrap { opacity: 0; }
 .qc-step[data-held] { position: relative; z-index: 60; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
@@ -666,13 +659,6 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-setting { display: flex; gap: 8px; align-items: flex-start; }
 .qc-setting span { display: flex; flex-direction: column; gap: 2px; }
 /* 敵：左にクラスアイコン、右に名前と HP、その下に HP バーと顔 */
-.qc-enemy-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 2px; width: 100%; }
-.qc-enemy-head .class-text { font-size: 0.7rem; writing-mode: vertical-rl; }
-.qc-enemy-head .qc-name, .qc-enemy-head b { text-align: center; line-height: 1.3; font-size: 0.8rem; }
-.qc-enemy { padding: 3px 1px; justify-content: flex-start; }
-.qc-enemy .qc-bar { height: 17px; }
-/* 現在の HP は、バーに重ねて出す（赤い地でも空の地でも読めるように縁を付ける） */
-.qc-enemy .qc-bar b { position: relative; display: block; line-height: 17px; text-align: center; font-size: 0.8rem; white-space: nowrap; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
 /* 付いているバフ・デバフ：付けた騎の顔とスキル画像、その下に名前と値 */
 .qc-buffs { display: flex; flex-direction: column; gap: 3px; width: 100%; font-size: 0.78rem; line-height: 1.3; text-align: left; font-weight: normal; }
 .qc-buff-group { display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
@@ -849,3 +835,48 @@ summary.effect-head { cursor: pointer; }
   .qc-turn.ext .qc-mccol .qc-skills { width: 132px; }
   .qc-turn.ext .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
 }
+
+/* 見出しと宝具名は明朝 */
+h1, h2, .np-title { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 700; }
+.np-title * { font-family: inherit; }
+
+/* クエスト計算の敵：ゲームの画面の上部に合わせた暗い板（明るい表示でも同じ） */
+.qc-enemy-area { margin-bottom: 8px; }
+.qc-battle { margin: 0 0 4px auto; width: min(100%, 190px); font-weight: 800; line-height: 1.35; }
+.qc-battle > div { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; margin-bottom: 1px; background: rgba(32, 36, 48, 0.88); color: #fff; font-size: 0.8rem; }
+.qc-battle dt { letter-spacing: 0.06em; }
+.qc-battle dt.bt-battle { color: #e0b64a; }
+.qc-battle dt.bt-enemy { color: #e0645a; }
+.qc-battle dt.bt-turn { color: #5cc4d6; }
+.qc-battle dd { margin: 0; font-variant-numeric: tabular-nums; }
+.qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.qc-enemy { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: start; align-items: start; column-gap: 3px; row-gap: 3px; min-width: 0; padding: 4px 3px; font-size: 0.75rem; color: #fff; background: linear-gradient(#3a4152, #262b38); border: 1px solid #565d70; border-radius: 8px; text-align: left; }
+/* 並びはゲームと同じく右から、板の中は左から */
+.qc-enemy { direction: ltr; }
+.qc-enemy:hover:not(:disabled) { border-color: #8d95a8; }
+.qc-enemy.on { border-color: #6fc3ff; box-shadow: 0 0 0 2px rgba(111, 195, 255, 0.6); }
+.qc-enemy.reserve { border-style: dashed; }
+.qc-enemy.down .qc-diamond, .qc-enemy.down .qc-enemy-body { opacity: 0.55; }
+.qc-enemy > .qc-buffs { grid-column: 1 / -1; color: var(--text); background: var(--panel); border-radius: 6px; padding: 2px; }
+.qc-enemy-mark { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
+.qc-diamond { display: grid; place-items: center; width: 25px; height: 25px; margin: 5px 0 6px; transform: rotate(45deg); background: #12151d; border: 2px solid #c9ced8; box-sizing: border-box; }
+.qc-diamond .class-icon, .qc-diamond .class-text { transform: rotate(-45deg); flex: none; max-width: none; }
+.qc-diamond .class-text { font-size: 0.55rem; }
+.qc-enemy.on .qc-diamond { border-color: #6fc3ff; box-shadow: 0 0 8px 2px #3f9cff; }
+.qc-class { font-size: 0.5rem; font-weight: 800; white-space: nowrap; letter-spacing: -0.03em; }
+.qc-servant { font-size: 0.5rem; font-weight: 800; color: #f2c94c; }
+.qc-target { margin-top: 2px; font-size: 0.55rem; font-weight: 800; color: #a9dcff; text-shadow: 0 0 4px #3f9cff; }
+.qc-enemy-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.qc-enemy-head { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; text-shadow: 0 0 2px #000; }
+.qc-enemy .qc-bar { height: 17px; border-radius: 2px; border: 1px solid #c8a557; background: #15171f; }
+.qc-enemy .qc-bar i.was { background: rgba(214, 72, 62, 0.45); }
+.qc-enemy .qc-bar i.now { background: linear-gradient(#e0483f, #8f1d1a); }
+.qc-enemy .qc-bar b { position: relative; display: block; line-height: 15px; padding-right: 2px; text-align: right; font-size: 0.82rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
+.qc-enemy-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px; }
+.qc-enemy-sub small { font-size: 0.6rem; color: #b9bfcc; }
+.qc-enemy-sub .face { border-radius: 4px; }
+.qc-foes .qc-enemy { grid-template-columns: 52px minmax(0, 1fr); }
+.qc-foes .qc-class, .qc-foes .qc-servant, .qc-foes .qc-target { font-size: 0.6rem; }
+.qc-foes .qc-name { font-size: 0.85rem; }
+.qc-foes .qc-enemy .qc-bar b { font-size: 0.95rem; }
