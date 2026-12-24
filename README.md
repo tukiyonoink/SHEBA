@@ -54,10 +54,6 @@
 - ダメージ式・NP 獲得式は、実機と照合済みの値（Chaldea のテストケース）と一致することを確認済みです（`src/engine/__tests__/formula.test.ts`）。
   ただし敵側の特殊な補正やバフの上限値など、検証していない部分もあります。ギリギリの結果は余裕（%）を見て判断してください。
 
-## フォント
-
-クエスト計算の敵の名前と HP には、[源暎ラテミン](https://okoneya.jp/font/genei-latin.html)（© おたもん）を Web 用に変換したもの（`SHEBA Enemy`）を同梱しています（[SIL Open Font License 1.1](public/fonts/enemy-font-LICENSE.txt)）。ほかの文字は端末の標準フォントです。作り直すときは `scripts/make-enemy-font.py`。
-
 ## 開発
 
 ```bash

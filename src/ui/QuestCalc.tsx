@@ -1570,7 +1570,7 @@ function TurnView({
     )
   }
 
-  // 敵の表示はゲームの画面に合わせる：菱形のクラスアイコン・名前・HP バー
+  // 敵の表示はゲームの画面に合わせる：クラスアイコン・名前・HP バー
   const enemyList = (
     <div className="qc-enemy-area">
       <div className="qc-enemies">
@@ -1586,10 +1586,7 @@ function TurnView({
               onClick={() => onChange((t) => ({ ...t, target: i }))}
             >
               <span className="qc-enemy-mark">
-                <span className="qc-diamond">
-                  <ClassIcon className={e.className} size={20} />
-                </span>
-                <span className="qc-class">{e.className.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()}</span>
+                <ClassIcon className={e.className} size={26} />
                 {e.servant && <span className="qc-servant">SERVANT</span>}
                 {target && <span className="qc-target">TARGET</span>}
               </span>
@@ -1602,13 +1599,15 @@ function TurnView({
                     <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
                     <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
                   </span>
-                  <b>{dead ? '撃破' : s.hpAfter.toLocaleString()}</b>
+                  {/* 現在 HP と最大 HP を 1 行で、バーの下線に重ねる */}
+                  <FitLine className="qc-hpnum">
+                    <b>{dead ? '撃破' : s.hpAfter.toLocaleString()}</b>
+                    <small>/ {e.hp.toLocaleString()}</small>
+                  </FitLine>
                 </span>
                 <span className="qc-enemy-sub">
                   <Face src={e.face} size={18} />
-                  <small>
-                    {!s.active && '控え '}/ {e.hp.toLocaleString()}
-                  </small>
+                  {!s.active && <small>控え</small>}
                 </span>
               </span>
               {buffList(r.enemyBuffs[i] ?? [])}

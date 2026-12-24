@@ -836,38 +836,40 @@ summary.effect-head { cursor: pointer; }
   .qc-turn.ext .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
 }
 
-/* 敵 1 体ぶん。ゲームの画面に合わせ、菱形に HP バーを差し込み、名前と数字は黒く縁取る。
-   書体は源暎ラテミンから作ったもの（scripts/make-enemy-font.py、public/fonts/ にライセンス） */
-@font-face { font-family: 'SHEBA Enemy'; src: url('./assets/fonts/enemy-base.woff2') format('woff2'); font-display: swap; unicode-range: U+20-24F, U+2000-26FF, U+3000-30FF, U+FF00-FFEF; }
-@font-face { font-family: 'SHEBA Enemy'; src: url('./assets/fonts/enemy-kanji.woff2') format('woff2'); font-display: swap; unicode-range: U+2700-2FFF, U+3100-FAFF, U+20000-2FFFF; }
 /* 並びはゲームと同じく右から、1 体の中は左から。背景はサイトのまま */
 .qc-enemy-area { margin-bottom: 8px; }
 .qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 112px)); justify-content: start; gap: 2px; }
-.qc-enemy { direction: ltr; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-content: start; align-items: start; row-gap: 1px; min-width: 0; padding: 2px 1px; font-size: 0.7rem; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 6px; text-align: left; }
+.qc-enemy { direction: ltr; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-content: start; align-items: start; row-gap: 1px; min-width: 0; padding: 2px 1px; font-size: 0.7rem; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 6px; text-align: left; }
 .qc-enemy:hover:not(:disabled) { border-color: var(--line); }
 .qc-enemy.reserve { border: 1px dashed var(--line); }
-.qc-enemy.down .qc-diamond, .qc-enemy.down .qc-enemy-body { opacity: 0.55; }
+.qc-enemy.down .class-icon, .qc-enemy.down .qc-enemy-body { opacity: 0.55; }
 .qc-enemy > .qc-buffs { grid-column: 1 / -1; }
 .qc-enemy-mark { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
-/* 枠はクラス画像がちょうど収まる大きさ（20px の画像を 19px 角の菱形に入れる） */
-.qc-diamond { display: grid; place-items: center; width: 19px; height: 19px; margin: 6px 0 5px; transform: rotate(45deg); background: #12131a; border: 1px solid #e4e7ee; outline: 1px solid #2b2e37; box-sizing: border-box; }
-.qc-diamond .class-icon, .qc-diamond .class-text { transform: rotate(-45deg); flex: none; max-width: none; }
-.qc-diamond .class-text { font-size: 0.5rem; }
-.qc-enemy.on .qc-diamond { border-color: #bfe6ff; box-shadow: 0 0 3px 2px #6cc4ff, 0 0 7px 3px #2a78e8; }
-.qc-class, .qc-servant, .qc-target { font-family: 'SHEBA Enemy', serif; font-size: 0.45rem; font-weight: 700; white-space: nowrap; color: #fff; text-shadow: -1px 0 0 #14151a, 1px 0 0 #14151a, 0 -1px 0 #14151a, 0 1px 0 #14151a, 0 0 2px #000; }
-.qc-servant { color: #ffd45a; }
+/* アイコン（26px の菱形）の右の角を、HP バーの縦の真ん中に合わせる：名前 14px + バー 16px の半分 - アイコンの半分 = 9px */
+.qc-enemy-mark > .class-icon, .qc-enemy-mark > .class-text { margin-top: 9px; height: 26px; max-width: none; }
+.qc-enemy-mark > .class-text { font-size: 0.5rem; line-height: 26px; white-space: nowrap; }
+.qc-servant, .qc-target { font-size: 0.45rem; font-weight: 700; white-space: nowrap; color: #fff; }
+.qc-servant { color: #ffd45a; text-shadow: -1px 0 0 #14151a, 1px 0 0 #14151a, 0 -1px 0 #14151a, 0 1px 0 #14151a; }
 .qc-target { color: #d5ecff; text-shadow: 0 0 2px #0b3f8a, 0 0 2px #0b3f8a, 0 0 3px #1d6fd6; }
-.qc-enemy-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.qc-enemy-head { display: flex; min-width: 0; padding-left: 3px; line-height: 1.2; }
-.qc-enemy .qc-name { flex: none; width: 100%; max-width: none; text-overflow: clip; min-width: 0; overflow: hidden; white-space: nowrap; transform-origin: left center; font-family: 'SHEBA Enemy', serif; font-size: 0.68rem; color: #fff; text-shadow: -1px -1px 0 #14151a, 1px -1px 0 #14151a, -1px 1px 0 #14151a, 1px 1px 0 #14151a, 0 0 2px #000; }
-.qc-hp { position: relative; display: block; margin-left: -6px; height: 14px; }
-/* 金の枠（右端はとがらせる）の中に、赤黒いゲージ */
-.qc-enemy .qc-bar { position: absolute; inset: 2px 0 3px; height: auto; margin: 0; border: 0; border-radius: 0; background: linear-gradient(#f6e3a4, #b98c3c 45%, #6d4a1c 60%, #d8b462); clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
-.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1px; background: #1c0b0d; clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 0 100%); }
-.qc-enemy .qc-bar i { position: absolute; top: 1px; bottom: 1px; left: 1px; max-width: calc(100% - 2px); clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 0 100%); }
+.qc-enemy-body { display: flex; flex-direction: column; min-width: 0; }
+.qc-enemy-head { display: flex; min-width: 0; height: 14px; padding-left: 3px; }
+.qc-enemy .qc-name { flex: none; width: 100%; max-width: none; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; transform-origin: left center; font-size: 0.68rem; font-weight: 700; line-height: 14px; color: #fff; text-shadow: -1px -1px 0 #14151a, 1px -1px 0 #14151a, -1px 1px 0 #14151a, 1px 1px 0 #14151a, 0 0 2px #000; }
+.qc-hp { position: relative; display: block; margin-left: -3px; height: 25px; }
+/* 金の枠（右端はとがらせる）の中に、赤黒いゲージ。ゲージの右端はまっすぐ */
+.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 0; height: 16px; margin: 0; border: 0; border-radius: 0; background: linear-gradient(#f6e3a4, #b98c3c 45%, #6d4a1c 60%, #d8b462); clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%); }
+.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1.5px; background: #1c0b0d; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
+.qc-enemy .qc-bar i { position: absolute; top: 1.5px; bottom: 1.5px; left: 1.5px; max-width: calc(100% - 8px); }
 .qc-enemy .qc-bar i.was { background: #e8a23c; opacity: 0.55; }
 .qc-enemy .qc-bar i.now { background: linear-gradient(#e2575a, #b01c2a 40%, #6e0a16 70%, #94202a); }
-.qc-hp b { position: absolute; right: 4px; bottom: -1px; font-family: 'SHEBA Enemy', serif; font-size: 0.78rem; font-weight: 700; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; color: #fff; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 2px #000; }
-.qc-enemy-sub { display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding-left: 3px; min-width: 0; }
-.qc-enemy-sub .face { margin-right: auto; border-radius: 3px; flex: none; }
-.qc-enemy-sub small { font-family: 'SHEBA Enemy', serif; font-size: 0.55rem; white-space: nowrap; color: var(--muted); }
+/* 数字の縦の真ん中を、バーの下線（上から 16px）に合わせる */
+.qc-enemy .qc-hpnum { position: absolute; top: 8px; left: 4px; width: calc(100% - 6px); box-sizing: border-box; padding: 0 2px; height: 16px; overflow: hidden; white-space: nowrap; text-align: right; line-height: 16px; transform-origin: left center; color: #fff; font-variant-numeric: tabular-nums; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 2px #000; }
+.qc-hpnum b { font-size: 0.8rem; }
+.qc-hpnum small { margin-left: 2px; font-size: 0.55rem; font-weight: 700; }
+.qc-enemy-sub { display: flex; align-items: center; gap: 2px; padding-left: 3px; min-width: 0; }
+.qc-enemy-sub small { font-size: 0.55rem; white-space: nowrap; color: var(--muted); }
+.qc-enemy-sub .face { border-radius: 3px; flex: none; }
+.qc-enemy-sub small { font-size: 0.55rem; white-space: nowrap; color: var(--muted); }
+/* PC の敵の欄は 1 体ぶんが狭いので、数字を小さめにして詰まりすぎないようにする */
+.qc-foes .qc-hpnum b { font-size: 0.7rem; }
+.qc-foes .qc-hpnum small { font-size: 0.48rem; margin-left: 1px; }
+.qc-foes .qc-enemies { gap: 0; }
