@@ -208,7 +208,6 @@ export const DEFAULT_SETTINGS: Settings = {
 /** グランドサーヴァントに指定したときの ATK の上乗せ */
 export const GRAND_ATK = 1000
 
-/** 聖杯を使わない最大レベル（★5=90, ★4=80, ★3=70, ★2=60, ★1=50） */
 const MAX_LEVEL = [65, 60, 65, 70, 80, 90]
 /** 聖杯を使っていないときの最大レベル（レアリティ順の値はゲームデータの lvMax） */
 export const defaultServantLevel = (rarity?: number) => MAX_LEVEL[rarity ?? -1] ?? 90
