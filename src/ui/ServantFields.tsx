@@ -79,7 +79,7 @@ export function ServantFields({
   /** いまのレベル・フォウ・グランドでの ATK（礼装は含まない） */
   const baseAtk = loaded?.atkGrowth[Math.min(Math.max(e.level, 1), loaded.atkGrowth.length) - 1]
   const atk = baseAtk === undefined ? undefined : baseAtk + e.fou + (e.grand ? GRAND_ATK : 0)
-  const levelPresets = [...new Set([natural, 100, 120].filter((v): v is number => v !== undefined))]
+  const levelPresets = [...new Set([natural, 100, 110, 120].filter((v): v is number => v !== undefined))]
   const presetButtons = () =>
     levelPresets.map((lv) => (
       <button key={lv} className={`mini ${e.level === lv ? 'active' : ''}`} title={lv === natural ? '最終再臨時の上限' : undefined} onClick={() => onPatch({ level: lv })}>

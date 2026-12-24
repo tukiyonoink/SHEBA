@@ -667,11 +667,12 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-setting span { display: flex; flex-direction: column; gap: 2px; }
 /* 敵：左にクラスアイコン、右に名前と HP、その下に HP バーと顔 */
 .qc-enemy-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 2px; width: 100%; }
-.qc-enemy-head .class-icon, .qc-enemy-head .class-text { grid-row: span 2; }
 .qc-enemy-head .class-text { font-size: 0.7rem; writing-mode: vertical-rl; }
 .qc-enemy-head .qc-name, .qc-enemy-head b { text-align: center; line-height: 1.3; font-size: 0.8rem; }
 .qc-enemy { padding: 3px 1px; justify-content: flex-start; }
-.qc-enemy .qc-bar { height: 8px; }
+.qc-enemy .qc-bar { height: 17px; }
+/* 現在の HP は、バーに重ねて出す（赤い地でも空の地でも読めるように縁を付ける） */
+.qc-enemy .qc-bar b { position: relative; display: block; line-height: 17px; text-align: center; font-size: 0.8rem; white-space: nowrap; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
 /* 付いているバフ・デバフ：付けた騎の顔とスキル画像、その下に名前と値 */
 .qc-buffs { display: flex; flex-direction: column; gap: 3px; width: 100%; font-size: 0.78rem; line-height: 1.3; text-align: left; font-weight: normal; }
 .qc-buff-group { display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
@@ -819,10 +820,14 @@ summary.effect-head { cursor: pointer; }
 .score-card small { font-size: 0.62rem; font-weight: normal; }
 
 /* クエスト計算の拡張モード：前衛の列の大きさは変えずに、控えの列を右へ足す（はみ出た分はページの横スクロール） */
-.qc-turn.ext { --col: min(142px, calc((100vw / var(--z) - 58px) / 3)); container-type: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
+.qc-turn.ext { --col: min(142px, calc((100vw / var(--z) - 58px) / 3)); container-type: normal; min-width: 100%; box-sizing: border-box; }
+/* 幅は列から決める（max-content だと列の合計より狭くなった）。18px は内側の余白と枠線 */
+.qc-turn.ext { width: calc(6 * var(--col) + 5 * 8px + 18px); }
+.qc-turn.ext:has(.qc-mccol) { width: calc(6 * var(--col) + 76px + 6 * 8px + 18px); }
 .qc-turn.ext > :not(.qc-board) { width: 0; min-width: 100%; }
 .qc-turn.ext .qc-board { grid-template-columns: repeat(6, var(--col)); }
-.qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(3, var(--col)) auto repeat(3, var(--col)); }
+/* マスター礼装の列は幅を決める（auto だと、余りが無いのでつぶれる） */
+.qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(3, var(--col)) 76px repeat(3, var(--col)); }
 .qc-turn.ext .qc-bench { border-left: 1px dashed var(--line); }
 .section.qc-ext { width: max-content; min-width: 100%; box-sizing: border-box; }
 /* 操作の欄や敵の一覧は、広げる前の幅のまま（画面の幅で見える位置に置く） */
@@ -838,6 +843,7 @@ summary.effect-head { cursor: pointer; }
 @media (max-width: 600px) {
   /* スマホではマスター礼装を前衛の下の段に（通常の表示と同じ） */
   .qc-turn.ext .qc-board, .qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(6, var(--col)); gap: 4px; }
+  .qc-turn.ext, .qc-turn.ext:has(.qc-mccol) { width: calc(6 * var(--col) + 5 * 4px + 18px); }
   .qc-turn.ext .qc-mccol { order: 1; grid-column: 1 / 4; flex-direction: row; }
   .qc-turn.ext .qc-mccol .qc-owner { min-height: 0; }
   .qc-turn.ext .qc-mccol .qc-skills { width: 132px; }

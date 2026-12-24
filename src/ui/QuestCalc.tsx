@@ -1574,11 +1574,11 @@ function TurnView({
             <span className="qc-enemy-head">
               <ClassIcon className={e.className} size={30} />
               <span className="qc-name">{e.name}</span>
-              {s.hpAfter <= 0 ? <b className="dead">撃破</b> : <b>{s.hpAfter.toLocaleString()}</b>}
             </span>
             <span className="qc-bar">
               <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
               <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+              <b>{s.hpAfter <= 0 ? '撃破' : s.hpAfter.toLocaleString()}</b>
             </span>
             <small className="muted">/ {e.hp.toLocaleString()}</small>
             <Face src={e.face} size={44} />
