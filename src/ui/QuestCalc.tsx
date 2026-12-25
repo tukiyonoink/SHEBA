@@ -20,7 +20,7 @@ import { buffValue } from '../engine/describe'
 import { ClassIcon } from './ServantGrid'
 import type { QuestSpec, SkillSpec } from '../engine/types'
 import { CePickerModal } from './CePickerModal'
-import { VIRTUAL_ATK, virtualCeSpec } from '../engine/search'
+import { VIRTUAL_ATK, planCost, virtualCeSpec } from '../engine/search'
 import type { CeSpec, Effect } from '../engine/types'
 import { McSkills } from './McSkills'
 import { LimitStars } from './LimitStars'
@@ -461,6 +461,7 @@ function QuestCalcTab({
       {error && <p className="error">読み込み失敗: {error}</p>}
 
       <Party state={state} update={update} saved={saved} setSaved={setSaved} data={base.data}
+        cost={members && planCost({ units: members.map((m) => m.spec), ces: members.map((m) => m.ce) })}
         side={wide ? side : null}
         beside={
           <div className="qc-options">
@@ -637,6 +638,7 @@ function Party({
   data,
   side,
   beside,
+  cost,
 }: {
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
@@ -647,6 +649,8 @@ function Party({
   side: HTMLElement | null
   /** 編成の表の右に置くもの */
   beside: ReactNode
+  /** 編成コスト（読み込み中は null） */
+  cost: number | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
   /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
@@ -752,6 +756,7 @@ function Party({
   }
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
+  const maxCost = state.settings.maxCost > 0 ? state.settings.maxCost : Infinity
   /** 装備中の礼装の凸数とレベル */
   const ceInputs = (m: SavedMember) => {
     const v = m.ce?.virtual
@@ -864,6 +869,7 @@ function Party({
   return (
     <>
       <div className="qc-party-row">
+      <div className="qc-party-box">
       <div className="result-scroll">
         <table className="result-table qc-party">
           <thead>
@@ -920,6 +926,13 @@ function Party({
             </tr>
           </tbody>
         </table>
+      </div>
+      {cost !== null && (
+        <small className={`qc-cost ${cost > maxCost ? 'over' : ''}`} title="サポートとその概念礼装は数えません。上限は「設定」で変えられます">
+          コスト {cost}
+          {maxCost !== Infinity && ` / ${maxCost}`}
+        </small>
+      )}
       </div>
       {beside}
       </div>
@@ -1534,8 +1547,8 @@ function TurnView({
   )
 
   const isDebuff = (b: QcBuff) => /^(down|sub)|donot|reduceHp/.test(b.type)
-  /** 同じスキル（宝具）で付いたものを 1 つの枠にまとめ、左にアイコン、右に効果を並べる */
-  const buffList = (list: QcBuff[]) => {
+  /** 同じスキル（宝具）で付いたものを 1 つの枠にまとめ、左にアイコン、右に効果を並べる（敵の枠は効果で色を分けない） */
+  const buffList = (list: QcBuff[], enemy = false) => {
     const groups = new Map<string, QcBuff[]>()
     for (const b of list) {
       const key = `${b.actor}:${b.np ? 'np' : b.slot}`
@@ -1549,16 +1562,23 @@ function TurnView({
           return (
             <span key={key} className="qc-buff-group">
               <span className="qc-buff-src">
-                {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 20)}
-                {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={20} height={20} />}
+                {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 16)}
+                {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={16} height={16} />}
               </span>
-              <span className="qc-buff-list">
+              <span className={`qc-buff-list ${enemy ? 'foe' : ''}`}>
                 {items.map((b, i) => {
                   const left = [b.count && `${b.count}回`, b.turns && `${b.turns}T`].filter(Boolean).join('・')
-                  return (
-                    <FitLine key={i} className={isDebuff(b) ? 'down' : ''}>
+                  const body = (
+                    <>
                       {b.label.replace('オーバーチャージ段階UP', 'OCアップ')} {buffValue(b.type, b.value)}
                       {left && <small>（{left}）</small>}
+                    </>
+                  )
+                  return enemy ? (
+                    <span key={i}>{body}</span>
+                  ) : (
+                    <FitLine key={i} className={isDebuff(b) ? 'down' : ''}>
+                      {body}
                     </FitLine>
                   )
                 })}
@@ -1595,9 +1615,8 @@ function TurnView({
                   <FitLine className="qc-name">{e.name}</FitLine>
                 </span>
                 <span className="qc-hp">
-                  {/* 左の丸と右の尾は枠の飾り。ゲージは内側のとがった形いっぱいに入り、減った端はまっすぐ */}
+                  {/* 左の丸は枠の飾り。ゲージは内側のとがった形いっぱいに入り、減った端はまっすぐ */}
                   <span className="qc-knob" />
-                  <span className="qc-tail" />
                   <span className="qc-bar">
                     <span className="qc-hpfill">
                       <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
@@ -1611,11 +1630,11 @@ function TurnView({
                   </FitLine>
                 </span>
                 <span className="qc-enemy-sub">
-                  <Face src={e.face} size={18} />
                   {!s.active && <small>控え</small>}
+                  <Face src={e.face} size={96} />
                 </span>
               </span>
-              {buffList(r.enemyBuffs[i] ?? [])}
+              {buffList(r.enemyBuffs[i] ?? [], true)}
             </button>
           )
         })}
