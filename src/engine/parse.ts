@@ -309,9 +309,49 @@ export function isRelevantEffect(e: Effect): boolean {
   }
 }
 
-function skillEffects(skill: NiceSkill, level: number): Effect[] {
+/**
+ * ランダムに発生する効果の選択（情報欄の「その他」で決める）。何も選ばなければ、どれも発動しない。
+ * キー `${スキルや宝具の ID}` = 候補（ActSet）から選んだ番号、`${ID}p` = 確率の効果を発動する（1）
+ */
+export type RandomPicks = Record<string, number>
+
+/** 確率で発生する効果か（即死は別の仕組みで扱う） */
+function isChance(f: NiceFunction, sval: SVal): boolean {
+  const rate = num(sval.Rate, 1000)
+  return rate > 0 && rate < 1000 && !/instantDeath/i.test(f.funcType)
+}
+
+/** 選択に合わせた sval。発動しない効果は undefined */
+function pickRandom(f: NiceFunction, sval: SVal | undefined, id: number, picks?: RandomPicks): SVal | undefined {
+  if (!sval) return undefined
+  if (sval.ActSet && sval.ActSet !== picks?.[`${id}`]) return undefined
+  if (!isChance(f, sval)) return sval
+  return picks?.[`${id}p`] ? { ...sval, Rate: 1000 } : undefined
+}
+
+const SET_LABEL: Record<string, string> = { gainNp: 'NP増加', gainStar: 'スター獲得', gainHp: 'HP回復' }
+
+/** その「スキルや宝具」でランダムに発生する効果。sets は候補から 1 つ選ぶ型、chance は確率型があるか */
+export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string }[]; chance: boolean } {
+  const sets = new Map<number, Set<string>>()
+  let chance = false
+  for (const f of functions) {
+    const sval = pickSval(f.svals, level - 1)
+    if (!sval || f.funcType === 'displayBuffstring') continue
+    const act = Number(sval.ActSet ?? 0)
+    if (act) {
+      const enemy = f.funcTargetType.startsWith('enemy')
+      const label = f.buffs[0]?.name || SET_LABEL[f.funcType]
+      if (!sets.has(act)) sets.set(act, new Set())
+      if (label) sets.get(act)!.add(enemy && f.buffs[0] ? `敵の${label}` : label)
+    } else if (isChance(f, sval) && functionToEffects(f, { ...sval, Rate: 1000 }).some((e) => e.kind === 'gainStar' || isRelevantEffect(e))) chance = true
+  }
+  return { sets: [...sets].sort((a, b) => a[0] - b[0]).map(([value, names]) => ({ value, label: [...names].join('・') || `候補 ${value}` })), chance }
+}
+
+function skillEffects(skill: NiceSkill, level: number, picks?: RandomPicks): Effect[] {
   const out: Effect[] = []
-  for (const f of skill.functions) out.push(...functionToEffects(f, pickSval(f.svals, level - 1)))
+  for (const f of skill.functions) out.push(...functionToEffects(f, pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks)))
   return out
 }
 
@@ -406,8 +446,8 @@ export function npVariants(svt: NiceServant): { options: VariantOption[]; defaul
   return { options, defaultId: d?.id ?? def.id }
 }
 
-export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number): SkillSpec {
-  const effects = skillEffects(skill, level)
+export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number, picks?: RandomPicks): SkillSpec {
+  const effects = skillEffects(skill, level, picks)
   const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
   const needNp = skill.script?.NP_HIGHER?.[Math.min(level, skill.script.NP_HIGHER.length) - 1]
   return {
@@ -443,6 +483,8 @@ export interface ServantBuild {
   npId?: number
   /** スキル番号ごとに使うスキル（スキル ID。形態変化。未設定は既定のスキル） */
   skillIds?: Record<number, number>
+  /** ランダムに発生する効果の選択（未設定は発動しない） */
+  random?: RandomPicks
 }
 
 export interface ClassBoardInput {
@@ -464,6 +506,11 @@ function boostsNpDamage(buff: { script?: Record<string, unknown> }): boolean {
   return Array.isArray(list) && list.some((x) => (x as { id?: number })?.id === 3030)
 }
 
+/** 使う宝具（指定が無ければ既定の宝具） */
+export function chosenNp(svt: NiceServant, npId?: number) {
+  return (npId !== undefined ? svt.noblePhantasms.find((np) => np.id === npId && CARD_ID_TO_TYPE[np.card]) : undefined) ?? defaultNp(svt)
+}
+
 export function buildUnit(
   key: string,
   svt: NiceServant,
@@ -472,7 +519,7 @@ export function buildUnit(
   classBoards: ClassBoardInput[],
   face?: string,
 ): UnitSpec {
-  const npChoice = (build.npId !== undefined ? svt.noblePhantasms.find((np) => np.id === build.npId && CARD_ID_TO_TYPE[np.card]) : undefined) ?? defaultNp(svt)
+  const npChoice = chosenNp(svt, build.npId)
   const npLevel = Math.min(Math.max(build.npLevel, 1), 5)
   const effectsByOc: Effect[][] = []
   if (npChoice) {
@@ -481,7 +528,7 @@ export function buildUnit(
       const effs: Effect[] = []
       for (const f of npChoice.functions) {
         const list = f[key] ?? f.svals
-        effs.push(...functionToEffects(f, pickSval(list, npLevel - 1)))
+        effs.push(...functionToEffects(f, pickRandom(f, pickSval(list, npLevel - 1), npChoice.id, build.random)))
       }
       effectsByOc.push(effs)
     }
@@ -492,7 +539,7 @@ export function buildUnit(
     const lv = build.skillLevels[i] ?? 10
     // レベル 0 は未開放（使えない）
     if (lv <= 0) return { ...toSkillSpec('svt', i, s, 1), cooldown: 99, effects: [], relevant: false, needsTarget: false, orderChange: undefined }
-    return toSkillSpec('svt', i, s, lv)
+    return toSkillSpec('svt', i, s, lv, build.random)
   })
 
   const passives: Effect[] = []

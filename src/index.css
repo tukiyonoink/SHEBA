@@ -854,13 +854,17 @@ summary.effect-head { cursor: pointer; }
 .qc-enemy-body { display: flex; flex-direction: column; min-width: 0; }
 .qc-enemy-head { display: flex; min-width: 0; height: 14px; padding-left: 3px; }
 .qc-enemy .qc-name { flex: none; width: 100%; max-width: none; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; transform-origin: left center; font-size: 0.68rem; font-weight: 700; line-height: 14px; color: #fff; text-shadow: -1px -1px 0 #14151a, 1px -1px 0 #14151a, -1px 1px 0 #14151a, 1px 1px 0 #14151a, 0 0 2px #000; }
-.qc-hp { position: relative; display: block; margin-left: -3px; height: 25px; }
-/* 金の枠（右端はとがらせる）の中に、赤黒いゲージ。ゲージの右端はまっすぐ */
-.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 0; height: 16px; margin: 0; border: 0; border-radius: 0; background: linear-gradient(#f6e3a4, #b98c3c 45%, #6d4a1c 60%, #d8b462); clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%); }
-.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1.5px; background: #1c0b0d; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
-.qc-enemy .qc-bar i { position: absolute; top: 1.5px; bottom: 1.5px; left: 1.5px; max-width: calc(100% - 8px); }
-.qc-enemy .qc-bar i.was { background: #e8a23c; opacity: 0.55; }
-.qc-enemy .qc-bar i.now { background: linear-gradient(#e2575a, #b01c2a 40%, #6e0a16 70%, #94202a); }
+.qc-hp { position: relative; display: block; margin-left: -4px; height: 25px; }
+/* 金属色の枠（両端がとがる）＋左の丸＋右の尾。黒い縁は下の層、金属色は 1px 内側の層 */
+.qc-knob { position: absolute; top: 2px; left: -3px; width: 12px; height: 12px; border: 1px solid #1b1613; border-radius: 50%; box-sizing: border-box; background: linear-gradient(#857c6c, #6d6050 45%, #45372a); }
+.qc-tail { position: absolute; top: 2px; right: 0; width: 13px; height: 12px; background: #1b1613; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
+.qc-tail::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#857c6c, #6d6050 45%, #45372a); clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 0 100%); }
+.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 6px; height: 16px; margin: 0; border: 0; border-radius: 0; background: #1b1613; clip-path: polygon(6px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 6px 100%, 0 50%); }
+.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#5d4f43, #94826e 9%, #64594d 17%, #4a3a2d 50%, #40331f 84%, #594a35 92%, #352c1e); clip-path: polygon(5.5px 0, calc(100% - 6.5px) 0, 100% 50%, calc(100% - 6.5px) 100%, 5.5px 100%, 0 50%); }
+.qc-hpfill { position: absolute; inset: 3px 4px; background: #26120d; clip-path: polygon(4px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 4px 100%, 0 50%); }
+.qc-enemy .qc-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
+.qc-enemy .qc-bar i.was { background: #e9b04a; }
+.qc-enemy .qc-bar i.now { background: linear-gradient(#a84b58, #bb3c4d 8%, #cb3247 19%, #a9202a 40%, #981b21 48%, #981b21 66%, #ae212f 71%, #c02a3d 80%, #cc2e47 92%, #a93044); }
 /* 数字の縦の真ん中を、バーの下線（上から 16px）に合わせる */
 .qc-enemy .qc-hpnum { position: absolute; top: 8px; left: 4px; width: calc(100% - 6px); box-sizing: border-box; padding: 0 2px; height: 16px; overflow: hidden; white-space: nowrap; text-align: right; line-height: 16px; transform-origin: left center; color: #fff; font-variant-numeric: tabular-nums; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 2px #000; }
 .qc-hpnum b { font-size: 0.8rem; }
@@ -873,3 +877,7 @@ summary.effect-head { cursor: pointer; }
 .qc-foes .qc-hpnum b { font-size: 0.7rem; }
 .qc-foes .qc-hpnum small { font-size: 0.48rem; margin-left: 1px; }
 .qc-foes .qc-enemies { gap: 0; }
+
+/* 情報欄の「その他」：ランダム効果の選択 */
+.random-select { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.random-select select { min-width: 0; max-width: 100%; flex: 1; }

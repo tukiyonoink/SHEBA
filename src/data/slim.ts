@@ -157,11 +157,14 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
 /** サーヴァントとマスター礼装のスキルは説明文（詳細表示用）も残す */
 const withDetail = (x: NiceSkill): NiceSkill => ({ ...slimSkill(x), detail: x.detail })
 
+/** データ元（Atlas）の名前がゲームの表示と違うもの（図鑑番号 → 表示の名前） */
+const NAME_OVERRIDE: Record<number, string> = { 486: '松永弾正' }
+
 export function slimServant(s: NiceServant): NiceServant {
   return {
     id: s.id,
     collectionNo: s.collectionNo,
-    name: s.name,
+    name: NAME_OVERRIDE[s.collectionNo] ?? s.name,
     className: s.className,
     rarity: s.rarity,
     attribute: s.attribute,
@@ -199,7 +202,7 @@ export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = fal
   const out: BasicServant = {
     id: s.id,
     collectionNo: s.collectionNo,
-    name: s.name,
+    name: NAME_OVERRIDE[s.collectionNo] ?? s.name,
     className: s.className,
     classId: s.classId,
     attribute: s.attribute,

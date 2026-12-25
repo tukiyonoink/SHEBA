@@ -27,6 +27,8 @@ export interface ServantEntry {
   npId?: number
   /** スキル番号（1〜3）ごとに使うスキルの ID（形態変化のあるサーヴァントだけ。未設定は既定） */
   skillIds?: Record<number, number>
+  /** ランダムに発生する効果の選択（engine/parse.ts の RandomPicks。未設定は発動しない） */
+  random?: Record<string, number>
   /** 宝具演出の秒数（未設定なら既定値） */
   npSeconds?: number
   /** 探索に使うか */

@@ -164,6 +164,7 @@ export function toBuild(e: ServantEntry, state: AppState, collectionNo: number |
     bond: e.bond,
     npId: e.npId,
     skillIds: e.skillIds,
+    random: e.random,
     // 手入力 → 同梱の表 → 設定の既定値の順
     npSeconds: e.npSeconds ?? npSecondsOf(collectionNo) ?? state.settings.defaultNpSeconds,
   }

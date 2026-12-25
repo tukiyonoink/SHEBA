@@ -8,6 +8,7 @@ import { FouInput } from './FouInput'
 import { npSecondsNote, npSecondsOf } from '../data/npSeconds'
 import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
 import { appmediaSearchUrl } from './links'
+import { RandomSelect } from './RandomSelect'
 import { VariantSelect } from './VariantSelect'
 import { WheelNumber } from './WheelNumber'
 
@@ -240,8 +241,10 @@ export function ServantFields({
         <>
           {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
           <div className="svt-card-row">{special}</div>
+          {loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}
         </>
       )}
+      {!icons && loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}
       {!icons && ceRow}
     </div>
   )

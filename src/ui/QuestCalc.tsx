@@ -1595,9 +1595,14 @@ function TurnView({
                   <FitLine className="qc-name">{e.name}</FitLine>
                 </span>
                 <span className="qc-hp">
+                  {/* 左の丸と右の尾は枠の飾り。ゲージは内側のとがった形いっぱいに入り、減った端はまっすぐ */}
+                  <span className="qc-knob" />
+                  <span className="qc-tail" />
                   <span className="qc-bar">
-                    <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
-                    <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+                    <span className="qc-hpfill">
+                      <i className="was" style={{ width: `${(s.hp / e.hp) * 100}%` }} />
+                      <i className="now" style={{ width: `${(s.hpAfter / e.hp) * 100}%` }} />
+                    </span>
                   </span>
                   {/* 現在 HP と最大 HP を 1 行で、バーの下線に重ねる */}
                   <FitLine className="qc-hpnum">
