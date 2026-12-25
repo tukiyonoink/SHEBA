@@ -1,41 +1,60 @@
-// クエスト計算の編成で使う、サーヴァントを選ぶポップアップ。並びは所持サーヴァントの一覧と同じ（レアリティごと。★4・★5 はクラスごとに行を分ける）。
-import { useEffect, useState } from 'react'
+// クエスト計算の編成で使う、サーヴァントを選ぶポップアップ。上に 6 枠を並べ、まとめて選べる。
+// タップで選択中の枠に入り（次の空き枠へ進む）、ドラッグで好きな枠に入れる。枠どうしのドラッグは入れ替え。
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { BasicServant } from '../data/atlasTypes'
 import { DEFAULT_ADD } from '../store'
 import type { AddDefaults, ServantEntry } from '../store'
 import { ClassIcon, FilterChips } from './ServantGrid'
+import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
 import { CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
+import { useMemberDrag } from './useMemberDrag'
 
 export type PickSource = 'free' | 'owned' | 'supports'
-const SOURCES: [PickSource, string][] = [
-  ['free', '自由に選ぶ'],
-  ['owned', '所持サーヴァントから選ぶ'],
-  ['supports', 'サポート候補から選ぶ'],
-]
 
 const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.className : 'other')
 
+interface Item {
+  key: string
+  b: BasicServant
+  source: PickSource
+  entry?: ServantEntry
+}
+
 export function SlotPicker({
+  slots,
+  labels,
+  initial,
   owned,
   supports,
   onPick,
+  onRemove,
+  onSwap,
   onClose,
   defaults = DEFAULT_ADD,
   onDefaults,
 }: {
+  /** 編成の枠の中身 */
+  slots: ({ svtId: number; support: boolean } | null)[]
+  labels: string[]
+  /** 開いたときに選んでいる枠 */
+  initial: number
   defaults?: AddDefaults
   /** 渡すと、選んだときの宝具レベルの既定を変えられる */
   onDefaults?: (d: AddDefaults) => void
   owned: ServantEntry[]
   supports: ServantEntry[]
   /** entry は登録から選んだときだけ */
-  onPick: (b: BasicServant, source: PickSource, entry?: ServantEntry) => void
+  onPick: (slot: number, b: BasicServant, source: PickSource, entry?: ServantEntry) => void
+  onRemove: (slot: number) => void
+  onSwap: (from: number, to: number) => void
   onClose: () => void
 }) {
   const { data, loading, error } = useBasicServants()
-  const [source, setSource] = useState<PickSource>('free')
+  const [active, setActive] = useState(initial)
   const [rarities, setRarities] = useState<number[]>([])
   const [classes, setClasses] = useState<string[]>([])
+  const [np, setNp] = useState(NO_NP_FILTER)
   const [q, setQ] = useState('')
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -44,46 +63,138 @@ export function SlotPicker({
   }, [onClose])
 
   const byId = new Map((data ?? []).map((b) => [b.id, b]))
-  const all: { key: string; b: BasicServant; entry?: ServantEntry }[] =
-    source === 'free'
-      ? (data ?? []).map((b) => ({ key: String(b.id), b }))
-      : (source === 'owned' ? owned : supports).flatMap((entry) => {
-          const b = byId.get(entry.svtId)
-          return b ? [{ key: entry.uid, b, entry }] : []
-        })
+  const registered = (list: ServantEntry[], source: PickSource): Item[] =>
+    list.flatMap((entry) => {
+      const b = byId.get(entry.svtId)
+      return b ? [{ key: `${source}:${entry.uid}`, b, source, entry }] : []
+    })
   const query = q.trim()
-  const list = all
-    .filter(({ b }) => !rarities.length || rarities.includes(b.rarity))
-    .filter(({ b }) => !classes.length || classes.includes(classKey(b)))
-    .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
-    .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
-  const groups = [...new Set(list.map((x) => x.b.rarity))].sort((a, b) => b - a).map((r) => [r, list.filter((x) => x.b.rarity === r)] as const)
+  const narrow = (list: Item[]) =>
+    list
+      .filter(({ b }) => !rarities.length || rarities.includes(b.rarity))
+      .filter(({ b }) => !classes.length || classes.includes(classKey(b)))
+      .filter(({ b }) => matchesNp(b, np))
+      .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
+      .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
 
-  const tile = ({ key, b, entry }: (typeof all)[number]) => (
-    <button key={key} className="svt-tile on picker-tile" title={`No.${b.collectionNo} ${b.name}（${CLASS_LABEL[b.className] ?? b.className}）`} onClick={() => onPick(b, source, entry)}>
-      <Face src={b.face} size={52} />
-      {entry && <span className="np-badge">宝{entry.npLevel}</span>}
+  /** 枠に入れる。次に選ぶ枠は、後ろの空き（無ければ前の空き） */
+  const put = (slot: number, it: Item) => {
+    onPick(slot, it.b, it.source, it.entry)
+    const free = (i: number) => i !== slot && !slots[i]
+    const next = [...slots.keys()].find((i) => i > slot && free(i)) ?? [...slots.keys()].find(free)
+    setActive(next ?? slot)
+  }
+  /** ドラッグ中の候補（枠からのドラッグは入れ替え） */
+  const held = useRef<Item | null>(null)
+  const { drag, start, moved } = useMemberDrag((_, from, to) => {
+    if (from !== null) {
+      if (from !== to) onSwap(from, to)
+      setActive(to)
+    } else if (held.current) put(to, held.current)
+  })
+
+  const tile = (it: Item) => (
+    <button
+      key={it.key}
+      className="svt-tile on picker-tile party-member"
+      title={`No.${it.b.collectionNo} ${it.b.name}（${CLASS_LABEL[it.b.className] ?? it.b.className}）`}
+      onPointerDown={(ev) => {
+        held.current = it
+        start(ev, it.b.id, null, it.b.face)
+      }}
+      onClick={() => !moved() && put(active, it)}
+    >
+      <Face src={it.b.face} size={52} />
+      {it.entry && <span className="np-badge">宝{it.entry.npLevel}</span>}
     </button>
   )
+
+  /** レアリティごと（★4・★5 はクラスごとに行を分ける） */
+  const rarityGroups = (list: Item[]) =>
+    [...new Set(list.map((x) => x.b.rarity))]
+      .sort((a, b) => b - a)
+      .map((r) => {
+        const items = list.filter((x) => x.b.rarity === r)
+        return (
+          <div key={r} className="rarity-group">
+            <h3>{r > 0 ? '★'.repeat(r) : '★0'}</h3>
+            {r >= 4 ? (
+              <div className="class-rows">
+                {[...CLASS_ORDER, 'other']
+                  .map((c) => [c, items.filter((x) => classKey(x.b) === c)] as const)
+                  .filter(([, l]) => l.length)
+                  .map(([c, l]) => (
+                    <div key={c} className="class-row picker-row">
+                      <div className="class-cell">
+                        <ClassIcon className={c} size={28} />
+                      </div>
+                      <div className="svt-grid">{l.map(tile)}</div>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div className="svt-grid">{items.map(tile)}</div>
+            )}
+          </div>
+        )
+      })
+
+  const sections: [string, Item[]][] = [
+    ['サポート候補', narrow(registered(supports, 'supports'))],
+    ['所持サーヴァント', narrow(registered(owned, 'owned'))],
+    ['サーヴァント一覧', narrow((data ?? []).map((b) => ({ key: String(b.id), b, source: 'free' as const })))],
+  ]
 
   return (
     <div className="modal-back" onClick={onClose}>
       <div className="modal" role="dialog" aria-label="サーヴァントを選ぶ" onClick={(ev) => ev.stopPropagation()}>
-        <div className="modal-head">
-          <strong>サーヴァントを選ぶ</strong>
-          <button onClick={onClose}>閉じる</button>
+        <div className="modal-head sticky slot-picker-head">
+          <div className="slot-picker-title">
+            <strong>サーヴァントを選ぶ</strong>
+            <button onClick={onClose}>完了</button>
+          </div>
+          <div className="party-slots">
+            {slots.map((m, i) => {
+              const b = m && byId.get(m.svtId)
+              return (
+                <div key={i} data-party-slot={i} className={`party-slot ${i === 3 ? 'back-start' : ''} ${active === i ? 'active' : ''} ${drag?.over === i ? 'over' : ''}`}>
+                  <small>{labels[i]}</small>
+                  {m ? (
+                    <span className="slot-pick">
+                      <button
+                        className="svt-tile on picker-tile party-member"
+                        title={b?.name}
+                        onPointerDown={(ev) => start(ev, m.svtId, i, b?.face)}
+                        onClick={() => !moved() && setActive(i)}
+                      >
+                        <Face src={b?.face} size={52} />
+                        {m.support && <span className="np-badge">サポ</span>}
+                      </button>
+                      <button
+                        className="slot-remove"
+                        aria-label={`${labels[i]}を外す`}
+                        onClick={() => {
+                          onRemove(i)
+                          setActive(i)
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : (
+                    <button className="slot-empty" aria-label={`${labels[i]}を選ぶ`} onClick={() => setActive(i)}>
+                      ＋
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         </div>
         <div className="svt-grid-wrap">
-          <div className="chips">
-            {SOURCES.map(([k, l]) => (
-              <button key={k} className={`chip ${source === k ? 'on' : ''}`} onClick={() => setSource(k)}>
-                {l}
-              </button>
-            ))}
-          </div>
-          {source === 'free' && onDefaults && (
+          {onDefaults && (
             <div className="row wrap add-defaults">
-              <span className="muted">選んだときの宝具レベル</span>
+              <span className="muted">一覧から選んだときの宝具レベル</span>
               {(
                 [
                   ['np5', '★5'],
@@ -111,36 +222,31 @@ export function SlotPicker({
           <div className="picker-classes">
             <FilterChips options={CLASS_ORDER.map((c) => [c, <ClassIcon className={c} />])} value={classes} onChange={setClasses} />
           </div>
+          <NpFilters value={np} onChange={setNp} />
           <div className="row wrap">
             <input placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {loading && <p className="muted">読み込み中…</p>}
           {error && <p className="error">読み込み失敗: {error}</p>}
-          {groups.map(([r, items]) => (
-            <div key={r} className="rarity-group">
-              <h3>{r > 0 ? '★'.repeat(r) : '★0'}</h3>
-              {r >= 4 ? (
-                <div className="class-rows">
-                  {[...CLASS_ORDER, 'other']
-                    .map((c) => [c, items.filter((x) => classKey(x.b) === c)] as const)
-                    .filter(([, l]) => l.length)
-                    .map(([c, l]) => (
-                      <div key={c} className="class-row picker-row">
-                        <div className="class-cell">
-                          <ClassIcon className={c} size={28} />
-                        </div>
-                        <div className="svt-grid">{l.map(tile)}</div>
-                      </div>
-                    ))}
+          {sections.map(
+            ([title, list]) =>
+              list.length > 0 && (
+                <div key={title}>
+                  <h2 className="split-head">{title}</h2>
+                  {rarityGroups(list)}
                 </div>
-              ) : (
-                <div className="svt-grid">{items.map(tile)}</div>
-              )}
-            </div>
-          ))}
-          {!loading && !groups.length && <p className="muted">該当するサーヴァントがいません。</p>}
+              ),
+          )}
+          {!loading && !sections.some(([, l]) => l.length) && <p className="muted">該当するサーヴァントがいません。</p>}
         </div>
       </div>
+      {drag &&
+        createPortal(
+          <div className="qc-ghost" style={{ left: drag.x, top: drag.y }}>
+            {drag.image ? <img src={drag.image} alt="" /> : '騎'}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

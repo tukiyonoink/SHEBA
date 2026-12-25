@@ -897,3 +897,47 @@ summary.effect-head { cursor: pointer; }
 /* 情報欄の「その他」：ランダム効果の選択 */
 .random-select { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .random-select select { min-width: 0; max-width: 100%; flex: 1; }
+
+/* 10 の位と 1 の位（レベル・礼装のレベル） */
+.digit-level { display: inline-flex; gap: 2px; vertical-align: middle; }
+.digit-level .icon-field { position: relative; display: inline-flex; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+.digit-level .num-step { position: static; }
+.digit-level input.num-input { width: 2.2ch; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.digit-level .num-step button { left: -1px; right: -1px; width: auto; height: 20px; line-height: 18px; transform: none; font-size: 0.7rem; }
+/* 指の端末は、ホイールを 2 つ並べる */
+.digit-level .wheel { min-width: 2.2ch; }
+.ce-level { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+/* 礼装に重ねると 1・上限 */
+.ce-pop { position: absolute; top: 100%; left: 0; z-index: 6; padding-top: 2px; visibility: hidden; }
+.ce-level .ce-pop { left: auto; right: 0; top: auto; bottom: 100%; padding: 0 0 22px; }
+.ce-pop > span { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; line-height: 1.3; }
+.svt-face-col .ce-wrap { position: relative; }
+.svt-face-col .ce-wrap:hover .ce-pop { visibility: visible; }
+.ce-level:hover > .ce-pop, .ce-level:focus-within > .ce-pop { visibility: visible; }
+.fou-img { display: block; border-radius: 4px; }
+.step-mc-icon { border-radius: 4px; flex: none; object-fit: contain; }
+
+/* 手で足すバフ・デバフ */
+.manual-buffs { display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; }
+.manual-buffs label { display: grid; grid-template-columns: 1fr 72px 1.4em; align-items: center; gap: 4px; }
+.manual-buffs input { width: 100%; box-sizing: border-box; padding: 2px 4px; }
+.manual-all summary { cursor: pointer; font-size: 0.8rem; }
+.manual-all .manual-buffs { margin-top: 4px; }
+.qc-manual-menu { width: 240px; max-height: calc(100vh / var(--z) - 8px); overflow-y: auto; }
+.qc-manual-target { cursor: context-menu; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* 敵の特性。敵の枠は少し小さくする */
+.qc-enemy { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.qc-enemy-sub .face { width: 70% !important; }
+.qc-traits { display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; margin-top: 2px; font-size: 0.55rem; line-height: 1.35; }
+.qc-traits > * { border: 1px solid var(--line); border-radius: 3px; padding: 0 2px; white-space: nowrap; }
+.qc-traits > b { border-color: #c23b3b; color: #c23b3b; white-space: normal; }
+
+/* サーヴァントを選ぶ：上に 6 枠 */
+.modal-head.slot-picker-head { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.slot-picker-title { display: flex; justify-content: space-between; align-items: center; }
+.party-slot.active { border: 2px solid var(--accent); background: var(--accent-soft); }
+.slot-pick { position: relative; display: block; width: 100%; max-width: 56px; }
+.slot-pick .svt-tile { max-width: none; }
+.slot-remove { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; line-height: 15px; border-radius: 50%; }
+.np-filters { gap: 4px 10px; align-items: center; margin-bottom: 6px; }

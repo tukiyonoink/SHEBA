@@ -14,7 +14,11 @@ import { ClassScoreBoards } from './ClassScore'
 import { defaultNpLevel } from '../seed'
 import { grandRival, newServantEntry } from '../store'
 import type { AppState, ServantEntry } from '../store'
-import { runQuestCalc } from '../questCalc'
+import { MANUAL_ALLY, MANUAL_ENEMY, runQuestCalc } from '../questCalc'
+import type { ManualValues } from '../questCalc'
+import { ManualBuffs } from './ManualBuffs'
+import { traitLabels } from './traitNames'
+import { DigitLevel } from './WheelNumber'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
 import { ClassIcon } from './ServantGrid'
@@ -35,7 +39,7 @@ import { slotEntries, slotsOf } from '../presets'
 import { OwnedDiffNotice } from './OwnedDiffNotice'
 import { SlotPicker } from './SlotPicker'
 import type { PickSource } from './SlotPicker'
-import { Face, useAsync, NumberInput } from './common'
+import { CLASS_LABEL, Face, useAsync, NumberInput } from './common'
 
 interface SavedCe {
   /** 0 = 仮想礼装（virtual を見る） */
@@ -98,6 +102,8 @@ interface SavedMember {
   entry: ServantEntry
   support: boolean
   ce: SavedCe | null
+  /** 全部のターンに手で足すバフ・デバフ */
+  manual?: ManualValues
   /** 読み込んだ編成の ID */
   fromParty?: string
   /** 「この値のまま保存」を選んだときの違いの内容（また値を変えたら聞き直す） */
@@ -292,7 +298,7 @@ function QuestCalcTab({
       const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.support, boards, b?.face)
       const equip = m.ce && !m.ce.virtual ? d.equips.get(m.ce.equipId) : undefined
       const ce = m.ce?.virtual ? virtualToSpec(m.ce.virtual) : equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null
-      return { uid: m.entry.uid, spec, ce, front: m.slot < 3 }
+      return { uid: m.entry.uid, spec, ce, front: m.slot < 3, manual: m.manual }
     })
   }, [base.data, svts.data, saved.members, state, saved.classExtra])
 
@@ -516,6 +522,7 @@ function QuestCalcTab({
             members={members}
             saved={saved.members}
             mcSkills={mc?.skills ?? []}
+            mcIcon={mc?.icon}
             onChange={(fn) => setTurns((list) => list.map((t, k) => (k === i ? fn(t) : t)))}
             onAdd={() => {
               const id = `t${Date.now().toString(36)}`
@@ -647,9 +654,8 @@ function Party({
   cost: number | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  /** サーヴァントを選ぶポップアップ。'new' = 追加、それ以外はその騎の選び直し */
-  /** 選び中の騎（uid）か、追加先の空き枠（番号） */
-  const [picking, setPicking] = useState<string | number | null>(null)
+  /** サーヴァントを選ぶポップアップ（開いたときに選んでいる枠の番号） */
+  const [picking, setPicking] = useState<number | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
   /** 礼装の複製元（複製先の礼装枠をタップする待ち） */
@@ -667,24 +673,27 @@ function Party({
   }
   const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
 
-  const pick = (b: BasicServant, source: PickSource, registered?: ServantEntry) => {
+  const pick = (slot: number, b: BasicServant, source: PickSource, registered?: ServantEntry) => {
     const uid = `q-${b.id}-${Math.random().toString(36).slice(2, 8)}`
     // 登録している内容は写して使う（ここでの変更は登録に影響しない）
     const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b, state.addDefaults), b.rarity), uid }
     const support = source === 'supports'
     const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
+    const old = saved.members.find((m) => m.slot === slot)
     setSaved((s) => {
-      if (typeof picking === 'number') return { ...s, members: bySlot([...s.members, { slot: picking, entry, support, ce: supportCe }]) }
+      const prev = s.members.find((m) => m.slot === slot)
+      const member = { slot, entry, support, ce: supportCe ?? prev?.ce ?? null }
       return {
         ...s,
-        turns: dropUnit(s.turns, picking!),
-        members: s.members.map((m) => (m.entry.uid === picking ? { slot: m.slot, entry, support, ce: supportCe ?? m.ce } : m)),
+        turns: prev ? dropUnit(s.turns, prev.entry.uid) : s.turns,
+        members: bySlot([...s.members.filter((m) => m.slot !== slot), member]),
       }
     })
     // 詳細を開いている騎を選び直したら、そのまま新しい騎の詳細にする
-    if (typeof picking === 'string' && open === picking) setOpen(uid)
-    setPicking(null)
+    if (old && open === old.entry.uid) setOpen(uid)
   }
+  /** 選ぶポップアップの中で、枠どうしを入れ替える */
+  const swapSlots = (from: number, to: number) => setSaved((s) => ({ ...s, members: bySlot(s.members.map((m) => (m.slot === from ? { ...m, slot: to } : m.slot === to ? { ...m, slot: from } : m))) }))
   const removeMember = (uid: string) => {
     setSaved((s) => ({ ...s, turns: dropUnit(s.turns, uid), members: s.members.filter((x) => x.entry.uid !== uid) }))
     setOpen(null)
@@ -751,6 +760,25 @@ function Party({
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
   const maxCost = state.settings.maxCost > 0 ? state.settings.maxCost : Infinity
+  /** 礼装に重ねると出る「1」「上限」（上限は今の凸数の上限） */
+  const ceLevelPop = (m: SavedMember) => {
+    const e = equip(m.ce)
+    const caps = e && ceLevelCaps(e)
+    if (!e || !caps || !m.ce) return null
+    const limit = m.ce.limit ?? (m.ce.mlb ? 4 : 0)
+    const level = m.ce.level ?? defaultCeLevel(e, m.ce.mlb)
+    return (
+      <span className="ce-pop">
+        <span>
+          {([['1', 1], [`上限${caps[limit]}`, caps[limit]]] as const).map(([l, lv]) => (
+            <button key={l} type="button" className={`mini ${level === lv ? 'active' : ''}`} onClick={() => patchMember(m.entry.uid, (x) => ({ ...x, ce: x.ce && { ...x.ce, level: lv } }))}>
+              {l}
+            </button>
+          ))}
+        </span>
+      </span>
+    )
+  }
   /** 装備中の礼装の凸数とレベル */
   const ceInputs = (m: SavedMember) => {
     const v = m.ce?.virtual
@@ -787,16 +815,18 @@ function Party({
     const limit = m.ce.limit ?? (m.ce.mlb ? 4 : 0)
     const level = m.ce.level ?? defaultCeLevel(e, m.ce.mlb)
     const set = (n: number, lv: number) => patchMember(m.entry.uid, (x) => ({ ...x, ce: x.ce && { ...x.ce, limit: n, mlb: n === 4, level: lv } }))
+    const setLevel = (v: number) => set(Math.max(limit, ceLimitForLevel(e, v)), v)
     return (
       <div className="qc-ce-row">
         <span className="muted">礼装</span>
         {caps && (
           <>
             <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
-            <label>
+            <span className="ce-level">
               Lv
-              <NumberInput value={level} min={1} max={caps[4]} width={52} title="概念礼装のレベル" onChange={(v) => set(Math.max(limit, ceLimitForLevel(e, v)), v)} />
-            </label>
+              <DigitLevel value={level} min={1} max={caps[4]} title="概念礼装のレベル" onChange={setLevel} />
+              {ceLevelPop(m)}
+            </span>
           </>
         )}
         <span className="qc-atk">ATK {ceAtk(e, limit === 4, level).toLocaleString()}</span>
@@ -839,14 +869,22 @@ function Party({
             : grandRival(saved.members.filter((x) => !x.support && x.entry.uid !== m.entry.uid).map((x) => x.entry), basic(m.entry.svtId), data?.basics)
         }
         ceRow={ceInputs(m)}
-        onFaceClick={() => setPicking(m.entry.uid)}
+        onFaceClick={() => setPicking(m.slot)}
         underFace={
           <span className="ce-wrap">
-            <button className="qc-ce" data-tip={equip(m.ce)?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} onClick={() => ceTap(m)}>
+            {/* 「1・上限」が出る礼装には説明チップを出さない（重なるため） */}
+            <button className="qc-ce" data-tip={equip(m.ce) ? undefined : m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ'} aria-label={equip(m.ce)?.name ?? '概念礼装を選ぶ'} onClick={() => ceTap(m)}>
               {equip(m.ce)?.face ? <img className="ce-img" src={equip(m.ce)!.face} alt={equip(m.ce)!.name} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
             </button>
             {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
+            {ceLevelPop(m)}
           </span>
+        }
+        belowAppends={
+          <details className="manual-all">
+            <summary>手動のバフ・デバフ（全Wave）{m.manual && <small>（{Object.keys(m.manual).length} 件）</small>}</summary>
+            <ManualBuffs items={MANUAL_ALLY} values={m.manual} onChange={(v) => patchMember(m.entry.uid, (x) => ({ ...x, manual: v }))} />
+          </details>
         }
         onPatch={(p) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, ...p } }))}
         onDelete={() => removeMember(m.entry.uid)}
@@ -890,7 +928,7 @@ function Party({
                           className="qc-face"
                           data-tip={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, basic(m.entry.svtId)?.face)}
-                          onClick={() => !moved() && setPicking(m.entry.uid)}
+                          onClick={() => !moved() && setPicking(m.slot)}
                         >
                           <Face src={basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -989,6 +1027,17 @@ function Party({
 
       {picking !== null && (
         <SlotPicker
+          initial={picking}
+          slots={SLOT_LABEL.map((_, i) => {
+            const m = saved.members.find((x) => x.slot === i)
+            return m ? { svtId: m.entry.svtId, support: m.support } : null
+          })}
+          labels={SLOT_LABEL}
+          onRemove={(slot) => {
+            const m = saved.members.find((x) => x.slot === slot)
+            if (m) removeMember(m.entry.uid)
+          }}
+          onSwap={swapSlots}
           owned={state.owned}
           supports={state.supports}
           onPick={pick}
@@ -1249,6 +1298,7 @@ function TurnView({
   members,
   saved,
   mcSkills,
+  mcIcon,
   onChange,
   onAdd,
   onRemove,
@@ -1283,6 +1333,7 @@ function TurnView({
   members: QcMember[]
   saved: SavedMember[]
   mcSkills: SkillSpec[]
+  mcIcon?: string
   onChange: (fn: (t: QcTurn) => QcTurn) => void
   onAdd: () => void
   onRemove: () => void
@@ -1303,6 +1354,44 @@ function TurnView({
       window.removeEventListener('resize', close)
     }
   }, [cardMenu])
+  /** 味方・敵の右クリック（指は長押し）：このターンだけのバフ・デバフを手で足す。key は騎の uid か `e敵の番号` */
+  const [manualMenu, setManualMenu] = useState<{ x: number; y: number; key: string } | null>(null)
+  useEffect(() => {
+    if (!manualMenu) return
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setManualMenu(null)
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [manualMenu])
+  const press = useRef<{ timer?: number; fired: boolean }>({ fired: false })
+  const cancelPress = () => window.clearTimeout(press.current.timer)
+  const manualHandlers = (key: string) => ({
+    onContextMenu: (ev: { preventDefault: () => void; clientX: number; clientY: number }) => {
+      ev.preventDefault()
+      cancelPress()
+      setManualMenu({ x: ev.clientX, y: ev.clientY, key })
+    },
+    // 右クリックの無い端末（iOS）は長押しで開く
+    onPointerDown: (ev: PointerEvent<HTMLElement>) => {
+      press.current.fired = false
+      if (ev.pointerType !== 'touch') return
+      const { clientX: x, clientY: y } = ev
+      cancelPress()
+      press.current.timer = window.setTimeout(() => {
+        press.current.fired = true
+        setManualMenu({ x, y, key })
+      }, 500)
+    },
+    onPointerUp: cancelPress,
+    onPointerLeave: cancelPress,
+    onPointerCancel: cancelPress,
+  })
+  const setManual = (key: string, values: ManualValues | undefined) =>
+    onChange((t) => {
+      const next = { ...t.manual }
+      if (values) next[key] = values
+      else delete next[key]
+      return { ...t, manual: Object.keys(next).length ? next : undefined }
+    })
   const openCardMenu = (ev: { preventDefault: () => void; clientX: number; clientY: number }, uid: string, card: CardType, k: number) => {
     ev.preventDefault()
     setCardMenu({ x: ev.clientX, y: ev.clientY, uid, card, k, filter: '' })
@@ -1493,7 +1582,7 @@ function TurnView({
         return (
           <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={sk?.tip}>
             <span className="qc-no">{i + 1}</span>
-            {s.actor === 'mc' ? <span className="step-mc">マスター</span> : face(s.actor, 28)}
+            {s.actor !== 'mc' ? face(s.actor, 28) : mcIcon ? <img className="step-mc-icon" src={mcIcon} alt="マスター礼装" width={28} height={28} /> : <span className="step-mc">マスター</span>}
             {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={28} height={28} />}
             {!sk?.icon && `S${s.slot + 1}`}
             {s.target !== undefined && <>→{face(s.target, 28)}</>}
@@ -1561,7 +1650,7 @@ function TurnView({
   const buffList = (list: QcBuff[], enemy = false) => {
     const groups = new Map<string, QcBuff[]>()
     for (const b of list) {
-      const key = `${b.actor}:${b.np ? 'np' : b.slot}`
+      const key = b.manual ? 'manual' : `${b.actor}:${b.np ? 'np' : b.slot}`
       groups.set(key, [...(groups.get(key) ?? []), b])
     }
     if (!groups.size) return null
@@ -1572,6 +1661,7 @@ function TurnView({
           return (
             <span key={key} className="qc-buff-group">
               <span className="qc-buff-src">
+                {first.manual && <span className="qc-buff-np">手</span>}
                 {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 16)}
                 {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={16} height={16} />}
               </span>
@@ -1613,7 +1703,8 @@ function TurnView({
               key={i}
               className={`qc-enemy ${target ? 'on' : ''} ${s.active ? '' : 'reserve'} ${dead ? 'down' : ''}`}
               aria-pressed={target}
-              onClick={() => onChange((t) => ({ ...t, target: i }))}
+              {...manualHandlers(`e${i}`)}
+              onClick={() => !press.current.fired && onChange((t) => ({ ...t, target: i }))}
             >
               <span className="qc-enemy-mark">
                 <ClassIcon className={e.className} size={26} />
@@ -1642,6 +1733,16 @@ function TurnView({
                 <span className="qc-enemy-sub">
                   {!s.active && <small>控え</small>}
                   <Face src={e.face} size={96} />
+                </span>
+                <span className="qc-traits">
+                  {(e.passives ?? []).flatMap((p) => p.relations ?? []).map((x) => (
+                    <b key={`${x.atkClass}${x.defClass}`}>
+                      {CLASS_LABEL[x.atkClass] ?? x.atkClass}相性×{x.rate / 1000}
+                    </b>
+                  ))}
+                  {traitLabels(e.traits).map((t) => (
+                    <span key={t}>{t}</span>
+                  ))}
                 </span>
               </span>
               {buffList(r.enemyBuffs[i] ?? [], true)}
@@ -1688,7 +1789,9 @@ function TurnView({
           const entry = saved.find((s) => s.entry.uid === uid)?.entry
           return (
             <div key={uid} className="qc-column">
-              <span className="qc-owner">{face(uid, 36)}</span>
+              <span className="qc-owner qc-manual-target" data-tip="右クリックでバフ・デバフを手で追加（このターンのみ）" {...manualHandlers(uid)}>
+                {face(uid, 36)}
+              </span>
               <span className={`qc-np oc${Math.min(3, Math.floor(r.gauges[uid] / 10000))}`} role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[uid] / 100)} aria-valuemax={300}>
                 <i style={{ width: `${Math.min(100, r.gauges[uid] / 100)}%` }} />
                 <b>NP {pct(r.gauges[uid])}</b>
@@ -1713,7 +1816,7 @@ function TurnView({
             const dead = r.dead.includes(m.uid)
             return (
               <div key={m.uid} className="qc-column qc-bench">
-                <span className="qc-owner">
+                <span className="qc-owner qc-manual-target" {...manualHandlers(m.uid)}>
                   {face(m.uid, 36)}
                   <small className="muted">{dead ? '戦闘不能' : '控え'}</small>
                 </span>
@@ -1803,6 +1906,42 @@ function TurnView({
       {!wide && steps}
 
       {!wide && enemyList}
+
+      {manualMenu &&
+        createPortal(
+          <>
+            <div className="qc-menu-back" onClick={() => setManualMenu(null)} onContextMenu={(ev) => { ev.preventDefault(); setManualMenu(null) }} />
+            {(() => {
+              const foe = byUid.has(manualMenu.key) ? undefined : enemies[Number(manualMenu.key.slice(1))]
+              const values = turn.manual?.[manualMenu.key]
+              return (
+                <div className="qc-card-menu qc-manual-menu" role="dialog" aria-label="バフ・デバフを手で追加" style={{ left: Math.max(4, Math.min(manualMenu.x, window.innerWidth - 260)), top: Math.max(4, Math.min(manualMenu.y, window.innerHeight - 480)) }}>
+                  <div className="qc-row">
+                    {foe ? <Face src={foe.face} size={32} /> : face(manualMenu.key, 32)}
+                    <b>{foe ? foe.name : byUid.get(manualMenu.key)?.spec.name}</b>
+                    <button className="mini" onClick={() => setManualMenu(null)}>閉じる</button>
+                  </div>
+                  <small className="muted">
+                    このターン（Wave {turn.wave + 1}
+                    {count > 1 && ` - ${no} ターン目`}）だけに付きます
+                  </small>
+                  <ManualBuffs key={manualMenu.key} items={foe ? MANUAL_ENEMY : MANUAL_ALLY} values={values} onChange={(v) => setManual(manualMenu.key, v)} />
+                  <button
+                    className="mini danger"
+                    disabled={!values}
+                    onClick={() => {
+                      setManual(manualMenu.key, undefined)
+                      setManualMenu(null)
+                    }}
+                  >
+                    クリア
+                  </button>
+                </div>
+              )
+            })()}
+          </>,
+          document.body,
+        )}
 
       {cardMenu &&
         createPortal(

@@ -1,4 +1,4 @@
-// 「所持サーヴァントの登録と一部違います」の警告と、戻す・所持を更新・このまま保存の操作。
+// 「所持サーヴァントの登録と一部違います」の警告と、リセット・所持を更新・この計算で保持の操作。
 import type { OwnedDiff } from '../ownedDiff'
 
 export function OwnedDiffNotice({
@@ -23,14 +23,14 @@ export function OwnedDiffNotice({
       </p>
       <div className="row wrap">
         <button className="mini" onClick={onReset}>
-          所持の値に戻す
+          所持の値にリセット
         </button>
         <button className="mini" onClick={() => window.confirm(`${name} の所持サーヴァントの登録を更新します（${list}）。よろしいですか？`) && onUpdate()}>
-          所持の登録を更新
+          所持の値を更新
         </button>
         {onKeep && (
           <button className="mini" onClick={onKeep}>
-            この値のまま保存
+            この計算ではこの値を保持
           </button>
         )}
       </div>

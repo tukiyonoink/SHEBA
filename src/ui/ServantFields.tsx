@@ -10,10 +10,13 @@ import { CLASS_LABEL, Face, NumberInput, useAsync } from './common'
 import { appmediaSearchUrl } from './links'
 import { RandomSelect } from './RandomSelect'
 import { VariantSelect } from './VariantSelect'
-import { WheelNumber } from './WheelNumber'
+import { DigitLevel, WheelNumber } from './WheelNumber'
 
 /** レアリティごとの最終再臨時のレベル上限 */
 const NATURAL_MAX_LEVEL: Record<number, number> = { 5: 90, 4: 80, 3: 70, 2: 65, 1: 60, 0: 65 }
+
+/** ATK フォウの画像（日輪のフォウくん） */
+const ATK_FOU_IMAGE = 'https://static.atlasacademy.io/JP/Faces/f_96704000.png'
 
 /** 0（未開放）は「-」で表す */
 const skillText = (v: number) => (v === 0 ? '-' : String(v))
@@ -35,6 +38,7 @@ export function ServantFields({
   icons,
   onFaceClick,
   underFace,
+  belowAppends,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -55,6 +59,8 @@ export function ServantFields({
   onFaceClick?: () => void
   /** 顔画像の下に置くもの（概念礼装） */
   underFace?: ReactNode
+  /** アペンドスキルの下に置くもの */
+  belowAppends?: ReactNode
 }) {
   const svt = useAsync(async () => (icons ? getServant(e.svtId) : undefined), [icons, e.svtId])
   const loaded = svt.data?.id === e.svtId ? svt.data : undefined
@@ -90,7 +96,11 @@ export function ServantFields({
   const levelInput = (
     <span className="field">
       Lv
-      <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
+      {icons ? (
+        <DigitLevel value={e.level} min={1} max={120} title="レベル" onChange={(v) => onPatch({ level: v })} />
+      ) : (
+        <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
+      )}
       {!icons && presetButtons()}
     </span>
   )
@@ -161,7 +171,7 @@ export function ServantFields({
       </div>
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title={icons ? undefined : 'スキルレベル（- = 未開放）。数字を上下にドラッグして変えます'}>
-          <span className="field-label">スキル</span>
+          {!icons && <span className="field-label">スキル</span>}
           {e.skills.map((lv, i) => withIcon(i, skills[i], lv, (
             <WheelNumber
               key={i}
@@ -190,7 +200,7 @@ export function ServantFields({
       {showVariants && !icons && <VariantSelect entry={e} onPatch={onPatch} />}
       <div className={`svt-card-row ${icons ? 'with-icons' : ''}`}>
         <span className="field" title={icons ? undefined : 'アペンドスキル 1〜5 のレベル（- = 未開放）。2 番目が開始時 NP チャージ。数字を上下にドラッグして変えます'}>
-          <span className="field-label">アペンド</span>
+          {!icons && <span className="field-label">アペンド</span>}
           {e.appends.map((lv, i) => withIcon(i, appends[i]?.skill, lv, (
             <WheelNumber
               key={i}
@@ -210,10 +220,11 @@ export function ServantFields({
           )))}
         </span>
       </div>
+      {belowAppends}
       {e.grand && otherGrand && <p className="error">グランドはクラス枠ごとに 1 騎です（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
         <span className="field">
-          ATKフォウ
+          {icons ? <img className="fou-img" src={ATK_FOU_IMAGE} alt="ATKフォウ" title="ATKフォウ" width={30} height={30} loading="lazy" /> : 'ATKフォウ'}
           {icons ? <FouInput value={e.fou} onChange={(v) => onPatch({ fou: v })} /> : <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />}
         </span>
         {!icons && special}

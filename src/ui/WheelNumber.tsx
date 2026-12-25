@@ -180,3 +180,20 @@ export function WheelNumber({
     </span>
   )
 }
+
+/** レベルを 10 の位と 1 の位に分けて変える（1 の位は 0〜9 で一周する） */
+export function DigitLevel({ value, min, max, title, onChange }: { value: number; min: number; max: number; title: string; onChange: (v: number) => void }) {
+  const tens = Math.floor(value / 10)
+  const ones = value % 10
+  const set = (t: number, o: number) => onChange(Math.min(max, Math.max(min, t * 10 + o)))
+  return (
+    <span className="digit-level">
+      <span className="icon-field">
+        <WheelNumber value={tens} min={0} max={Math.floor(max / 10)} title={`${title}の10の位`} stepper onChange={(t) => set(t, ones)} />
+      </span>
+      <span className="icon-field">
+        <WheelNumber value={ones} min={0} max={9} title={`${title}の1の位`} stepper onChange={(o) => set(tens, o)} />
+      </span>
+    </span>
+  )
+}

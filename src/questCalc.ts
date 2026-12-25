@@ -1,5 +1,6 @@
 // 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
 import { Battle } from './engine/battle'
+import { CARD_TRAIT } from './engine/types'
 import type { ActiveBuff } from './engine/battle'
 import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
 import type { CardMod, CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
@@ -26,7 +27,60 @@ export interface QcCard {
   mod?: CardMod
 }
 
+/** 手で足すバフ・デバフの項目。value は画面の値（scale を掛けて戦闘の値にする） */
+export interface ManualItem {
+  key: string
+  label: string
+  buffType: string
+  /** 1 = そのまま（固定値・段階）、10 = ％ を千分率にする */
+  scale: number
+  unit: string
+  /** この色のカード（宝具を含む）の攻撃にだけ働く */
+  card?: CardType
+}
+const pctItem = (key: string, label: string, buffType: string, card?: CardType): ManualItem => ({ key, label, buffType, card, scale: 10, unit: '%' })
+const flatItem = (key: string, label: string, buffType: string, unit = ''): ManualItem => ({ key, label, buffType, scale: 1, unit })
+
+export const MANUAL_ALLY: ManualItem[] = [
+  pctItem('atk', '攻撃力', 'upAtk'),
+  pctItem('buster', 'Buster性能', 'upCommandall', 'buster'),
+  pctItem('arts', 'Arts性能', 'upCommandall', 'arts'),
+  pctItem('quick', 'Quick性能', 'upCommandall', 'quick'),
+  pctItem('np', '宝具威力', 'upNpdamage'),
+  pctItem('power', '威力・特攻', 'upDamage'),
+  pctItem('crit', 'クリ威力', 'upCriticaldamage'),
+  pctItem('npGain', 'NP獲得量', 'upDropnp'),
+  pctItem('star', 'スター発生率', 'upDropstar'),
+  flatItem('flat', '与ダメージ加算', 'addDamage'),
+  flatItem('oc', 'OCアップ', 'upChagetd', '段'),
+]
+/** 敵に足すもの。プラスが「下がる」向き（受けるダメージが増える） */
+export const MANUAL_ENEMY: ManualItem[] = [
+  pctItem('def', '防御力ダウン', 'downDefence'),
+  pctItem('buster', 'Buster耐性ダウン', 'downDefencecommandall', 'buster'),
+  pctItem('arts', 'Arts耐性ダウン', 'downDefencecommandall', 'arts'),
+  pctItem('quick', 'Quick耐性ダウン', 'downDefencecommandall', 'quick'),
+  pctItem('np', '宝具耐性ダウン', 'downDefenceNpdamage'),
+  pctItem('special', '特殊耐性ダウン', 'downSpecialdefence'),
+  flatItem('flat', '被ダメージ加算', 'addSelfdamage'),
+]
+/** 項目の key → 値（0 や未指定は付けない） */
+export type ManualValues = Record<string, number>
+
+function manualBuffs(values: ManualValues | undefined, items: ManualItem[], side: 'ally' | 'enemy'): ActiveBuff[] {
+  return items.flatMap((it) => {
+    const v = values?.[it.key]
+    if (!v) return []
+    const trait = it.card ? [CARD_TRAIT[it.card]] : []
+    // 色の条件は、味方なら自分（カード）側、敵なら相手（カード）側の特性で見る
+    const cond = { self: side === 'ally' ? trait : [], selfAnd: false, op: side === 'enemy' ? trait : [], opAnd: false, holder: [], holderNegative: false }
+    return [{ buffType: it.buffType, value: Math.round(v * it.scale), until: Infinity, count: -1, cond, label: it.label, manual: true }]
+  })
+}
+
 export interface QcTurn {
+  /** このターンにだけ手で足すバフ・デバフ（キーは騎の uid、敵は `e番号`） */
+  manual?: Record<string, ManualValues>
   /** 画面でターンを見分ける番号（追加・削除のアニメーション用） */
   id?: string
   wave: number
@@ -40,6 +94,8 @@ export interface QcMember {
   uid: string
   spec: UnitSpec
   ce: CeSpec | null
+  /** 全部のターンに手で足すバフ・デバフ */
+  manual?: ManualValues
   /** false = 控え。前衛の枠が空いていても控えは前に出ない（未指定は先頭から 3 騎が前衛） */
   front?: boolean
 }
@@ -54,6 +110,8 @@ export interface QcBuff {
   icon?: string
   slot?: number
   np?: boolean
+  /** 手で足したもの */
+  manual?: boolean
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
   count?: number
@@ -129,6 +187,18 @@ export function runQuestCalc(
     battle.ctx.turn = Math.max(turn, 1)
     battle.holdRefill = true
 
+    // 手で足したバフは、このターンのあいだだけ付ける
+    const manual = new Set<ActiveBuff>()
+    const attach = (to: { buffs: ActiveBuff[] }, list: ActiveBuff[]) => {
+      to.buffs.push(...list)
+      for (const b of list) manual.add(b)
+    }
+    members.forEach((m, i) => {
+      attach(battle.units[i], manualBuffs(m.manual, MANUAL_ALLY, 'ally'))
+      attach(battle.units[i], manualBuffs(tn.manual?.[m.uid], MANUAL_ALLY, 'ally'))
+    })
+    all.forEach((e, i) => attach(e, manualBuffs(tn.manual?.[`e${i}`], MANUAL_ENEMY, 'enemy')))
+
     const skillErrors = tn.skills.map((s): string | null => {
       if (skipped) return null
       battle.aim = all[s.enemy] ?? null
@@ -151,9 +221,9 @@ export function runQuestCalc(
         const by = b.source?.actor
         const actor = by === undefined ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
         const { icon, slot, np } = b.source ?? {}
-        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np)
+        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np && x.manual === b.manual)
         if (same) same.value += b.value
-        else out.push({ type: b.buffType, label: b.label, value: b.value, turns, count, actor, icon, slot, np })
+        else out.push({ type: b.buffType, label: b.label, value: b.value, turns: b.manual ? undefined : turns, count, actor, icon, slot, np, manual: b.manual })
       }
       return out
     }
@@ -197,6 +267,7 @@ export function runQuestCalc(
     }))
     const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))
     const cleared = all.every((e) => e.hp <= 0)
+    for (const u of [...battle.units, ...all]) u.buffs = u.buffs.filter((b) => !manual.has(b))
 
     battle.holdRefill = false
     if (!skipped) {

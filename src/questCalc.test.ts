@@ -77,4 +77,19 @@ describe('手動のクエスト計算', () => {
     const sp = (trait: number) => run(quest([1e7]), [turn([{ actor: 'c', card: 'buster', mod: { buffs: [{ buffType: 'upDamage', value: 500, op: [trait], self: [] }] } }])])[0].attacks[0].targets[0].damage
     expect(sp(9999)).toBe(total(base[0]))
   })
+
+  it('手で足したバフは、そのターン（全Wave分は毎ターン）だけ効く', () => {
+    const c = [{ actor: 'c', card: 'buster' as const }]
+    const dmg = (turns: QcTurn[], m = members) => runQuestCalc(m, null, quest([1e7]), rel, opts, turns).map((r) => r.attacks[0].targets[0].damage)
+    const [base] = dmg([turn(c)])
+    const [up, after] = dmg([{ ...turn(c), manual: { c: { atk: 100 } } }, turn(c)])
+    expect(up).toBeGreaterThan(base * 1.9)
+    expect(after).toBe(base)
+    // 敵のデバフ：色の条件が合うときだけ
+    const [foe] = dmg([{ ...turn(c), manual: { e0: { buster: 100 } } }])
+    expect(foe).toBeGreaterThan(base)
+    expect(dmg([{ ...turn(c), manual: { e0: { arts: 100 } } }])[0]).toBe(base)
+    const all = members.map((m) => (m.uid === 'c' ? { ...m, manual: { flat: 1000 } } : m))
+    expect(dmg([turn(c), turn(c)], all)).toEqual([base + 1000, base + 1000])
+  })
 })

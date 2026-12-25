@@ -70,6 +70,8 @@ export interface ActiveBuff {
   revokes?: number[]
   /** 画面に出す名前（スキル・宝具で付いたものだけ。礼装やパッシブの常時効果には付けない） */
   label?: string
+  /** クエスト計算で手で足したもの */
+  manual?: boolean
   /** 付けたもの（画面の顔・スキル画像） */
   source?: BuffSource
 }

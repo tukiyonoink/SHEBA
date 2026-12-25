@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { getBasicServants } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
 import { FilterChips } from './ServantGrid'
+import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
 import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from './common'
 
 /** サーヴァントを 1 騎選ぶポップアップ（★・クラス・名前で絞り込み） */
@@ -11,6 +12,7 @@ export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) =
   const [q, setQ] = useState('')
   const [rarities, setRarities] = useState<number[]>([])
   const [classes, setClasses] = useState<string[]>([])
+  const [np, setNp] = useState(NO_NP_FILTER)
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', h)
@@ -21,10 +23,11 @@ export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) =
     return (data ?? [])
       .filter((b) => !rarities.length || rarities.includes(b.rarity))
       .filter((b) => !classes.length || classes.includes(CLASS_ORDER.includes(b.className) ? b.className : 'other'))
+      .filter((b) => matchesNp(b, np))
       .filter((b) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((a, b) => a.collectionNo - b.collectionNo)
       .slice(0, 300)
-  }, [data, q, rarities, classes])
+  }, [data, q, rarities, classes, np])
   return (
     <div className="modal-back" onClick={onClose}>
       <div className="modal" role="dialog" aria-label="サーヴァントを選ぶ" onClick={(ev) => ev.stopPropagation()}>
@@ -44,6 +47,7 @@ export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) =
               onChange={setClasses}
             />
           </div>
+          <NpFilters value={np} onChange={setNp} />
           {loading && <p className="muted">読み込み中…</p>}
           <div className="svt-grid">
             {list.map((b) => (
