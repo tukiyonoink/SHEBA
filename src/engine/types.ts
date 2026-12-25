@@ -12,6 +12,19 @@ export const CARD_TRAIT: Record<CardType | 'extra' | 'np', number> = {
 
 export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'ptFirstOther' | 'enemy' | 'enemyAll' | 'unsupported'
 
+/**
+ * 特性の条件。負の ID は「その特性を持たない」。
+ * 既定は「負の特性をどれも持たず、正の特性があればどれかを持つ」。and = 全部満たす、any = どれか 1 つを満たす
+ */
+export function matchTraits(has: (t: number) => boolean, need: number[], mode?: 'and' | 'any'): boolean {
+  if (!need.length) return true
+  const ok = (t: number) => (t < 0 ? !has(-t) : has(t))
+  if (mode === 'and') return need.every(ok)
+  if (mode === 'any') return need.some(ok)
+  const positive = need.filter((t) => t > 0)
+  return need.every((t) => t > 0 || ok(t)) && (!positive.length || positive.some(has))
+}
+
 export interface Condition {
   /** バフ保持者（＋攻撃カード）側に必要な特性 */
   self: number[]
@@ -22,6 +35,26 @@ export interface Condition {
   /** script.INDIVIDUALITIE 系：保持者またはフィールドが持つ/持たない特性 */
   holder: number[]
   holderNegative: boolean
+  /** holder を全部持つことが必要 */
+  holderAnd?: boolean
+  /** self・op の特性は、どれか 1 つ（符号つき）を満たせばよい */
+  any?: boolean
+  /** 働くのに必要なスターの数 */
+  minStars?: number
+}
+
+/** 効果そのものが働く条件（バフの付与・NP 獲得などの時点で見る） */
+export interface EffectGate {
+  /** 使う騎（礼装は装備している騎）がどれかの特性を持つこと（絆礼装の「〇〇装備時のみ」） */
+  act?: number[]
+  /** クエスト（フィールド）がどれかの特性を持つこと */
+  quest?: number[]
+  /** 対象の特性の組（内側は全部、外側はどれか） */
+  targetGroups?: number[][]
+  /** 同じスキル・宝具の中の何番目の効果か（after がある組だけ付く） */
+  fn?: number
+  /** n > 0 は n 番目の効果が成功したときだけ、n < 0 は -n 番目が成功しなかったときだけ */
+  after?: number
 }
 
 /** クラス相性の上書き（overwriteClassRelation）。防御側として受けるときの値 */
@@ -42,7 +75,7 @@ export interface PassiveSource {
   icon?: string
 }
 
-export interface BuffEffect {
+export interface BuffEffect extends EffectGate {
   kind: 'buff'
   target: TargetKind
   buffType: string
@@ -65,7 +98,7 @@ export interface BuffEffect {
   passive?: PassiveSource
 }
 
-export interface GaugeEffect {
+export interface GaugeEffect extends EffectGate {
   /** mulNp = 今のゲージを (1 + value/1000) 倍にする（静希草十郎「借転輪自在趺坐」の NP 倍化。value 1000 で 2 倍） */
   kind: 'gainNp' | 'lossNp' | 'mulNp'
   target: TargetKind
@@ -79,7 +112,7 @@ export interface GaugeEffect {
   perCurse?: number
 }
 
-export interface DamageEffect {
+export interface DamageEffect extends EffectGate {
   kind: 'damage'
   target: 'enemy' | 'enemyAll'
   funcType: string
@@ -91,7 +124,7 @@ export interface DamageEffect {
   pierce: boolean
 }
 
-export interface ShortenSkillEffect {
+export interface ShortenSkillEffect extends EffectGate {
   kind: 'shortenSkill'
   target: TargetKind
   value: number
@@ -107,7 +140,7 @@ export interface ShortenSkillEffect {
  * afterAttack = 使ったターンに攻撃（宝具）したらそのターンの終わり
  * targetTraits が空でないときは、対象がその特性を持つときだけ（蛇女房の「2 回目の使用時」）
  */
-export interface LeaveEffect {
+export interface LeaveEffect extends EffectGate {
   kind: 'leave'
   target: TargetKind
   mode: 'death' | 'retreat' | 'stun' | 'lossNp'
@@ -125,7 +158,7 @@ export interface LeaveEffect {
  * 成功率 = rate（1000 = 100%）＋使用者の即死成功率アップ、通常の即死はさらに敵の deathRate（即死率）を掛ける。
  * 1000 以上なら確殺（敵の耐性は deathRate 以外は 0 とみなす）、未満なら効かない扱い。
  */
-export interface KillEffect {
+export interface KillEffect extends EffectGate {
   kind: 'kill'
   target: 'enemy' | 'enemyAll'
   rate: number
@@ -135,7 +168,7 @@ export interface KillEffect {
 }
 
 /** スターを増やす（gainStar。次のターンの前に配られるので、今のターンの分に足す） */
-export interface StarEffect {
+export interface StarEffect extends EffectGate {
   kind: 'gainStar'
   target: TargetKind
   value: number
@@ -155,6 +188,8 @@ export interface SkillSpec {
   cooldown: number
   /** 使うのに必要な NP ゲージ（10000 = 100%）。足りなければ発動しない */
   needGauge?: number
+  /** 使うのに必要なスターの数（スターを計算するときだけ見る） */
+  needStars?: number
   effects: Effect[]
   /** 計算に影響する効果を含むか（含まないスキルは探索で使わない） */
   relevant: boolean

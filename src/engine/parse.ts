@@ -97,6 +97,8 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' ? v : fallback
 }
 
+const signed = (t: { id: number; negative?: boolean }) => (t.negative ? -t.id : t.id)
+
 /**
  * questTraits：その効果が働くクエストの特性（funcquestTvals。『〇〇』イベント期間限定の礼装効果・イベント特攻など）。
  * クエストの特性（QuestSpec.fieldTraits）のどれかを持つクエストでだけ効く。
@@ -105,24 +107,30 @@ function buildCondition(buff: NiceFunction['buffs'][number], questTraits: number
   const script = (buff.script ?? {}) as Record<string, unknown>
   const holder: number[] = []
   let holderNegative = false
+  let holderAnd = false
   const indv = script.INDIVIDUALITIE as { id: number; negative?: boolean } | undefined
   if (indv && typeof indv.id === 'number') {
     holder.push(indv.id)
     holderNegative = !!indv.negative
   }
   for (const key of ['INDIVIDUALITIE_OR', 'INDIVIDUALITIE_AND']) {
-    const list = script[key] as { id: number }[] | undefined
-    if (Array.isArray(list)) for (const t of list) holder.push(t.id)
+    const list = script[key] as { id: number; negative?: boolean }[] | undefined
+    if (!Array.isArray(list)) continue
+    for (const t of list as { id: number; negative?: boolean }[]) holder.push(signed(t))
+    if (key === 'INDIVIDUALITIE_AND') holderAnd = true
   }
   if (!holder.length) for (const id of questTraits) holder.push(id)
   const andCheck = script.checkIndvType === 1
   return {
-    self: buff.ckSelfIndv.map((t) => t.id),
+    self: buff.ckSelfIndv.map(signed),
     selfAnd: andCheck,
-    op: buff.ckOpIndv.map((t) => t.id),
+    op: buff.ckOpIndv.map(signed),
     opAnd: andCheck,
     holder,
     holderNegative,
+    ...(holderAnd ? { holderAnd } : {}),
+    // checkIndvType 4：条件のどれか 1 つ（ＢＢドバイの「〔悪〕または〔サーヴァント以外〕」など）
+    ...(script.checkIndvType === 4 ? { any: true } : {}),
   }
 }
 
@@ -171,12 +179,38 @@ const BUSTER_ATTACK_NP: Record<number, number> = {
   970928: 1000, // アルトリア（強化後 S1「理想郷の騎士」）：Buster 攻撃時に NP +10%
 }
 
+/**
+ * プレイヤー側は味方の HP が常に満タンとして扱うので、HP が減っていることが条件の効果は働かない。
+ */
+function needsLowHp(f: NiceFunction, sval: SVal): boolean {
+  const script = (f.buffs?.[0]?.script ?? {}) as Record<string, unknown>
+  return script.HP_LOWER !== undefined || (sval as Record<string, unknown>).TriggeredTargetHpRateRange !== undefined
+}
+
 /** 1 つの function を、指定したパラメータ（スキルレベル等）で Effect に変換する */
 export function functionToEffects(f: NiceFunction, sval: SVal | undefined): Effect[] {
-  if (!sval) return []
+  if (!sval || needsLowHp(f, sval)) return []
+  const effects = rawEffects(f, sval)
+  // 働くクエスト（フィールド）の条件。バフで特性の指定が無いものは、cond.holder に入れてある（働くときに見る）
+  const questTraits = (f.funcquestTvals ?? []).map((t) => t.id)
+  const groups = f.overWriteTvalsList?.map((g) => g.map(signed))
+  const minStars = (sval as Record<string, unknown>).StarHigher
+  return effects.map((e): Effect => {
+    const holderHasQuest = e.kind === 'buff' && questTraits.length > 0 && questTraits.every((t) => e.cond.holder.includes(t))
+    const out: Effect = {
+      ...e,
+      ...(questTraits.length && !holderHasQuest ? { quest: questTraits } : {}),
+      ...(groups?.length ? { targetGroups: groups, ...('targetTraits' in e ? { targetTraits: [] } : {}) } : {}),
+    }
+    if (out.kind === 'buff' && typeof minStars === 'number' && minStars > 0) out.cond = { ...out.cond, minStars }
+    return out
+  })
+}
+
+function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
   const target = mapTarget(f.funcTargetType)
   const rate = num(sval.Rate, 1000)
-  const targetTraits = (f.functvals ?? []).map((t) => t.id)
+  const targetTraits = (f.functvals ?? []).map(signed)
   const ft = f.funcType
 
   if (ft === 'forceInstantDeath' || ft === 'instantDeath') {
@@ -338,7 +372,7 @@ export function randomChoices(functions: NiceFunction[], level: number): { sets:
   let chance = false
   for (const f of functions) {
     const sval = pickSval(f.svals, level - 1)
-    if (!sval || f.funcType === 'displayBuffstring') continue
+    if (!sval || f.funcType === 'displayBuffstring' || !forPlayer(f)) continue
     const act = Number(sval.ActSet ?? 0)
     if (act) {
       const enemy = f.funcTargetType.startsWith('enemy')
@@ -350,10 +384,26 @@ export function randomChoices(functions: NiceFunction[], level: number): { sets:
   return { sets: [...sets].sort((a, b) => a[0] - b[0]).map(([value, names]) => ({ value, label: [...names].join('・') || `候補 ${value}` })), chance }
 }
 
+/**
+ * スキル・宝具の効果の並びを、プレイヤーが使うときの Effect にする（敵が使うとき専用の効果は除く）。
+ * 「前の効果が成功したときだけ」（TriggeredFuncPosition）があるときは、何番目の効果かも残す。
+ */
+export function playerEffects(functions: NiceFunction[], sval: (f: NiceFunction) => SVal | undefined): Effect[] {
+  const position = (f: NiceFunction) => (f.svals?.[0] as Record<string, unknown> | undefined)?.TriggeredFuncPosition
+  const chained = functions.some((f) => forPlayer(f) && typeof position(f) === 'number')
+  return functions.flatMap((f, i) => {
+    if (!forPlayer(f)) return []
+    const list = functionToEffects(f, sval(f))
+    if (!chained) return list
+    const after = position(f)
+    return list.map((e): Effect => ({ ...e, fn: i + 1, ...(typeof after === 'number' && after !== 0 ? { after } : {}) }))
+  })
+}
+
 function skillEffects(skill: NiceSkill, level: number, picks?: RandomPicks): Effect[] {
-  const out: Effect[] = []
-  for (const f of skill.functions) out.push(...functionToEffects(f, pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks)))
-  return out
+  const act = skill.actIndividuality?.map((t) => t.id)
+  const out = playerEffects(skill.functions, (f) => pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks))
+  return act?.length ? out.map((e): Effect => ({ ...e, act })) : out
 }
 
 const noCond: Condition = { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }
@@ -376,6 +426,7 @@ const BRAVE_CHAIN_SKILLS: Record<number, BuffEffect[]> = {
 function skillEffectsMaxRange(skill: NiceSkill, level: number): Effect[] {
   const out: Effect[] = []
   for (const f of skill.functions) {
+    if (!forPlayer(f)) continue
     const sval = pickSval(f.svals, level - 1)
     const max = typeof sval?.CondParamRangeMaxValue === 'number' ? sval.CondParamRangeMaxValue : 0
     out.push(...functionToEffects(f, max && sval ? { ...sval, Value: (sval.Value ?? 0) + max } : sval))
@@ -451,12 +502,14 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
   const effects = skillEffects(skill, level, picks)
   const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
   const needNp = skill.script?.NP_HIGHER?.[Math.min(level, skill.script.NP_HIGHER.length) - 1]
+  const needStars = skill.script?.STAR_HIGHER?.[Math.min(level, skill.script.STAR_HIGHER.length) - 1]
   return {
     owner,
     slot,
     name: skill.name,
     tip: skillTip(skill, level),
     ...(needNp ? { needGauge: needNp * 100 } : {}),
+    ...(needStars ? { needStars } : {}),
     ...(skill.icon ? { icon: skill.icon } : {}),
     cooldown: cd,
     effects,
@@ -526,12 +579,7 @@ export function buildUnit(
   if (npChoice) {
     for (let oc = 1; oc <= 5; oc++) {
       const key = (oc === 1 ? 'svals' : `svals${oc}`) as 'svals' | 'svals2' | 'svals3' | 'svals4' | 'svals5'
-      const effs: Effect[] = []
-      for (const f of npChoice.functions) {
-        const list = f[key] ?? f.svals
-        effs.push(...functionToEffects(f, pickRandom(f, pickSval(list, npLevel - 1), npChoice.id, build.random)))
-      }
-      effectsByOc.push(effs)
+      effectsByOc.push(playerEffects(npChoice.functions, (f) => pickRandom(f, pickSval(f[key] ?? f.svals, npLevel - 1), npChoice.id, build.random)))
     }
   }
   const dmg = effectsByOc[0]?.find((e) => e.kind === 'damage')

@@ -529,7 +529,15 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 354px; gap: 12px; align-items: start; width: min(calc(100vw / var(--z) - 32px), 1720px); margin-left: calc((100% - min(calc(100vw / var(--z) - 32px), 1720px)) / 2); box-sizing: border-box; }
 .qc-main { min-width: 0; --foes: 270px; --seq: 140px; }
 .qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
-.qc-wide .qc-head, .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
+.qc-wide .qc-top { display: grid; grid-template-columns: calc(var(--foes) + var(--seq) + 10px) minmax(0, 1fr); gap: 10px; align-items: start; }
+.qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
+.qc-field { font-size: 0.75rem; font-weight: normal; }
+.qc-affinity { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; }
+.qc-affinity p { margin: 0; }
+.qc-aff-charts { display: flex; gap: 4px; align-items: flex-start; }
+/* 2 枚の高さがそろうように、幅は画像の縦横比で分ける */
+.qc-aff-charts img { flex: 1.76 1 0; min-width: 0; height: auto; border-radius: 4px; }
+.qc-aff-charts img.attribute { flex-grow: 1.93; }
 .qc-foes .qc-enemies { margin: 4px 0 10px; }
 .qc-side { position: sticky; top: 52px; max-height: calc(100vh / var(--z) - 64px); overflow-y: auto; }
 .qc-side .qc-editor { margin: 6px 0 0; }

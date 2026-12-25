@@ -1,6 +1,7 @@
 // クエスト情報を計算用の形に変換する。
 import type { NiceSkill, NiceQuestPhase, QuestEnemy } from '../data/atlasTypes'
 import { functionToEffects } from './parse'
+import type { NiceFunction } from '../data/atlasTypes'
 import type { BuffEffect, EnemySpec, QuestSpec } from './types'
 
 /** 敵の常時効果のうち、こちらの与ダメージに影響するもの */
@@ -22,6 +23,9 @@ const ENEMY_PASSIVE_TYPES = new Set([
   'overwriteClassRelation',
 ])
 
+/** 敵が使うときに働く効果か（parse の forPlayer の敵側。味方が使うとき専用の効果は除く） */
+const forEnemy = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'enemy' : 'player')
+
 /**
  * 敵のクラススキル等から、防御系の常時効果を取り出す。
  * 自分自身に付くものだけを扱う。能動スキル（AI が使う）は、1 ターン 1 Wave の前提では
@@ -30,7 +34,7 @@ const ENEMY_PASSIVE_TYPES = new Set([
 export function enemyPassives(skills: NiceSkill[]): BuffEffect[] {
   const out: BuffEffect[] = []
   for (const sk of skills)
-    for (const f of sk.functions)
+    for (const f of sk.functions.filter(forEnemy))
       for (const e of functionToEffects(f, f.svals?.[0])) {
         if (e.kind !== 'buff' || e.target !== 'self' || !ENEMY_PASSIVE_TYPES.has(e.buffType)) continue
         // 値が 0 の防御アップ等は意味がないので落とす

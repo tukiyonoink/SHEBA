@@ -377,6 +377,8 @@ const startNpOf = (c: CeSpec) => c.effects.reduce((n, e) => (e.kind === 'gainNp'
 /** 礼装 y が x の上位互換（ATK・各効果が同じか上、コストが同じか低い。完全に同じ性能なら先の 1 つだけ残す） */
 export function ceDominates(y: CeSpec, x: CeSpec): boolean {
   if (y.atk < x.atk || (y.cost ?? 0) > (x.cost ?? 0)) return false
+  // 装備する騎やクエストで働かないことがある効果を持つ礼装は、上位互換とみなさない
+  if (y.effects.some((e) => e.act || e.quest)) return false
   const key = (e: Effect) => (e.kind === 'buff' ? `b:${e.buffType}:${e.target}:${e.cond.self.join(',')}:${e.cond.holder.join(',')}` : `${e.kind}:${(e as { target?: string }).target ?? ''}`)
   const val = (e: Effect) => (e as { value?: number }).value ?? 0
   const ym = new Map<string, number>()

@@ -17,7 +17,8 @@ import type { AppState, ServantEntry } from '../store'
 import { MANUAL_ALLY, MANUAL_ENEMY, runQuestCalc } from '../questCalc'
 import type { ManualValues } from '../questCalc'
 import { ManualBuffs } from './ManualBuffs'
-import { traitLabels } from './traitNames'
+import { fieldLabels, traitLabels } from './traitNames'
+import { AffinityPanel } from './AffinityPanel'
 import { DigitLevel } from './WheelNumber'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
@@ -416,9 +417,12 @@ function QuestCalcTab({
   return (
     <section className={`section ${wide ? 'qc-wide' : ''} ${saved.extended ? 'qc-ext' : ''}`}>
       <div className="qc-main">
+      <div className="qc-top">
+      {wide && <AffinityPanel field={q ? fieldLabels(q.fieldTraits) : []} />}
       <div className="qc-head">
       <div className="row wrap">
         <strong>{q?.name ?? '読み込み中…'}</strong>
+        {!wide && !!q && fieldLabels(q.fieldTraits).length > 0 && <span className="qc-field">フィールド：{fieldLabels(q.fieldTraits).join('・')}</span>}
         <button className="mini" onClick={() => setQuestPicking(questRef)}>
           クエストを選ぶ
         </button>
@@ -495,6 +499,7 @@ function QuestCalcTab({
       />
 
       {!saved.members.length && <p className="muted">「＋」をタップしてサーヴァントを編成すると、手順を組めます。</p>}
+      </div>
       </div>
       {q &&
         members &&
@@ -1784,6 +1789,8 @@ function TurnView({
         Wave {turn.wave + 1}
         {count > 1 && ` - ${no} ターン目`}
         {(r.skipped || r.cleared) && <small className="muted">{r.skipped ? '撃破済み' : '全て撃破'}</small>}
+        {/* スキルでフィールドが変わったターンだけ出す */}
+        {fieldLabels(r.field).join() !== fieldLabels(quest.fieldTraits).join() && <small className="qc-field">フィールド：{fieldLabels(r.field).join('・')}</small>}
         <span className="qc-head-right">
           <button className="mini" onClick={onAdd}>
             ＋このWaveにターンを追加

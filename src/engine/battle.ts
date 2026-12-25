@@ -16,7 +16,7 @@ import type {
   UnitSpec,
   PassiveSource,
 } from './types'
-import { CARD_TRAIT, groupEnd, inGroup, isCarry } from './types'
+import { CARD_TRAIT, groupEnd, inGroup, isCarry, matchTraits } from './types'
 import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits, starDropRate, starsFromRates } from './formula'
 import type { AttackCard } from './formula'
 
@@ -189,19 +189,20 @@ interface Ctx {
   opts: SimOptions
   field: Set<number>
   turn: number
+  /** 「スターが〇個以上」の条件に使う数 */
+  stars: number
 }
 
-function condOk(c: Condition, selfTraits: Set<number>, opTraits: Set<number>, holderTraits: Set<number>): boolean {
-  if (c.self.length) {
-    const hit = c.selfAnd ? c.self.every((t) => selfTraits.has(t)) : c.self.some((t) => selfTraits.has(t))
-    if (!hit) return false
-  }
-  if (c.op.length) {
-    const hit = c.opAnd ? c.op.every((t) => opTraits.has(t)) : c.op.some((t) => opTraits.has(t))
-    if (!hit) return false
-  }
+/** 「水辺か虚数空間のフィールド」という 1 つの特性（礼装の条件に使われる。クエストの特性には入っていない） */
+const SHORE_OR_IMAGINARY = 2732
+
+function condOk(c: Condition, selfTraits: Set<number>, opTraits: Set<number>, holderTraits: Set<number>, stars: number): boolean {
+  if (c.minStars !== undefined && stars < c.minStars) return false
+  const self = (t: number) => selfTraits.has(t) || (t === SHORE_OR_IMAGINARY && (holderTraits.has(2039) || holderTraits.has(2730)))
+  if (!matchTraits(self, c.self, c.any ? 'any' : c.selfAnd ? 'and' : undefined)) return false
+  if (!matchTraits((t) => opTraits.has(t), c.op, c.any ? 'any' : c.opAnd ? 'and' : undefined)) return false
   if (c.holder.length) {
-    const has = c.holder.some((t) => holderTraits.has(t))
+    const has = matchTraits((t) => holderTraits.has(t), c.holder, c.holderAnd ? 'and' : undefined)
     if (c.holderNegative ? has : !has) return false
   }
   return true
@@ -225,13 +226,14 @@ function sumBuffs(
   opTraits: Set<number>,
   holderTraits: Set<number>,
   turn: number,
+  stars: number,
   used?: Set<ActiveBuff>,
 ): number {
   let total = 0
   for (const b of buffs) {
     if (b.until < turn || b.count === 0) continue
     if (!types.includes(b.buffType)) continue
-    if (!condOk(b.cond, selfTraits, opTraits, holderTraits)) continue
+    if (!condOk(b.cond, selfTraits, opTraits, holderTraits, stars)) continue
     // down〜 と sub〜（ダメージカット等）は、値が正でも減らす効果
     total += buffSign(b.buffType) * b.value
     if (used && b.count > 0) used.add(b)
@@ -286,22 +288,28 @@ function enemyPassiveBuffs(spec: EnemySpec, traits: Set<number>): ActiveBuff[] {
   const out: ActiveBuff[] = []
   for (const p of spec.passives ?? []) {
     if (p.rate < 1000) continue
-    if (p.targetTraits.length && !p.targetTraits.some((t) => traits.has(t))) continue
+    if (!matchTraits((t) => traits.has(t), p.targetTraits)) continue
     out.push({ buffType: p.buffType, value: p.value, until: Infinity, count: p.count, cond: p.cond, relations: p.relations, label: p.label, passive: p.passive })
   }
   return out
 }
 
 /** クラス相性。敵のクラス相性上書きがあれば反映する */
-function classTriangle(u: UnitState, e: EnemyState, rel: Relations, selfT: Set<number>, holderT: Set<number>): number {
+function classTriangle(u: UnitState, e: EnemyState, rel: Relations, selfT: Set<number>, holderT: Set<number>, stars: number): number {
   let rate = rel.classRelation[u.spec.className]?.[e.spec.className] ?? 1000
   for (const b of e.buffs) {
     if (b.buffType !== 'overwriteClassRelation' || b.count === 0) continue
-    if (!condOk(b.cond, e.traits, selfT, holderT)) continue
-    for (const r of b.relations ?? []) {
-      if (r.atkClass !== u.spec.className || r.defClass !== e.spec.className) continue
-      rate = r.type === 'force' ? r.rate : r.type === 'min' ? Math.min(rate, r.rate) : Math.max(rate, r.rate)
-    }
+    if (!condOk(b.cond, e.traits, selfT, holderT, stars)) continue
+    rate = overwriteRelation(rate, b.relations, u.spec.className, e.spec.className)
+  }
+  return rate
+}
+
+/** クラス相性の上書き（敵の「対〇〇の防御相性」など）を反映する */
+function overwriteRelation(rate: number, relations: RelationOverride[] | undefined, atkClass: string, defClass: string): number {
+  for (const r of relations ?? []) {
+    if (r.atkClass !== atkClass || r.defClass !== defClass) continue
+    rate = r.type === 'force' ? r.rate : r.type === 'min' ? Math.min(rate, r.rate) : Math.max(rate, r.rate)
   }
   return rate
 }
@@ -313,8 +321,8 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
   const enemyHolderT = withField(e.traits, ctx.field, e.buffs, ctx.turn)
   const t = ctx.turn
   const enemyT = effTraits(e.traits, e.buffs, t)
-  const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, enemyT, holderT, t, used)
-  const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, enemyT, selfT, enemyHolderT, t)
+  const mine = (types: readonly string[]) => sumBuffs(u.buffs, types, selfT, enemyT, holderT, t, ctx.stars, used)
+  const theirs = (types: readonly string[]) => sumBuffs(e.buffs, types, enemyT, selfT, enemyHolderT, t, ctx.stars)
 
   // カードのダメージ補正は commandAtk（upCommandatk / upCommandall）、
   // NP 獲得の補正は commandNpAtk（upCommandnp / upCommandall）
@@ -358,7 +366,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     damageRate: p.isNp ? p.npMultiplier : 1000,
     npSpecificAttackRate: p.superCorrection,
     classAttackRate: rel.classAttackRate[u.spec.className] ?? 1000,
-    classAdvantage: classTriangle(u, e, rel, selfT, enemyHolderT),
+    classAdvantage: classTriangle(u, e, rel, selfT, enemyHolderT, ctx.stars),
     attributeAdvantage: rel.attributeRelation[u.spec.attribute]?.[e.spec.attribute] ?? 1000,
     isNp: p.isNp,
     chainPos: p.position + 1,
@@ -455,7 +463,17 @@ export class Battle {
   constructor(plan: Plan, quest: QuestSpec, rel: Relations, opts: SimOptions) {
     this.plan = plan
     this.quest = quest
-    this.ctx = { rel, opts, field: new Set(quest.fieldTraits), turn: 1 }
+    // スターを数えないときは、クリティカルを使える設定なら「足りている」とみなす
+    const stars = () => (opts.allowStar ? this.stars : opts.allowCrit ? 99 : 0)
+    this.ctx = {
+      rel,
+      opts,
+      field: new Set(quest.fieldTraits),
+      turn: 1,
+      get stars() {
+        return stars()
+      },
+    }
     this.units = plan.units.map((spec, i) => {
       const ce = plan.ces[i] ?? null
       return {
@@ -531,11 +549,13 @@ export class Battle {
   /** いま使っているスキル・宝具（付くバフに覚えておく） */
   private source?: BuffSource
 
-  applyEffect(e: Effect, source: number, target: number | undefined, permanent: boolean, enemyTarget?: EnemyState) {
+  applyEffect(e: Effect, source: number, target: number | undefined, permanent: boolean, enemyTarget?: EnemyState): boolean {
     const t = this.ctx.turn
-    if (e.kind === 'damage') return
+    if (e.kind === 'damage') return false
     // 控えの常時効果は、自分自身に付くものだけ（他者へのオーラは前衛にいる間だけ）
-    if (permanent && e.target !== 'self' && !this.front.includes(source)) return
+    if (permanent && e.target !== 'self' && !this.front.includes(source)) return false
+    if (e.act && !e.act.some((x) => this.units[source]?.spec.traits.includes(x))) return false
+    if (e.quest && !e.quest.some((x) => this.ctx.field.has(x))) return false
     const allyTargets = (): number[] => {
       switch (e.target) {
         case 'self':
@@ -554,14 +574,18 @@ export class Battle {
           return []
       }
     }
-    const traitOk = (traits: Set<number>, need: number[], buffs: ActiveBuff[] = []) =>
-      need.length === 0 || need.some((x) => traits.has(x) || buffs.some((b) => b.grants?.includes(x) && b.until >= t && b.count !== 0))
+    const traitOk = (traits: Set<number>, need: number[], buffs: ActiveBuff[] = []) => {
+      const has = (x: number) => traits.has(x) || buffs.some((b) => b.grants?.includes(x) && b.until >= t && b.count !== 0)
+      return e.targetGroups ? e.targetGroups.some((g) => matchTraits(has, g, 'and')) : matchTraits(has, need)
+    }
 
     if (e.kind === 'gainNp' || e.kind === 'lossNp' || e.kind === 'mulNp') {
-      if (e.rate < 1000) return
+      if (e.rate < 1000) return false
+      let hit = false
       for (const i of allyTargets()) {
         const u = this.units[i]
         if (!traitOk(u.traits, e.targetTraits, u.buffs)) continue
+        hit = true
         if (e.perCurse !== undefined) {
           // 呪い（reduceHp）の数だけ増える
           const n = u.buffs.filter((x) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0).length
@@ -570,21 +594,24 @@ export class Battle {
         }
         u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
       }
-      return
+      return hit
     }
     if (e.kind === 'leave') {
-      if (e.optional && !this.choosing) return
+      if (e.optional && !this.choosing) return false
+      let hit = false
       for (const i of allyTargets()) {
         if (!traitOk(this.units[i].traits, e.targetTraits, this.units[i].buffs)) continue
+        hit = true
         if (e.timing === 'immediate') this.leave(i, e.mode)
         else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
         else if (e.timing === 'afterNp') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t, until: t + e.turns - 1 })
         else this.pendingLeaves.push({ unit: i, mode: e.mode, value: e.value, due: t + e.turns - 1 })
       }
-      return
+      return hit
     }
     if (e.kind === 'kill') {
-      if (!this.ctx.opts.allowInstantDeath) return
+      if (!this.ctx.opts.allowInstantDeath) return false
+      let killed = false
       const src = this.units[source]
       const up = src ? src.buffs.reduce((s, x) => (x.buffType === 'upGrantInstantdeath' && x.until >= t && x.count !== 0 ? s + x.value : s), 0) : 0
       const targets = e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
@@ -592,31 +619,34 @@ export class Battle {
         if (en.hp <= 0 || !traitOk(en.traits, e.targetTraits, en.buffs)) continue
         // 確殺（成功率 100% 以上）のときだけ倒す。敵の即死率が不明（undefined）なら効かない扱い
         const chance = e.force ? e.rate + up : ((e.rate + up) * (en.spec.deathRate ?? 0)) / 1000
-        if (chance >= 1000) en.hp = 0
+        if (chance >= 1000) {
+          en.hp = 0
+          killed = true
+        }
       }
       this.refillEnemies()
-      return
+      return killed
     }
     if (e.kind === 'gainStar') {
       if (this.ctx.opts.allowStar && allyTargets().length) this.stars = Math.min(99, this.stars + e.value)
-      return
+      return allyTargets().length > 0
     }
     if (e.kind === 'shortenSkill') {
       for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c) => c - e.value)
-      return
+      return allyTargets().length > 0
     }
     const b = e as BuffEffect
     if (b.buffType === 'fieldChange') {
-      if (b.rate < 1000) return
+      if (b.rate < 1000) return false
       for (const tr of b.fieldTraits ?? []) {
         this.ctx.field.add(tr)
         this.fieldTemp.push({ trait: tr, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
       }
-      return
+      return true
     }
     if (b.buffType === 'absorbCurse') {
       // 自分以外の前衛と敵全体から呪い（reduceHp）を取り除き、その数だけ自分に付ける
-      if (b.rate < 1000) return
+      if (b.rate < 1000) return false
       const src = this.units[source]
       const isCurse = (x: ActiveBuff) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0
       let n = 0
@@ -629,22 +659,25 @@ export class Battle {
       for (const en of this.aliveEnemies()) en.buffs = take(en.buffs)
       const proto = src.buffs.find((x) => x.buffType === 'reduceHp') ?? { buffType: 'reduceHp', value: 100, until: t + b.turn - 1, count: -1, cond: b.cond }
       for (let k = 0; k < n; k++) src.buffs.push({ ...proto, until: t + b.turn - 1 })
-      return
+      return n > 0
     }
     if (b.buffType === 'charm' || b.buffType === 'confuse') {
       // 魅了：成功率（魅了耐性ダウンを足す。敵の耐性は 0 として）が 100% 以上なら敵に特性 3012 が付く
       const targets = b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
+      let hit = false
       for (const en of targets) {
         const down = en.buffs.reduce((s, x) => (x.buffType === 'downTolerance' && x.cond.op.includes(CHARM_TRAIT) && x.until >= t && x.count !== 0 ? s + x.value : s), 0)
         if (b.rate + (b.buffType === 'charm' ? down : 0) < 1000) continue
         const trait = b.buffType === 'charm' ? CHARM_TRAIT : CONFUSION_TRAIT
         en.traits.add(trait)
         en.tempTraits.push({ trait, until: b.turn < 0 ? Infinity : t + b.turn - 1 })
+        hit = true
       }
-      return
+      return hit
     }
     // 確率付与（Rate < 100%）は安定しないので使わない
-    if (b.rate < 1000) return
+    if (b.rate < 1000) return false
+    let hit = false
     const active: ActiveBuff = {
       buffType: b.buffType,
       value: b.value,
@@ -661,14 +694,25 @@ export class Battle {
     }
     if (b.target === 'enemy' || b.target === 'enemyAll') {
       const targets = b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
-      for (const en of targets) if (traitOk(en.traits, b.targetTraits, en.buffs)) en.buffs.push({ ...active })
-      return
+      for (const en of targets) {
+        if (!traitOk(en.traits, b.targetTraits, en.buffs)) continue
+        en.buffs.push({ ...active })
+        hit = true
+      }
+      return hit
     }
     for (const i of allyTargets()) {
       const u = this.units[i]
       if (!traitOk(u.traits, b.targetTraits, u.buffs)) continue
       u.buffs.push({ ...active })
+      hit = true
     }
+    return hit
+  }
+
+  /** 「n 番目の効果が成功したとき（しなかったとき）だけ」の条件。done は成功した効果の番号 */
+  private triggered(e: Effect, done: Set<number>): boolean {
+    return e.after === undefined || (e.after > 0 ? done.has(e.after) : !done.has(-e.after))
   }
 
   /** 控えの先頭（前衛・戦闘不能以外。サポートも控えにいれば入る）。自爆の穴埋めと退避の入れ替え先 */
@@ -711,6 +755,13 @@ export class Battle {
     return true
   }
 
+  /** そのスキルを使う条件のスターが足りないか（スターを数えるときだけ） */
+  blockedByStars(use: SkillUse): boolean {
+    if (use.actor === 'mc' || !this.ctx.opts.allowStar) return false
+    const need = this.units[use.actor]?.spec.skills[use.slot]?.needStars
+    return need !== undefined && this.stars < need
+  }
+
   /** そのスキルを使う条件（必要な NP）を満たしていないか */
   blockedByGauge(use: SkillUse): boolean {
     if (use.actor === 'mc') return false
@@ -749,10 +800,11 @@ export class Battle {
     if (use.target !== undefined && !this.front.includes(use.target)) return false
     const u = this.units[use.actor]
     const sk = u?.spec.skills[use.slot]
-    if (!sk || u.cdReady[use.slot] > t) return false
+    if (!sk || u.cdReady[use.slot] > t || this.blockedByStars(use)) return false
     this.choosing = !!use.choose
     this.source = { actor: use.actor, icon: sk.icon, slot: use.slot }
-    for (const e of sk.effects) this.applyEffect(e, use.actor, use.target, false)
+    const done = new Set<number>()
+    for (const e of sk.effects) if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
     this.source = undefined
     this.choosing = false
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
@@ -774,7 +826,7 @@ export class Battle {
     npTraits.add(CARD_TRAIT[u.spec.np.card])
     npTraits.add(CARD_TRAIT.np)
     const used = new Set<ActiveBuff>()
-    const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, used))
+    const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, this.ctx.stars, used))
     const oc = clamp(Math.floor(u.gauge / GAUGE_FULL) + chainPos + ocUp, 1, 5)
     const gaugeBefore = u.gauge
     u.gauge = 0
@@ -787,15 +839,14 @@ export class Battle {
     const rec: NpRecord = { actor, oc, gaugeBefore, targets: [], refund: 0, gaugeAfter: 0 }
     if (u.spec.bp) rec.favor = { points: u.bp, level: this.bpLevel(u) }
     let stTarget: EnemyState | undefined
+    const done = new Set<number>()
     for (const e of effects) {
       this.source = { actor, np: true }
       if (e.kind !== 'damage') {
-        if ((e.kind === 'buff' || e.kind === 'kill') && e.target === 'enemy') {
-          stTarget ??= this.focusEnemy()
-          this.applyEffect(e, actor, actor, false, stTarget)
-        } else {
-          this.applyEffect(e, actor, actor, false)
-        }
+        if (!this.triggered(e, done)) continue
+        const enemy = (e.kind === 'buff' || e.kind === 'kill') && e.target === 'enemy'
+        if (enemy) stTarget ??= this.focusEnemy()
+        if (this.applyEffect(e, actor, actor, false, enemy ? stTarget : undefined) && e.fn) done.add(e.fn)
         continue
       }
       stTarget ??= this.focusEnemy()
@@ -823,8 +874,8 @@ export class Battle {
           const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
           const enemyHolderT = withField(en.traits, this.ctx.field, en.buffs, t)
           rec.buffs = [
-            ...u.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, selfT, effTraits(en.traits, en.buffs, t), holderT)).map((b) => ({ side: 'self' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
-            ...en.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, effTraits(en.traits, en.buffs, t), selfT, enemyHolderT)).map((b) => ({ side: 'enemy' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+            ...u.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, selfT, effTraits(en.traits, en.buffs, t), holderT, this.ctx.stars)).map((b) => ({ side: 'self' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
+            ...en.buffs.filter((b) => b.until >= t && b.count !== 0 && condOk(b.cond, effTraits(en.traits, en.buffs, t), selfT, enemyHolderT, this.ctx.stars)).map((b) => ({ side: 'enemy' as const, type: b.buffType, value: buffSign(b.buffType) * b.value })),
           ]
         }
         const hpBefore = en.hp
@@ -886,7 +937,7 @@ export class Battle {
   private addStars(u: UnitState, en: EnemyState, card: AttackCard, position: number, crit: boolean, overkills: boolean[]) {
     if (!this.ctx.opts.allowStar) return
     const t = this.ctx.turn
-    const buff = sumBuffs(u.buffs, ['upDropstar'], effTraits(u.traits, u.buffs, t), new Set(), withField(u.traits, this.ctx.field), t)
+    const buff = sumBuffs(u.buffs, ['upDropstar'], effTraits(u.traits, u.buffs, t), new Set(), withField(u.traits, this.ctx.field), t, this.ctx.stars)
     const rates = overkills.map((overkill) => starDropRate({ starGen: u.spec.starGen ?? 0, card, position, buff, enemyMod: en.spec.starRate ?? 0, critical: crit, overkill }))
     this.starsNext = Math.min(99, this.starsNext + starsFromRates(rates))
   }

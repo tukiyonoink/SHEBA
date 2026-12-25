@@ -23,3 +23,12 @@ export function traitLabels(ids: number[]): string[] {
     .sort((a, b) => order(a) - order(b))
     .map((id) => TRAIT_NAME[id])
 }
+
+/** フィールドの特性（クエストの特性のうち、「〇〇のフィールドで」の条件に使うもの） */
+const FIELD_NAME: Record<number, string> = {
+  2038: '陽射し', 2039: '水辺', 2073: '森', 2121: '炎上', 2392: '都市', 2730: '虚数空間', 2878: '空中', 2884: '暗闇', 2949: '天国', 2950: '地獄',
+}
+
+export function fieldLabels(ids: number[]): string[] {
+  return ids.filter((id) => FIELD_NAME[id]).map((id) => FIELD_NAME[id])
+}

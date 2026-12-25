@@ -8,6 +8,7 @@ import type {
   NiceMysticCode,
   NiceServant,
   NiceSkill,
+  Trait,
 } from './atlasTypes'
 
 /** コマンドコード：刻印したカードに付く効果のうち、ダメージ・NP・スターに関わるものだけを残す */
@@ -113,20 +114,23 @@ export interface ClassBoardSummary {
 /** 戦闘に関係しない（イベントドロップ・経験値など）function は落とす */
 const NON_BATTLE_FUNC = /^(eventDrop|eventPoint|eventFortification|friendPoint|userEquipExp|expUp|servantFriendship|qpDrop|qpUp|enemyEncount|classDrop|addBattlePoint|none$)/
 
+const slimTrait = (t: Trait): Trait => ({ id: t.id, name: t.name, ...(t.negative ? { negative: true } : {}) })
+
 export function slimFunc(f: NiceFunction): NiceFunction {
   return {
     funcId: f.funcId,
     funcType: f.funcType,
     funcTargetType: f.funcTargetType,
     funcTargetTeam: f.funcTargetTeam,
-    functvals: (f.functvals ?? []).map((t) => ({ id: t.id, name: t.name })),
+    functvals: (f.functvals ?? []).map(slimTrait),
+    ...(f.overWriteTvalsList?.length ? { overWriteTvalsList: f.overWriteTvalsList.map((g) => g.map(slimTrait)) } : {}),
     funcquestTvals: (f.funcquestTvals ?? []).map((t) => ({ id: t.id, name: t.name })),
     buffs: f.buffs.map((b) => ({
       id: b.id,
       name: b.name,
       type: b.type,
-      ckSelfIndv: b.ckSelfIndv.map((t) => ({ id: t.id, name: t.name })),
-      ckOpIndv: b.ckOpIndv.map((t) => ({ id: t.id, name: t.name })),
+      ckSelfIndv: b.ckSelfIndv.map(slimTrait),
+      ckOpIndv: b.ckOpIndv.map(slimTrait),
       script: b.script,
       // バフ自身が持つ特性（マイフェアソルジャーの 2873 など。働いている間、持ち主の特性になる）
       vals: (b.vals ?? []).map((t) => ({ id: t.id, name: t.name })),
@@ -150,7 +154,10 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
     coolDown: s.coolDown,
     functions: s.functions.filter((f) => !dropNonBattle || !NON_BATTLE_FUNC.test(f.funcType)).map(slimFunc),
     icon: s.icon,
-    ...(s.script?.NP_HIGHER ? { script: { NP_HIGHER: s.script.NP_HIGHER } } : {}),
+    ...(s.script?.NP_HIGHER || s.script?.STAR_HIGHER
+      ? { script: { ...(s.script.NP_HIGHER ? { NP_HIGHER: s.script.NP_HIGHER } : {}), ...(s.script.STAR_HIGHER ? { STAR_HIGHER: s.script.STAR_HIGHER } : {}) } }
+      : {}),
+    ...(s.actIndividuality?.length ? { actIndividuality: s.actIndividuality.map(slimTrait) } : {}),
   }
 }
 

@@ -3,6 +3,8 @@
 export interface Trait {
   id: number
   name: string
+  /** この特性を「持たない」ことが条件 */
+  negative?: boolean
 }
 
 export type SVal = Record<string, number | number[] | undefined> & {
@@ -31,6 +33,8 @@ export interface NiceFunction {
   funcTargetTeam: string
   functvals: Trait[]
   funcquestTvals: Trait[]
+  /** functvals の代わりの条件（内側は全部持つ、外側はどれか） */
+  overWriteTvalsList?: Trait[][]
   buffs: Buff[]
   svals: SVal[]
   svals2?: SVal[]
@@ -54,7 +58,9 @@ export interface NiceSkill {
   functions: NiceFunction[]
   icon?: string
   /** 使用条件など。NP_HIGHER = 使うのに必要な NP（%。スキルレベルごと） */
-  script?: { NP_HIGHER?: number[] }
+  script?: { NP_HIGHER?: number[]; STAR_HIGHER?: number[] }
+  /** スキルが働くために、持っている騎に必要な特性（絆礼装の「〇〇装備時のみ」） */
+  actIndividuality?: Trait[]
 }
 
 export interface NiceNP {

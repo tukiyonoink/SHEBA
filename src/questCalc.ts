@@ -138,6 +138,8 @@ export interface QcTurnResult {
   mcCooldowns: number[]
   stunned: string[]
   stars: number
+  /** スキルを使い終えた時点のフィールドの特性（スキルで付いたものを含む） */
+  field: number[]
   /** wave の敵（並びはクエストの順）。出ている敵だけ active */
   enemies: { hp: number; hpAfter: number; active: boolean }[]
   /** 実際に狙う敵の番号（指定した敵が倒れていれば先頭の敵） */
@@ -211,6 +213,7 @@ export function runQuestCalc(
         return '編成にいない'
       const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose }
       if (battle.blockedByGauge(use)) return 'NP 不足'
+      if (battle.blockedByStars(use)) return 'スター不足'
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
     })
 
@@ -240,6 +243,7 @@ export function runQuestCalc(
     const mcCooldowns = battle.mcReady.map((c) => Math.max(0, c - battle.ctx.turn))
     const stunned = members.filter((_, i) => battle.units[i].stunUntil >= battle.ctx.turn).map((m) => m.uid)
     const stars = battle.stars
+    const field = [...battle.ctx.field]
     const hpBefore = all.map((e) => e.hp)
     const active = all.map((e) => battle.enemies.includes(e))
     battle.aim = all[tn.target] ?? null
@@ -290,6 +294,7 @@ export function runQuestCalc(
       mcCooldowns,
       stunned,
       stars,
+      field,
       enemies,
       target,
       skillErrors,
