@@ -223,7 +223,7 @@ export function ServantFields({
       {belowAppends}
       {e.grand && otherGrand && <p className="error">グランドはクラス枠ごとに 1 騎です（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
-        <span className="field">
+        <span className={`field ${icons ? 'fou-box' : ''}`}>
           {icons ? <img className="fou-img" src={ATK_FOU_IMAGE} alt="ATKフォウ" title="ATKフォウ" width={30} height={30} loading="lazy" /> : 'ATKフォウ'}
           {icons ? <FouInput value={e.fou} onChange={(v) => onPatch({ fou: v })} /> : <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />}
         </span>

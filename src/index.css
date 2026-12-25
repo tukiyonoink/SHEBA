@@ -914,8 +914,9 @@ summary.effect-head { cursor: pointer; }
 .random-select select { min-width: 0; max-width: 100%; flex: 1; }
 
 /* 10 の位と 1 の位（レベル・礼装のレベル） */
-.digit-level { display: inline-flex; gap: 2px; vertical-align: middle; }
-.digit-level .icon-field { position: relative; display: inline-flex; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+/* 10 の位と 1 の位は 1 つの枠に入れる */
+.digit-level { display: inline-flex; vertical-align: middle; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+.digit-level .icon-field { position: relative; display: inline-flex; }
 .digit-level .num-step { position: static; }
 .digit-level input.num-input { width: 2.2ch; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
 .digit-level .num-step button { left: -1px; right: -1px; width: auto; height: 20px; line-height: 18px; transform: none; font-size: 0.7rem; }
@@ -930,6 +931,13 @@ summary.effect-head { cursor: pointer; }
 .svt-face-col .ce-wrap:hover .ce-pop { visibility: visible; }
 .ce-level:hover > .ce-pop, .ce-level:focus-within > .ce-pop { visibility: visible; }
 .fou-img { display: block; border-radius: 4px; }
+.svt-card-row .field.fou-box { border: 1px solid var(--line); border-radius: 8px; padding: 1px 3px; gap: 2px; }
+.fou-box .fou-input input { border: 0; background: transparent; width: 52px; }
+/* オーダーチェンジの手順は × まで 1 行に収める */
+.qc-step.swap { gap: 1px; padding: 3px 2px; }
+.qc-step.swap img, .qc-step.swap .step-mc { width: 20px; height: 20px; }
+.qc-step.swap .qc-no { min-width: 0.8em; }
+.qc-step.swap button { padding: 0 3px; min-width: 0; min-height: 0; }
 .step-mc-icon { border-radius: 4px; flex: none; object-fit: contain; }
 
 /* 手で足すバフ・デバフ */

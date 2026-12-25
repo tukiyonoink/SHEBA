@@ -129,6 +129,8 @@ interface Saved {
   extended?: boolean
   /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
   reuse?: 'move' | 'undo' | 'undoSameWave'
+  /** 手順の全体宝具に、敵全体の合計ダメージも出す（既定 ON） */
+  showAoeTotal?: boolean
   /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
   classExtra?: number[]
 }
@@ -511,6 +513,7 @@ function QuestCalcTab({
             ignoreNp={saved.ignoreNp}
             extended={!!saved.extended}
             showBuffs={saved.showBuffs !== false}
+            showAoeTotal={saved.showAoeTotal !== false}
             moveUsed={(saved.reuse ?? 'move') === 'move'}
             reservedAt={(actor, slot) => {
               if (saved.reserve === false) return null
@@ -594,6 +597,10 @@ function QuestCalcTab({
                 </select>
                 <small className="muted">後のターンで使う予定（薄い表示）のスキルを押したときも、「このターンで使う」なら CT が足りない方の使用を削除します。</small>
               </span>
+            </label>
+            <label className="qc-check">
+              <input type="checkbox" checked={saved.showAoeTotal !== false} onChange={(ev) => setSaved((s) => ({ ...s, showAoeTotal: ev.target.checked }))} />
+              全体宝具の全体ダメージも表示する
             </label>
             <div className="qc-class-score">
               <b>クラススコア（このタブだけ追加）</b>
@@ -1291,6 +1298,7 @@ function TurnView({
   ignoreNp,
   extended,
   showBuffs,
+  showAoeTotal,
   moveUsed,
   reservedAt,
   onUse,
@@ -1324,6 +1332,7 @@ function TurnView({
   /** 控えのスキルも使える */
   extended: boolean
   showBuffs: boolean
+  showAoeTotal: boolean
   /** 使ったスキルを押すと、このターンで使い直す */
   moveUsed: boolean
   /** 後のターンで使う予定なら、その Wave の番号 */
@@ -1552,6 +1561,17 @@ function TurnView({
   }))
   const extra = r.attacks.find((a) => a.card === 'extra')
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
+  /** 宝具は敵 1 体へのダメージ（全体宝具は狙っている敵）。全体宝具は合計も添える */
+  const npDamage = (a: QcTurnResult['attacks'][number]) => {
+    const one = a.targets.find((t) => t.index === r.target) ?? a.targets[0]
+    if (!one) return null
+    return (
+      <span>
+        {one.damage.toLocaleString()}
+        {showAoeTotal && byUid.get(a.actor)?.spec.np.aoe && <small className="muted">（全体 {total(a)}）</small>}
+      </span>
+    )
+  }
 
   /** 離した位置にある別ターンの手順欄（data-seq-turn）を探す */
   const turnAt = (x: number, y: number) => {
@@ -1586,12 +1606,13 @@ function TurnView({
         const sk = skillOf(s.actor, s.slot)
         const optional = sk?.effects.some((e) => e.kind === 'leave' && e.optional)
         return (
-          <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={sk?.tip}>
+          <div key={`s${i}`} {...sortSkills.item(i, `qc-step ${s.swapIn !== undefined ? 'swap' : ''} ${r.skillErrors[i] ? 'bad' : ''}`)} data-tip={sk?.tip}>
             <span className="qc-no">{i + 1}</span>
             {s.actor !== 'mc' ? face(s.actor, 28) : mcIcon ? <img className="step-mc-icon" src={mcIcon} alt="マスター礼装" width={28} height={28} /> : <span className="step-mc">マスター</span>}
             {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={28} height={28} />}
             {!sk?.icon && `S${s.slot + 1}`}
-            {s.target !== undefined && <>→{face(s.target, 28)}</>}
+            {/* オーダーチェンジは「下がる騎 ⇄ 出る騎」だけにして 1 行に収める */}
+            {s.target !== undefined && <>{s.swapIn === undefined && '→'}{face(s.target, 28)}</>}
             {s.swapIn !== undefined && <>⇄{face(s.swapIn, 28)}</>}
             {optional && (
               <label>
@@ -1621,7 +1642,7 @@ function TurnView({
               {CARD_NAME[p.c.card === 'np' ? (color as 'arts') : p.c.card]}
               {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
             </b>
-            {p.attack && <span>{total(p.attack)}</span>}
+            {p.attack && (p.c.card === 'np' ? npDamage(p.attack) : <span>{total(p.attack)}</span>)}
             {p.c.card !== 'np' && codeName(p.c.actor, p.c.card as CardType, ks[i]) && <small className="muted">{codeName(p.c.actor, p.c.card as CardType, ks[i])}</small>}
             {p.c.card !== 'np' && (
               <label>
