@@ -1,6 +1,7 @@
 // 手動計算機：AppMedia の「宝具ダメージ計算ツール」と同じ項目を手で入れて、宝具ダメージを出す。
 // 式は探索と同じ src/engine/formula.ts（32bit 浮動小数・hit ごとの切り捨て）。サーヴァントを選ぶと ATK・宝具倍率・カード・クラスを自動入力できる。
 import { useEffect, useMemo, useState } from 'react'
+import { CalcTabBar } from './CalcTabBar'
 import { QuestCalc } from './QuestCalc'
 import { ServantPicker } from './ServantPicker'
 import { getQuestPhase, getRelations, getServant } from '../data/atlas'
@@ -222,30 +223,32 @@ function SingleCalc({ state }: { state: AppState }) {
 
   return (
     <div>
-      <nav className="calc-tabbar">
-        {calcs.map((x, i) => (
-          <button key={i} className={idx === i ? 'on' : ''} onClick={() => setIdx(i)}>
+      <CalcTabBar
+        labels={calcs.map((x, i) => (
+          <>
             {x.face ? <Face src={x.face} size={20} /> : null} タブ{i + 1}
-          </button>
+          </>
         ))}
-        <button className="calc-tab-add" aria-label="タブを追加" title="タブを追加" onClick={() => { setCalcs((l) => [...l, { ...EMPTY }]); setIdx(calcs.length) }}>
-          ＋
-        </button>
-        {calcs.length > 1 && (
-          <button
-            className="calc-tab-add"
-            aria-label="このタブを削除"
-            title="このタブを削除"
-            onClick={() => {
-              if (!window.confirm(`タブ${idx + 1}を削除しますか？`)) return
-              setCalcs((l) => l.filter((_, i) => i !== idx))
-              setIdx((i) => Math.max(0, Math.min(i, calcs.length - 2)))
-            }}
-          >
-            ×
-          </button>
-        )}
-      </nav>
+        idx={idx}
+        onSelect={setIdx}
+        onAdd={() => {
+          setCalcs((l) => [...l, { ...EMPTY }])
+          setIdx(calcs.length)
+        }}
+        onDuplicate={() => {
+          setCalcs((l) => [...l.slice(0, idx + 1), structuredClone(l[idx]), ...l.slice(idx + 1)])
+          setIdx(idx + 1)
+        }}
+        onRemove={
+          calcs.length > 1
+            ? () => {
+                if (!window.confirm(`タブ${idx + 1}を削除しますか？`)) return
+                setCalcs((l) => l.filter((_, i) => i !== idx))
+                setIdx((i) => Math.max(0, Math.min(i, calcs.length - 2)))
+              }
+            : undefined
+        }
+      />
       <section className="section calc">
         <div className="calc-svt">
           <button className="calc-face" onClick={() => setPicking(true)} title="サーヴァントを選ぶ">

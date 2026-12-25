@@ -6,6 +6,7 @@ import { favoritesOf, newServantEntry, toggleFavorite } from '../store'
 import { defaultNpLevel } from '../seed'
 import { Section, useBasicServants } from './common'
 import { ImportPanel } from './ImportPanel'
+import { grandRival } from '../store'
 import { Modal } from './Modal'
 import { PartyPanel } from './PartyPanel'
 import { ServantFields } from './ServantFields'
@@ -98,10 +99,7 @@ export function OwnedTab({ state, update }: { state: AppState; update: (fn: (s: 
         label={label}
         showVariants
         defaultNpSeconds={state.settings.defaultNpSeconds}
-        otherGrand={(() => {
-          const g = list.find((x) => x.grand && x.uid !== e.uid)
-          return g ? (byId.get(g.svtId)?.name ?? String(g.svtId)) : undefined
-        })()}
+        otherGrand={grandRival(list.filter((x) => x.uid !== e.uid), servant, byId)}
         onPatch={(p) => patch(e.uid, p)}
         onDelete={() => {
           if ((selected.get(e.svtId) ?? 0) > 1) setList((l) => l.filter((x) => x.uid !== e.uid))

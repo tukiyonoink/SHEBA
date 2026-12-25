@@ -210,7 +210,7 @@ export function ServantFields({
           )))}
         </span>
       </div>
-      {e.grand && otherGrand && <p className="error">グランドにできるのは 1 騎だけです（{otherGrand} も指定されています）。</p>}
+      {e.grand && otherGrand && <p className="error">グランドはクラス枠ごとに 1 騎です（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
         <span className="field">
           ATKフォウ

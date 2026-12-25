@@ -391,6 +391,14 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .calc-tabbar button { flex: 1; border: 0; border-radius: 0; padding: 8px 4px; }
 .calc-tabbar button.calc-tab-add { flex: 0 0 40px; }
 .calc-tabbar button.on { background: var(--accent, #2563eb); color: #fff; }
+/* 削除は別の枠にして、追加のすぐ隣で押し間違えないようにする */
+.calc-tabrow { display: flex; align-items: stretch; gap: 10px; margin-bottom: 8px; }
+.calc-tabwrap { position: relative; flex: 1; min-width: 0; }
+.calc-tabrow .calc-tabbar { margin-bottom: 0; height: 100%; box-sizing: border-box; }
+.calc-tabbar button.calc-tab-add + button.calc-tab-add { border-left: 1px solid var(--line); }
+.calc-tab-del { flex: 0 0 40px; border: 1px solid var(--line); border-radius: 8px; color: var(--danger); }
+.calc-menu-back { position: fixed; inset: 0; z-index: 20; }
+.calc-menu { position: absolute; top: 100%; right: 0; z-index: 21; margin-top: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; }
 .calc-svt { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
 .calc-face { width: 112px; height: 112px; padding: 4px; border: 2px dashed var(--border, #aaa); border-radius: 8px; background: none; display: flex; align-items: center; justify-content: center; }
 .calc-face-empty { font-size: 0.8rem; color: var(--muted); }
@@ -655,7 +663,8 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .ce-star { width: 15px; height: 15px; }
 /* 編成の × はマウスを重ねたときだけ */
 .qc-remove { display: none; position: absolute; top: 0; right: 0; z-index: 3; width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; line-height: 15px; border-radius: 50%; }
-@media (hover: hover) { .qc-party td:hover .qc-remove { display: block; } }
+/* 顔に重ねると騎の ×、礼装に重ねると礼装の × */
+@media (hover: hover) { .qc-party .qc-face:hover ~ .qc-remove, .qc-party .slot-face > .qc-remove:hover, .qc-party .ce-wrap:hover .qc-remove { display: block; } }
 /* 使用済みのスキル（押すと取り消し） */
 .qc-board .qc-skill.used, .qc-out .qc-skill.used { opacity: 0.45; }
 .qc-board .qc-skill.used:disabled, .qc-out .qc-skill.used:disabled { opacity: 0.3; }

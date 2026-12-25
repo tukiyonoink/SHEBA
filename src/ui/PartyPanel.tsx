@@ -230,7 +230,7 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
                   diff={diff}
                   onReset={clearOverride}
                   onUpdate={() => {
-                    update((s) => updateOwned(s, entry, diff))
+                    update((s) => updateOwned(s, entry, diff, byId))
                     clearOverride()
                   }}
                   onKeep={() => setEditing(null)}

@@ -1,4 +1,5 @@
 // 所持サーヴァントの登録と、編成やクエスト計算で使っている値の違い。
+import { grandGroup } from './store'
 import type { AppState, ServantEntry } from './store'
 
 const skills = (v: number[]) => v.map((x) => x || '-').join('/')
@@ -57,11 +58,16 @@ export const changedValues = (entry: ServantEntry, d: OwnedDiff): Partial<Servan
 /** 違う項目を所持の値に戻す（uid などはそのまま） */
 export const resetToOwned = (entry: ServantEntry, d: OwnedDiff): ServantEntry => ({ ...entry, ...changedValues(d.own, d) })
 
-/** 所持の登録を、使っている値で更新する。グランドは 1 騎だけ */
-export function updateOwned(s: AppState, entry: ServantEntry, d: OwnedDiff): AppState {
+/** 所持の登録を、使っている値で更新する。グランドはクラス枠ごとに 1 騎（basics でクラスを引く） */
+export function updateOwned(s: AppState, entry: ServantEntry, d: OwnedDiff, basics?: Map<number, { className: string }>): AppState {
   const patch = changedValues(entry, d)
+  const groupOf = (id: number) => {
+    const c = basics?.get(id)?.className
+    return c === undefined ? undefined : grandGroup(c)
+  }
+  const group = groupOf(d.own.svtId)
   return {
     ...s,
-    owned: s.owned.map((e) => (e.uid === d.own.uid ? { ...e, ...patch } : patch.grand && e.grand ? { ...e, grand: false } : e)),
+    owned: s.owned.map((e) => (e.uid === d.own.uid ? { ...e, ...patch } : patch.grand && e.grand && group !== undefined && groupOf(e.svtId) === group ? { ...e, grand: false } : e)),
   }
 }

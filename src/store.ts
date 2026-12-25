@@ -210,6 +210,24 @@ export const DEFAULT_SETTINGS: Settings = {
 /** グランドサーヴァントに指定したときの ATK の上乗せ */
 export const GRAND_ATK = 1000
 
+/** グランドの枠：クラスごとに 1 騎。エクストラクラスはⅠとⅡの 2 枠にまとまる（クラススコアの分け方と同じ）。
+ * 自分の騎だけの制限で、サポート（フレンド）のグランドとは重なってよい */
+export function grandGroup(className: string): string {
+  if (['saber', 'archer', 'lancer', 'rider', 'caster', 'assassin', 'berserker'].includes(className)) return className
+  return ['shielder', 'ruler', 'avenger', 'moonCancer'].includes(className) ? 'extra1' : 'extra2'
+}
+
+/** others の中で、servant と同じグランドの枠にすでに指定されている騎の名前 */
+export function grandRival(others: ServantEntry[], servant: { className: string } | undefined, byId: Map<number, { name: string; className: string }> | undefined): string | undefined {
+  if (!servant) return undefined
+  const group = grandGroup(servant.className)
+  for (const x of others) {
+    const b = x.grand ? byId?.get(x.svtId) : undefined
+    if (b && grandGroup(b.className) === group) return b.name
+  }
+  return undefined
+}
+
 const MAX_LEVEL = [65, 60, 65, 70, 80, 90]
 /** 聖杯を使っていないときの最大レベル（レアリティ順の値はゲームデータの lvMax） */
 export const defaultServantLevel = (rarity?: number) => MAX_LEVEL[rarity ?? -1] ?? 90

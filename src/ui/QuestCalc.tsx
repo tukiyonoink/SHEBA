@@ -12,13 +12,14 @@ import { classBoardInputs, loadQuest, toBuild } from '../prepare'
 import { openSquares, squareKey, withExtra } from '../classScore'
 import { ClassScoreBoards } from './ClassScore'
 import { defaultNpLevel } from '../seed'
-import { newServantEntry } from '../store'
+import { grandRival, newServantEntry } from '../store'
 import type { AppState, ServantEntry } from '../store'
 import { runQuestCalc } from '../questCalc'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
 import { ClassIcon } from './ServantGrid'
 import type { QuestSpec, SkillSpec } from '../engine/types'
+import { CalcTabBar } from './CalcTabBar'
 import { CePickerModal } from './CePickerModal'
 import { VIRTUAL_ATK, planCost, virtualCeSpec } from '../engine/search'
 import type { CeSpec, Effect } from '../engine/types'
@@ -219,26 +220,19 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
   const empty = (): Saved => ({ quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true })
   return (
     <div>
-      <nav className="calc-tabbar">
-        {tabs.list.map((_, i) => (
-          <button key={i} className={idx === i ? 'on' : ''} onClick={() => setTabs((t) => ({ ...t, idx: i }))}>
-            タブ{i + 1}
-          </button>
-        ))}
-        <button className="calc-tab-add" aria-label="タブを追加" title="タブを追加" onClick={() => setTabs((t) => ({ list: [...t.list, empty()], idx: t.list.length }))}>
-          ＋
-        </button>
-        {tabs.list.length > 1 && (
-          <button
-            className="calc-tab-add"
-            aria-label="このタブを削除"
-            title="このタブを削除"
-            onClick={() => window.confirm(`タブ${idx + 1}（編成と手順）を削除しますか？`) && setTabs((t) => ({ list: t.list.filter((_, k) => k !== idx), idx: Math.max(0, Math.min(idx, t.list.length - 2)) }))}
-          >
-            ×
-          </button>
-        )}
-      </nav>
+      <CalcTabBar
+        labels={tabs.list.map((_, i) => `タブ${i + 1}`)}
+        idx={idx}
+        onSelect={(i) => setTabs((t) => ({ ...t, idx: i }))}
+        onAdd={() => setTabs((t) => ({ list: [...t.list, empty()], idx: t.list.length }))}
+        // 複製は元のタブのすぐ右に入れて、そちらを開く
+        onDuplicate={() => setTabs((t) => ({ list: [...t.list.slice(0, idx + 1), structuredClone(t.list[idx]), ...t.list.slice(idx + 1)], idx: idx + 1 }))}
+        onRemove={
+          tabs.list.length > 1
+            ? () => window.confirm(`タブ${idx + 1}（編成と手順）を削除しますか？`) && setTabs((t) => ({ list: t.list.filter((_, k) => k !== idx), idx: Math.max(0, Math.min(idx, t.list.length - 2)) }))
+            : undefined
+        }
+      />
       <QuestCalcTab key={idx} saved={tabs.list[idx]} setSaved={setSaved} state={state} update={update} />
     </div>
   )
@@ -740,7 +734,7 @@ function Party({
         diff={diff}
         onReset={() => patchMember(m.entry.uid, (x) => ({ ...x, entry: resetToOwned(x.entry, diff), kept: undefined }))}
         onUpdate={() => {
-          update((s) => updateOwned(s, m.entry, diff))
+          update((s) => updateOwned(s, m.entry, diff, data?.basics))
           if (m.fromParty) saveToParty(null)
         }}
         onKeep={
@@ -816,7 +810,7 @@ function Party({
           <input type="checkbox" checked={m.support} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, support: ev.target.checked }))} />
           サポート
         </label>
-        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
+        <label title="グランドサーヴァントに指定している（ATK +1000。自分の騎はクラス枠ごとに 1 騎）">
           <input type="checkbox" checked={!!m.entry.grand} onChange={(ev) => patchMember(m.entry.uid, (x) => ({ ...x, entry: { ...x.entry, grand: ev.target.checked } }))} />
           グランド
         </label>
@@ -839,7 +833,11 @@ function Party({
         defaultNpSeconds={state.settings.defaultNpSeconds}
         showVariants
         icons
-        otherGrand={basic(saved.members.find((x) => x.entry.grand && x.entry.uid !== m.entry.uid)?.entry.svtId ?? 0)?.name}
+        otherGrand={
+          m.support
+            ? undefined
+            : grandRival(saved.members.filter((x) => !x.support && x.entry.uid !== m.entry.uid).map((x) => x.entry), basic(m.entry.svtId), data?.basics)
+        }
         ceRow={ceInputs(m)}
         onFaceClick={() => setPicking(m.entry.uid)}
         underFace={
@@ -906,6 +904,18 @@ function Party({
                             {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
                           {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
+                          {m.ce && (
+                            <button
+                              className="qc-remove qc-remove-ce"
+                              aria-label={`${SLOT_LABEL[i]}の概念礼装を外す`}
+                              onClick={() => {
+                                if (copyFrom === m.entry.uid) setCopyFrom(null)
+                                patchMember(m.entry.uid, (x) => ({ ...x, ce: null }))
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                         {!side && (
                           <button className={`mini qc-detail ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
