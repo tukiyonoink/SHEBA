@@ -186,7 +186,7 @@ export function slimServant(s: NiceServant): NiceServant {
     skills: s.skills.map(withDetail),
     classPassive: s.classPassive.map(withDetail),
     appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: withDetail(a.skill) })),
-    noblePhantasms: s.noblePhantasms.map((np) => ({
+    noblePhantasms: s.noblePhantasms.filter(isRealNp).map((np) => ({
       id: np.id,
       num: np.num,
       name: np.name,
@@ -200,6 +200,12 @@ export function slimServant(s: NiceServant): NiceServant {
     })),
   }
 }
+
+/**
+ * 名前が「？？？」で効果も無い宝具は、伏せ字表示用の枠なので除く。
+ * 宮本伊織はこの枠の優先度が本物より高く、残すと宝具が何も起きなくなる。
+ */
+export const isRealNp = (np: { name: string; functions: unknown[] }) => !(np.name === '？？？' && np.functions.length === 0)
 
 export function isPlayableServant(s: { collectionNo: number; type: string }) {
   return s.collectionNo > 0 && (s.type === 'normal' || s.type === 'heroine')
@@ -222,8 +228,8 @@ export function slimBasicServant(s: BasicServant, nice?: NiceServant, pool = fal
   if (flags.junrei) out.junrei = true
   if (nice) {
     const cardMap: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
-    const np = [...nice.noblePhantasms]
-      .filter((n) => cardMap[n.card])
+    const np = nice.noblePhantasms
+      .filter((n) => isRealNp(n) && cardMap[n.card])
       .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
     if (np) {
       out.npCard = cardMap[np.card]
