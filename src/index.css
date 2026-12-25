@@ -859,7 +859,7 @@ summary.effect-head { cursor: pointer; }
 .qc-knob { position: absolute; top: 2px; left: -3px; width: 12px; height: 12px; border: 1px solid #1b1613; border-radius: 50%; box-sizing: border-box; background: linear-gradient(#857c6c, #6d6050 45%, #45372a); }
 .qc-tail { position: absolute; top: 2px; right: 0; width: 13px; height: 12px; background: #1b1613; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
 .qc-tail::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#857c6c, #6d6050 45%, #45372a); clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 0 100%); }
-.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 6px; height: 16px; margin: 0; border: 0; border-radius: 0; background: #1b1613; clip-path: polygon(6px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 6px 100%, 0 50%); }
+.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 6px; width: auto; height: 16px; margin: 0; border: 0; border-radius: 0; background: #1b1613; clip-path: polygon(6px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 6px 100%, 0 50%); }
 .qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#5d4f43, #94826e 9%, #64594d 17%, #4a3a2d 50%, #40331f 84%, #594a35 92%, #352c1e); clip-path: polygon(5.5px 0, calc(100% - 6.5px) 0, 100% 50%, calc(100% - 6.5px) 100%, 5.5px 100%, 0 50%); }
 .qc-hpfill { position: absolute; inset: 3px 4px; background: #26120d; clip-path: polygon(4px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 4px 100%, 0 50%); }
 .qc-enemy .qc-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
