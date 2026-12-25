@@ -8,6 +8,7 @@ import type { AddDefaults, ServantEntry } from '../store'
 import { ClassIcon, FilterChips } from './ServantGrid'
 import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
 import { CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
+import { useKept } from './useKept'
 import { useMemberDrag } from './useMemberDrag'
 
 export type PickSource = 'free' | 'owned' | 'supports'
@@ -52,10 +53,10 @@ export function SlotPicker({
 }) {
   const { data, loading, error } = useBasicServants()
   const [active, setActive] = useState(initial)
-  const [rarities, setRarities] = useState<number[]>([])
-  const [classes, setClasses] = useState<string[]>([])
-  const [np, setNp] = useState(NO_NP_FILTER)
-  const [q, setQ] = useState('')
+  const [rarities, setRarities] = useKept<number[]>('slot:rarities', [])
+  const [classes, setClasses] = useKept<string[]>('slot:classes', [])
+  const [np, setNp] = useKept('slot:np', NO_NP_FILTER)
+  const [q, setQ] = useKept('slot:q', '')
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', h)

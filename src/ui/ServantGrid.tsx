@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { BasicServant } from '../data/atlasTypes'
+import { useKept } from './useKept'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from './common'
 
 /** クラスアイコン（Atlas の金枠アイコン）の ID */
@@ -97,7 +98,10 @@ export function ServantGrid({
   onFavorite,
   onSelectMany,
   split,
+  keep,
 }: {
+  /** 渡すと、閉じて開き直しても絞り込みと検索語を残す（この名前ごと） */
+  keep?: string
   /** 渡すと、この中のサーヴァント（所持）を上に、ほか（未所持）を下に分けて並べる */
   split?: Set<number>
   /** 登録済みのサーヴァント ID と登録数 */
@@ -122,14 +126,14 @@ export function ServantGrid({
   onSelectMany?: (list: BasicServant[]) => void
 }) {
   const { data, error, loading } = useBasicServants()
-  const [rarities, setRarities] = useState<number[]>([])
-  const [classes, setClasses] = useState<string[]>([])
-  const [npCards, setNpCards] = useState<string[]>([])
-  const [npTargets, setNpTargets] = useState<string[]>([])
-  const [decks, setDecks] = useState<string[]>([])
-  const [attrs, setAttrs] = useState<string[]>([])
-  const [q, setQ] = useState('')
-  const [onlySelected, setOnlySelected] = useState(false)
+  const [rarities, setRarities] = useKept<number[]>(keep && `${keep}:rarities`, [])
+  const [classes, setClasses] = useKept<string[]>(keep && `${keep}:classes`, [])
+  const [npCards, setNpCards] = useKept<string[]>(keep && `${keep}:npCards`, [])
+  const [npTargets, setNpTargets] = useKept<string[]>(keep && `${keep}:npTargets`, [])
+  const [decks, setDecks] = useKept<string[]>(keep && `${keep}:decks`, [])
+  const [attrs, setAttrs] = useKept<string[]>(keep && `${keep}:attrs`, [])
+  const [q, setQ] = useKept(keep && `${keep}:q`, '')
+  const [onlySelected, setOnlySelected] = useKept(keep && `${keep}:onlySelected`, false)
   const [favEdit, setFavEdit] = useState(false)
   // 長押しの判定。発火したら直後の click を無視する
   const press = useRef<{ timer?: number; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false })

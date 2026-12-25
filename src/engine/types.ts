@@ -37,7 +37,7 @@ export interface RelationOverride {
 }
 
 export interface PassiveSource {
-  kind: 'class' | 'ce'
+  kind: 'class' | 'ce' | 'append' | 'score'
   /** スキル画像・礼装の画像 */
   icon?: string
 }
@@ -61,7 +61,7 @@ export interface BuffEffect {
   fieldTraits?: number[]
   /** 画面に出すバフの名前（手動のクエスト計算） */
   label?: string
-  /** 画面に出す常時効果の出どころ（クラススキル・概念礼装）。無いもの（アペンドなど）は出さない */
+  /** 画面に出す常時効果の出どころ。無いものは出さない */
   passive?: PassiveSource
 }
 

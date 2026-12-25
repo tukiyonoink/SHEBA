@@ -112,8 +112,8 @@ export interface QcBuff {
   np?: boolean
   /** 手で足したもの */
   manual?: boolean
-  /** クラススキル・概念礼装の常時効果（icon はその画像。actor は他の騎から付いたときだけ） */
-  passive?: 'class' | 'ce'
+  /** 常時効果（クラススキル・礼装・アペンド・クラススコア。icon はその画像。actor は他の騎から付いたときだけ） */
+  passive?: 'class' | 'ce' | 'append' | 'score'
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
   count?: number

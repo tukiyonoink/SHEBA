@@ -1655,15 +1655,18 @@ function TurnView({
       groups.set(key, [...(groups.get(key) ?? []), b])
     }
     if (!groups.size) return null
-    return (
-      <span className="qc-buffs">
-        {[...groups].map(([key, items]) => {
+    // アペンドとクラススコアは数が多いので、まとめて折りたたむ
+    const isLong = ([, [first]]: [string, QcBuff[]]) => first.passive === 'append' || first.passive === 'score'
+    const long = [...groups].filter(isLong)
+    const group = ([key, items]: [string, QcBuff[]]) => {
           const [first] = items
           return (
             <span key={key} className="qc-buff-group">
               <span className="qc-buff-src">
                 {first.manual && <span className="qc-buff-np">手</span>}
                 {first.passive === 'ce' && !first.icon && <span className="qc-buff-np">礼</span>}
+                {first.passive === 'append' && <span className="qc-buff-np">ア</span>}
+                {first.passive === 'score' && <span className="qc-buff-np">ス</span>}
                 {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 16)}
                 {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={16} height={16} />}
               </span>
@@ -1687,7 +1690,16 @@ function TurnView({
               </span>
             </span>
           )
-        })}
+    }
+    return (
+      <span className="qc-buffs">
+        {[...groups].filter((g) => !isLong(g)).map(group)}
+        {long.length > 0 && (
+          <details className="qc-buff-more">
+            <summary>アペンド・クラススコア</summary>
+            {long.map(group)}
+          </details>
+        )}
       </span>
     )
   }

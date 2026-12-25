@@ -197,6 +197,7 @@ export function PartyPanel({ state, update, byId }: { state: AppState; update: U
             <button onClick={() => add(state.owned.map((e) => e.svtId))}>所持を全部入れる</button>
           </div>
           <ServantGrid
+            keep="party"
             split={new Set(state.owned.map((e) => e.svtId))}
             selected={selected}
             onToggle={(b, registered) => (registered ? drop([b.id]) : add([b.id]))}

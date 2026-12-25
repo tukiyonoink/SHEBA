@@ -18,6 +18,7 @@ import type {
   SkillSpec,
   TargetKind,
   UnitSpec,
+  PassiveSource,
 } from './types'
 
 export const CARD_ID_TO_TYPE: Record<string, CardType | undefined> = {
@@ -543,13 +544,13 @@ export function buildUnit(
   })
 
   const passives: Effect[] = []
-  // クラススキルは、計算に関係するものだけ画面に出せるように印を付ける
-  for (const p of svt.classPassive)
-    passives.push(...skillEffects(p, 1).map((e): Effect => (e.kind === 'buff' && isRelevantEffect(e) ? { ...e, passive: { kind: 'class', icon: p.icon } } : e)))
+  // 常時効果は、計算に関係するものだけ画面に出せるように出どころの印を付ける
+  const shown = (effects: Effect[], passive: PassiveSource) => effects.map((e): Effect => (e.kind === 'buff' && isRelevantEffect(e) ? { ...e, passive } : e))
+  for (const p of svt.classPassive) passives.push(...shown(skillEffects(p, 1), { kind: 'class', icon: p.icon }))
   const appends = [...svt.appendPassive].sort((a, b) => a.num - b.num)
   appends.forEach((a, i) => {
     const lv = build.appendLevels[i] ?? 0
-    if (lv > 0) passives.push(...skillEffects(a.skill, lv))
+    if (lv > 0) passives.push(...shown(skillEffects(a.skill, lv), { kind: 'append' }))
   })
   // アペンド5（スキル再装填）は「各スキルの CT を 1 回だけ 1 短縮」として扱う
   const append5 = (build.appendLevels[4] ?? 0) > 0
@@ -561,7 +562,7 @@ export function buildUnit(
       const want = `grand${svt.className}`.toLowerCase()
       if (!build.grand || !b.classes.some((c) => c.toLowerCase() === want)) continue
       for (const sk of b.skills) {
-        passives.push(...skillEffectsMaxRange(sk, 1))
+        passives.push(...shown(skillEffectsMaxRange(sk, 1), { kind: 'score' }))
         for (const f of sk.functions)
           for (const bf of f.buffs ?? [])
             if (bf.type === 'confirmCommandFunction') braveEffects.push(...(BRAVE_CHAIN_SKILLS[Number(pickSval(f.svals, 0)?.Value)] ?? []))
@@ -569,7 +570,7 @@ export function buildUnit(
       continue
     }
     if (!b.classes.includes(svt.className)) continue
-    for (const sk of b.skills) passives.push(...skillEffects(sk, 1))
+    for (const sk of b.skills) passives.push(...shown(skillEffects(sk, 1), { kind: 'score' }))
   }
 
   const level = Math.min(Math.max(build.level, 1), svt.atkGrowth.length)

@@ -691,6 +691,12 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-enemy .qc-buff-list.foe > span { display: block; padding: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; line-break: anywhere; }
 .qc-buff-list:not(:has(> span:not(.down))) > span.down { background: none; }
 .qc-buffs small { color: var(--muted); }
+.qc-buff-more { display: flex; flex-direction: column; }
+.qc-buff-more > summary { list-style: none; cursor: pointer; font-size: 0.6rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.qc-buff-more > summary::-webkit-details-marker { display: none; }
+.qc-buff-more > summary::before { content: '▽ '; }
+.qc-buff-more[open] > summary::before { content: '△ '; }
+.qc-buff-more > .qc-buff-group { margin-top: 3px; }
 /* 小さすぎた文字を底上げする */
 .qc-step { font-size: 0.85rem; }
 .qc-np { height: 17px; }
