@@ -51,6 +51,8 @@ export const ALLY_BUFF_TYPES = new Set([
   'downDropnp',
   // 毎ターン終了時の NP 獲得
   'regainNp',
+  // ターン終了時に味方全体の NP を増やす（バーゲスト S など。呼び先スキルから値を取る）
+  'regainNpParty',
   // Buster 攻撃時に自身の NP を増やす（宝具なら当たった敵 1 体ごと）
   'attackAfterNpBuster',
 ])
@@ -249,6 +251,15 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
         ...(leave.optional ? { optional: true } : {}),
       }
       return [eff]
+    }
+    // ターン終了時に別のスキルで NP を増やすもの。値は呼び先（Value2 = 呼び先のレベル）から取る
+    if (buff.type === 'selfturnendFunction') {
+      const gain = f.sub?.find((x) => x.funcType === 'gainNp' && (x.funcTargetType === 'ptAll' || x.funcTargetType === 'self'))
+      const value = gain ? num((gain.svals[num(sval.Value2, 1) - 1] ?? gain.svals[0])?.Value, 0) : 0
+      if (gain && value > 0) {
+        const buffType = gain.funcTargetType === 'ptAll' ? 'regainNpParty' : 'regainNp'
+        return [{ kind: 'buff', target, buffType, value, turn: num(sval.Turn, -1), count: -1, rate, cond: buildCondition(buff), targetTraits, ...(buff.name ? { label: buff.name } : {}) }]
+      }
     }
     return [
       {

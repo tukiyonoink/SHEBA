@@ -24,7 +24,7 @@ function unit(passives: Effect[], skills: UnitSpec['skills'] = []): UnitSpec {
     key: 'a', svtId: 1, name: 'a', className: 'saber', attribute: 'earth', traits: [], atk: 10000, cost: 0, isSupport: false,
     cards: ['arts', 'buster', 'quick'], cardHits: { arts: [100], buster: [100], quick: [100] }, cardNpGain: 100,
     np: { name: 'np', card: 'arts', hits: [100], npGain: 0, effectsByOc: Array(5).fill(dmg), damaging: true, aoe: true },
-    npLevel: 1, skills, passives, npSeconds: 10, hasCardFix: false,
+    npLevel: 2, skills, passives, npSeconds: 10, hasCardFix: false,
   }
 }
 const quest = (field: number[]): QuestSpec => ({ name: 't', fieldTraits: field, waves: [[{ name: 'e', className: 'saber', attribute: 'earth', traits: [], hp: 1_000_000, tdRate: 1000 }]] })

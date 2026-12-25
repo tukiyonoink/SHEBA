@@ -767,7 +767,7 @@ export class Planner {
     const gainOf = (sk: { effects: Effect[] }) =>
       sk.effects.reduce((n, e) => n + (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? e.value : 0), 0)
     // 毎ターン NP が増える効果（regainNp）は何ターンにも効くので、NP ゲージの調整には使わず、すぐ使う
-    const regains = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'buff' && e.buffType === 'regainNp')
+    const regains = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'buff' && (e.buffType === 'regainNp' || e.buffType === 'regainNpParty'))
     const gaugeOnly = (sk: { effects: Effect[] }) => gainOf(sk) > 0 && !regains(sk)
 
     interface Slot {
@@ -1575,7 +1575,7 @@ export function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: Search
     }
     // NP 倍化は、そこまでに溜めたゲージを 2 倍にする（最大でも 100% ぶんとして見る）
     if (e.kind === 'mulNp') return e.rate >= 1000 && e.target === 'self' && owner === a ? 10000 : 0
-    if (e.kind === 'buff' && e.buffType === 'regainNp' && e.rate >= 1000) {
+    if (e.kind === 'buff' && (e.buffType === 'regainNp' || e.buffType === 'regainNpParty') && e.rate >= 1000) {
       const own = e.target === 'self' ? owner === a : true
       return own ? e.value * Math.min(e.turn < 0 ? waves : e.turn, waves) : 0
     }

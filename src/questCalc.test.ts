@@ -42,6 +42,33 @@ describe('手動のクエスト計算', () => {
     expect(r.attacks.map((a) => a.oc)).toEqual([undefined, 1, 2])
   })
 
+  it('NP の上限は宝具 Lv1 = 100%、Lv2〜4 = 200%、Lv5 = 300%。OC はゲージと段階アップで上がる', () => {
+    const np = (value: number): Effect => ({ kind: 'gainNp', target: 'self', value, rate: 1000, targetTraits: [] })
+    const up: Effect = { kind: 'buff', target: 'self', buffType: 'upChagetd', value: 2, turn: 3, count: 1, rate: 1000, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [] }
+    const one = (npLevel: number, passives: Effect[], ignoreNp = false) => {
+      const spec = { ...unit('a', passives), npLevel }
+      const t = turn([{ actor: 'a', card: 'np' }])
+      return runQuestCalc([{ uid: 'a', spec, ce: null }], null, quest([1e9]), rel, opts, [t], ignoreNp)[0]
+    }
+    for (const [lv, max] of [[1, 10000], [2, 20000], [4, 20000], [5, 30000]]) {
+      const r = one(lv, [np(30000), np(10000)])
+      expect(r.gauges.a).toBe(max)
+      expect(r.attacks[0].oc).toBe(max / 10000)
+    }
+    expect(one(1, [np(10000), up]).attacks[0].oc).toBe(3)
+    // 「NP を無視」で撃つときも、OC1 に段階アップを足す
+    expect(one(1, [up], true).attacks[0].oc).toBe(3)
+  })
+
+  it('毎ターンの NP 増加は、条件を満たすときだけ。味方全体の分は前衛の全員に入る', () => {
+    const regain = (buffType: 'regainNp' | 'regainNpParty', value: number, holder: number[] = []): Effect => ({ kind: 'buff', target: 'self', buffType, value, turn: -1, count: -1, rate: 1000, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder, holderNegative: false }, targetTraits: [] })
+    const specs = [unit('a', [regain('regainNp', 500, [2039]), regain('regainNpParty', 1000)]), unit('b')]
+    const after = (field: number[]) =>
+      runQuestCalc(specs.map((spec) => ({ uid: spec.key, spec, ce: null })), null, { ...quest([1e9]), fieldTraits: field }, rel, opts, [turn([])])[0].gaugesAfter
+    expect(after([])).toEqual({ a: 1000, b: 1000 })
+    expect(after([2039])).toEqual({ a: 1500, b: 1000 })
+  })
+
   it('同じ騎の 3 枚で Extra Attack、アーツ 3 枚でカードを出した騎の NP +20%', () => {
     const [r] = run(quest([1e7]), [turn([{ actor: 'c', card: 'arts' }, { actor: 'c', card: 'arts' }, { actor: 'c', card: 'np' }])])
     // ゲージが足りない宝具は撃てない

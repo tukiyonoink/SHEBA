@@ -23,6 +23,8 @@ import type { AttackCard } from './formula'
 export const RAND_MIN = 0.9
 export const GAUGE_FULL = 10000
 export const GAUGE_MAX = 30000
+/** NP ゲージの上限は宝具レベルで変わる（Lv1 = 100%、Lv2〜4 = 200%、Lv5 = 300%） */
+export const gaugeMax = (u: { spec: { npLevel: number } }) => (u.spec.npLevel >= 5 ? GAUGE_MAX : u.spec.npLevel >= 2 ? 20000 : 10000)
 
 /** 前衛の人数 */
 export const FRONT_SIZE = 3
@@ -589,10 +591,10 @@ export class Battle {
         if (e.perCurse !== undefined) {
           // 呪い（reduceHp）の数だけ増える
           const n = u.buffs.filter((x) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0).length
-          u.gauge = clamp(u.gauge + e.perCurse * n, 0, GAUGE_MAX)
+          u.gauge = clamp(u.gauge + e.perCurse * n, 0, gaugeMax(u))
           continue
         }
-        u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, GAUGE_MAX)
+        u.gauge = clamp(e.kind === 'mulNp' ? Math.floor((u.gauge * (1000 + e.value)) / 1000) : u.gauge + (e.kind === 'gainNp' ? e.value : -e.value), 0, gaugeMax(u))
       }
       return hit
     }
@@ -827,7 +829,8 @@ export class Battle {
     npTraits.add(CARD_TRAIT.np)
     const used = new Set<ActiveBuff>()
     const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, this.ctx.stars, used))
-    const oc = clamp(Math.floor(u.gauge / GAUGE_FULL) + chainPos + ocUp, 1, 5)
+    // ゲージが 100% 未満で撃つ場合（クエスト計算の「NP を無視」）も、1 段階目から数える
+    const oc = clamp(Math.max(1, Math.floor(u.gauge / GAUGE_FULL)) + chainPos + ocUp, 1, 5)
     const gaugeBefore = u.gauge
     u.gauge = 0
     // 好感度：有効なコマンドカード +3、オーバーチャージ 2 段階目から 1 段階ごとに +5
@@ -897,7 +900,7 @@ export class Battle {
       }
     }
     this.consume(used)
-    u.gauge = clamp(u.gauge + rec.refund, 0, GAUGE_MAX)
+    u.gauge = clamp(u.gauge + rec.refund, 0, gaugeMax(u))
     rec.gaugeAfter = u.gauge
     this.refillEnemies()
     this.source = undefined
@@ -922,7 +925,7 @@ export class Battle {
     }
     this.addStars(u, en, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills)
     en.hp = hpBefore - dealt
-    u.gauge = clamp(u.gauge + refund, 0, GAUGE_MAX)
+    u.gauge = clamp(u.gauge + refund, 0, gaugeMax(u))
     this.refillEnemies()
     return { dealt, crit: p.crit, hp: hpBefore }
   }
@@ -1013,7 +1016,7 @@ export class Battle {
       out.push({ card: 'extra', actor: a, crit: false, targets: hit(a, { card: 'extra', position: 0, crit: false, extraRate: same ? 3500 : 2000 }) })
     }
     // アーツチェイン：カードを出した騎の NP ゲージ +20%
-    if (same === 'arts') for (const i of new Set(picks.map((p) => p.actor))) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+    if (same === 'arts') for (const i of new Set(picks.map((p) => p.actor))) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, gaugeMax(this.units[i]))
     return out
   }
 
@@ -1081,7 +1084,7 @@ export class Battle {
     }
     // アーツチェイン：前衛全員の NP ゲージ +20%
     if (same && npCard === 'arts') {
-      for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+      for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, gaugeMax(this.units[i]))
       rec.gaugeAfter = u.gauge
     }
     rec.cards = cards
@@ -1142,7 +1145,7 @@ export class Battle {
       cards.push({ card: 'extra', slot: 'extra', enemy: ex.spec.name, hp: r.hp, damage: r.dealt, crit })
     }
     // アーツチェイン：前衛全員の NP ゲージ +20%
-    if (same && c1 === 'arts') for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, GAUGE_MAX)
+    if (same && c1 === 'arts') for (const i of this.front) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, gaugeMax(this.units[i]))
     return cards
   }
 
@@ -1191,14 +1194,23 @@ export class Battle {
     this.pendingLeaves = this.pendingLeaves.filter((p) => p.due > turn)
     for (const p of due) {
       const u = this.units[p.unit]
-      if (p.mode === 'lossNp') u.gauge = clamp(u.gauge - (p.value ?? 0), 0, GAUGE_MAX)
+      if (p.mode === 'lossNp') u.gauge = clamp(u.gauge - (p.value ?? 0), 0, gaugeMax(u))
       else if (p.mode === 'stun') u.stunUntil = next
       else this.leave(p.unit, p.mode)
     }
     // 毎ターン終了時の NP 獲得（regainNp）
     for (const i of this.front) {
       const u = this.units[i]
-      for (const b of u.buffs) if (b.buffType === 'regainNp' && b.until >= turn) u.gauge = clamp(u.gauge + b.value, 0, GAUGE_MAX)
+      for (const b of u.buffs) {
+        const party = b.buffType === 'regainNpParty'
+        if ((!party && b.buffType !== 'regainNp') || b.until < turn) continue
+        // 「〔水辺〕のフィールドにいるとき」などの条件
+        if (!condOk(b.cond, effTraits(u.traits, u.buffs, turn), new Set(), withField(u.traits, this.ctx.field, u.buffs, turn), this.ctx.stars)) continue
+        for (const j of party ? this.front : [i]) {
+          const v = this.units[j]
+          v.gauge = clamp(v.gauge + b.value, 0, gaugeMax(v))
+        }
+      }
     }
     this.holes.sort((a, b) => a - b)
     for (const pos of this.holes) {

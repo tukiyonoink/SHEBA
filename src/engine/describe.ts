@@ -30,7 +30,7 @@ function unitOf(f: NiceFunction): [string, number] | null {
   if (f.funcType.startsWith('damageNp')) return ['%', 10]
   if (f.funcType.startsWith('addState')) {
     const t = f.buffs[0]?.type ?? ''
-    if (t === 'regainNp') return ['%', 100]
+    if (t === 'regainNp' || t === 'regainNpParty') return ['%', 100]
     if (t === 'regainStar') return ['個', 1]
     if (t === 'upChagetd') return ['段階', 1]
     if (['regainHp', 'reduceHp', 'guts', 'addDamage', 'subSelfdamage', 'addSelfdamage', 'addMaxhp', 'subMaxhp'].includes(t)) return ['', 1]
