@@ -863,7 +863,7 @@ summary.effect-head { cursor: pointer; }
 .qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#5d4f43, #94826e 9%, #64594d 17%, #4a3a2d 50%, #40331f 84%, #594a35 92%, #352c1e); clip-path: polygon(5.5px 0, calc(100% - 6.5px) 0, 100% 50%, calc(100% - 6.5px) 100%, 5.5px 100%, 0 50%); }
 .qc-hpfill { position: absolute; inset: 3px 4px; background: #26120d; clip-path: polygon(4px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 4px 100%, 0 50%); }
 .qc-enemy .qc-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
-.qc-enemy .qc-bar i.was { background: #e9b04a; }
+.qc-enemy .qc-bar i.was { background: #000; }
 .qc-enemy .qc-bar i.now { background: linear-gradient(#a84b58, #bb3c4d 8%, #cb3247 19%, #a9202a 40%, #981b21 48%, #981b21 66%, #ae212f 71%, #c02a3d 80%, #cc2e47 92%, #a93044); }
 /* 数字の縦の真ん中を、バーの下線（上から 16px）に合わせる */
 .qc-enemy .qc-hpnum { position: absolute; top: 8px; left: 4px; width: calc(100% - 6px); box-sizing: border-box; padding: 0 2px; height: 16px; overflow: hidden; white-space: nowrap; text-align: right; line-height: 16px; transform-origin: left center; color: #fff; font-variant-numeric: tabular-nums; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 2px #000; }
