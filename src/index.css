@@ -676,6 +676,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-buff-group { display: flex; align-items: flex-start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
 .qc-buff-src { display: flex; flex: none; gap: 1px; align-items: center; }
 .qc-buff-src img, .qc-buff-src > * { border-radius: 4px; flex: none; }
+.qc-buff-src img { object-fit: cover; }
 .qc-buff-src .qc-buff-np { display: inline-block; width: 16px; height: 16px; line-height: 14px; font-size: 0.6rem; text-align: center; font-weight: bold; border: 1px solid var(--muted); box-sizing: border-box; }
 .qc-buff-src .step-mc { font-size: 0.6rem; line-height: 16px; }
 .qc-buff-list { display: flex; flex: 1; flex-direction: column; align-items: stretch; min-width: 0; font-size: 0.6rem; line-height: 16px; background: rgba(59, 118, 217, 0.12); border-radius: 3px; overflow: hidden; }

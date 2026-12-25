@@ -112,6 +112,8 @@ export interface QcBuff {
   np?: boolean
   /** 手で足したもの */
   manual?: boolean
+  /** クラススキル・概念礼装の常時効果（icon はその画像。actor は他の騎から付いたときだけ） */
+  passive?: 'class' | 'ce'
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
   count?: number
@@ -212,22 +214,24 @@ export function runQuestCalc(
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
     })
 
-    const snapshot = (list: ActiveBuff[]) => {
+    const snapshot = (list: ActiveBuff[], owner?: number) => {
       const out: QcBuff[] = []
       for (const b of list) {
         if (!b.label || b.until < battle.ctx.turn || b.count === 0) continue
         const turns = Number.isFinite(b.until) ? b.until - battle.ctx.turn + 1 : undefined
         const count = b.count > 0 ? b.count : undefined
         const by = b.source?.actor
-        const actor = by === undefined ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
-        const { icon, slot, np } = b.source ?? {}
-        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np && x.manual === b.manual)
+        const passive = b.passive?.kind
+        const actor = by === undefined || (passive && by === owner) ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
+        const { slot, np } = b.source ?? {}
+        const icon = passive ? b.passive?.icon : b.source?.icon
+        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np && x.manual === b.manual && x.passive === passive)
         if (same) same.value += b.value
-        else out.push({ type: b.buffType, label: b.label, value: b.value, turns: b.manual ? undefined : turns, count, actor, icon, slot, np, manual: b.manual })
+        else out.push({ type: b.buffType, label: b.label, value: b.value, turns: b.manual ? undefined : turns, count, actor, icon, slot, np, manual: b.manual, passive })
       }
       return out
     }
-    const buffs = Object.fromEntries(members.map((m, i) => [m.uid, snapshot(battle.units[i].buffs)]))
+    const buffs = Object.fromEntries(members.map((m, i) => [m.uid, snapshot(battle.units[i].buffs, i)]))
     const enemyBuffs = all.map((e) => snapshot(e.buffs))
     const front = battle.front.map(uid)
     const dead = members.filter((_, i) => battle.units[i].dead).map((m) => m.uid)

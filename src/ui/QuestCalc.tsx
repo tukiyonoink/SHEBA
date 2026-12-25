@@ -159,6 +159,7 @@ function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
   }).flat()
 }
 
+const BOOST_LABEL: Record<string, string> = { upAtk: '攻撃力アップ', upCommandall: 'カード性能アップ', upNpdamage: '宝具威力アップ' }
 const VIRTUAL_LABEL = { np: 'NPのみ', atk: 'ATKのみ', both: 'NPとATKのみ', free: '自由' } as const
 
 /** 仮想礼装を計算用の礼装にする（自由は、ATK・開始時 NP に加えて攻撃力・カード性能・宝具威力アップを持つ） */
@@ -167,7 +168,7 @@ function virtualToSpec(v: VirtualCe): CeSpec {
   if (v.kind !== 'free') return base
   const buff = (buffType: string, pct?: number): Effect[] =>
     pct
-      ? [{ kind: 'buff', target: 'self', buffType, value: Math.round(pct * 10), turn: -1, count: -1, rate: 1000, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [] }]
+      ? [{ kind: 'buff', target: 'self', buffType, label: BOOST_LABEL[buffType], passive: { kind: 'ce' }, value: Math.round(pct * 10), turn: -1, count: -1, rate: 1000, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [] }]
       : []
   return {
     ...base,
@@ -1650,7 +1651,7 @@ function TurnView({
   const buffList = (list: QcBuff[], enemy = false) => {
     const groups = new Map<string, QcBuff[]>()
     for (const b of list) {
-      const key = b.manual ? 'manual' : `${b.actor}:${b.np ? 'np' : b.slot}`
+      const key = b.manual ? 'manual' : b.passive ? `${b.passive}:${b.actor}:${b.icon}` : `${b.actor}:${b.np ? 'np' : b.slot}`
       groups.set(key, [...(groups.get(key) ?? []), b])
     }
     if (!groups.size) return null
@@ -1662,6 +1663,7 @@ function TurnView({
             <span key={key} className="qc-buff-group">
               <span className="qc-buff-src">
                 {first.manual && <span className="qc-buff-np">手</span>}
+                {first.passive === 'ce' && !first.icon && <span className="qc-buff-np">礼</span>}
                 {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 16)}
                 {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={16} height={16} />}
               </span>
@@ -1745,7 +1747,7 @@ function TurnView({
                   ))}
                 </span>
               </span>
-              {buffList(r.enemyBuffs[i] ?? [], true)}
+              {buffList((r.enemyBuffs[i] ?? []).filter((b) => showBuffs || !b.passive), true)}
             </button>
           )
         })}
@@ -1798,7 +1800,7 @@ function TurnView({
               </span>
               <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
               {cardButtons(uid)}
-              {buffList((r.buffs[uid] ?? []).filter((b) => showBuffs || isDebuff(b)))}
+              {buffList((r.buffs[uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive)))}
             </div>
           )
         })}
@@ -1825,7 +1827,7 @@ function TurnView({
                   <b>NP {pct(r.gauges[m.uid])}</b>
                 </span>
                 <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(m.uid, k, sk, r.cooldowns[m.uid][k], dead || entry?.skills[k] === 0))}</span>
-                {buffList((r.buffs[m.uid] ?? []).filter((b) => showBuffs || isDebuff(b)))}
+                {buffList((r.buffs[m.uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive)))}
               </div>
             )
           })}

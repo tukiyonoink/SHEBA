@@ -543,7 +543,9 @@ export function buildUnit(
   })
 
   const passives: Effect[] = []
-  for (const p of svt.classPassive) passives.push(...skillEffects(p, 1))
+  // クラススキルは、計算に関係するものだけ画面に出せるように印を付ける
+  for (const p of svt.classPassive)
+    passives.push(...skillEffects(p, 1).map((e): Effect => (e.kind === 'buff' && isRelevantEffect(e) ? { ...e, passive: { kind: 'class', icon: p.icon } } : e)))
   const appends = [...svt.appendPassive].sort((a, b) => a.num - b.num)
   appends.forEach((a, i) => {
     const lv = build.appendLevels[i] ?? 0
@@ -691,7 +693,7 @@ export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
     if (!cur || (s.condLimitCount ?? 0) > (cur.condLimitCount ?? 0) || s.priority > cur.priority) byNum.set(key, s)
   }
   const effects: Effect[] = []
-  for (const s of byNum.values()) effects.push(...skillEffects(s, 1))
+  for (const s of byNum.values()) effects.push(...skillEffects(s, 1).map((x): Effect => (x.kind === 'buff' ? { ...x, passive: { kind: 'ce', icon: e.face } } : x)))
   const atk = ceAtk(e, mlb, level)
   return {
     key: `ce:${e.id}:${mlb ? 'mlb' : 'nlb'}:${atk}`,

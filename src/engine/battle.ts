@@ -14,6 +14,7 @@ import type {
   Relations,
   SimOptions,
   UnitSpec,
+  PassiveSource,
 } from './types'
 import { CARD_TRAIT, groupEnd, inGroup, isCarry } from './types'
 import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits, starDropRate, starsFromRates } from './formula'
@@ -70,6 +71,8 @@ export interface ActiveBuff {
   revokes?: number[]
   /** 画面に出す名前（スキル・宝具で付いたものだけ。礼装やパッシブの常時効果には付けない） */
   label?: string
+  /** クラススキル・概念礼装の常時効果（画面に出す） */
+  passive?: PassiveSource
   /** クエスト計算で手で足したもの */
   manual?: boolean
   /** 付けたもの（画面の顔・スキル画像） */
@@ -284,7 +287,7 @@ function enemyPassiveBuffs(spec: EnemySpec, traits: Set<number>): ActiveBuff[] {
   for (const p of spec.passives ?? []) {
     if (p.rate < 1000) continue
     if (p.targetTraits.length && !p.targetTraits.some((t) => traits.has(t))) continue
-    out.push({ buffType: p.buffType, value: p.value, until: Infinity, count: p.count, cond: p.cond, relations: p.relations })
+    out.push({ buffType: p.buffType, value: p.value, until: Infinity, count: p.count, cond: p.cond, relations: p.relations, label: p.label, passive: p.passive })
   }
   return out
 }
@@ -649,6 +652,8 @@ export class Battle {
       count: b.count,
       cond: b.cond,
       ...(b.label && !permanent ? { label: b.label, source: this.source } : {}),
+      // 常時効果は、出どころが分かるもの（クラススキル・礼装）だけ名前を残す
+      ...(b.label && permanent && b.passive ? { label: b.label, passive: b.passive, source: { actor: source } } : {}),
       ...(b.grants ? { grants: b.grants } : {}),
       // 特性の付与・除去（Value = 特性 ID。蛇女房の「1 回使った」目印など）。期間・対象（敵も可）は普通のバフと同じ
       ...(b.buffType === 'addIndividuality' ? { grants: [...(b.grants ?? []), b.value] } : {}),

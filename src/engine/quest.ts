@@ -35,7 +35,7 @@ export function enemyPassives(skills: NiceSkill[]): BuffEffect[] {
         if (e.kind !== 'buff' || e.target !== 'self' || !ENEMY_PASSIVE_TYPES.has(e.buffType)) continue
         // 値が 0 の防御アップ等は意味がないので落とす
         if (e.buffType !== 'overwriteClassRelation' && e.value === 0) continue
-        out.push(e)
+        out.push({ ...e, passive: { kind: 'class', icon: sk.icon } })
       }
   return out
 }
