@@ -81,7 +81,7 @@ export interface NiceNP {
 
 export interface NiceServant {
   /** 通常カードの攻撃範囲（全体攻撃になるカードがあるときだけ使う）。キーは hitsDistribution と同じ */
-  cardDetails?: Record<string, { attackType?: string; damageRate?: number; attackNpRate?: number; dropStarRate?: number }>
+  cardDetails?: Record<string, { attackType?: string; damageRate?: number; attackNpRate?: number; dropStarRate?: number; single?: boolean; overwriteRates?: { condType: string; condValue: number; damageRate?: number }[] }>
   /** 宝具などで変身した後の姿（データ生成時に付ける） */
   transform?: NiceServant
   id: number

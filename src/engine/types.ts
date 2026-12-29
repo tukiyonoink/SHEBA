@@ -105,7 +105,9 @@ export interface BuffEffect extends EffectGate {
 
 /** 攻撃の前後・ターン終了時に発動する状態の中身（attackAfterFunction などの呼び先スキル） */
 export interface Trigger {
-  phase: 'before' | 'after' | 'turnEnd'
+  phase: 'before' | 'after' | 'turnEnd' | 'turnStart' | 'expire' | 'entry'
+  /** 全体攻撃でも 1 回だけ（狙った敵に対して） */
+  mainOnly?: boolean
   /** 通常カードと Extra Attack でだけ発動する（宝具では発動しない） */
   command: boolean
   effects: Effect[]
@@ -124,6 +126,10 @@ export interface GaugeEffect extends EffectGate {
    */
   perCurse?: number
   /** 「特定の状態の敵の数だけ NP を増やす」（エリザベート〔ハロウィン〕S1）。value は敵 3 体分の上限見積もり */
+  /** 対象の特性を持つ者 1 体ごとの NP 増加（enemy = 敵、field = 場の全員、others = 自分以外の全員） */
+  perTarget?: { trait: number; value: number; scope: 'enemy' | 'field' | 'others' }
+  /** 自分以外の味方から NP を吸う（value = 1 騎から吸う上限） */
+  drain?: boolean
   perEnemy?: { trait: number; value: number }
 }
 
@@ -275,6 +281,8 @@ export interface UnitSpec {
   aoeCards?: Partial<Record<CardType | 'extra', { damage: number; np: number; star: number }>>
   /** 〔魔弾〕を通常攻撃で消費して攻撃力を上げる */
   magicBullet?: boolean
+  /** Extra Attack が全体攻撃になる状態のときの倍率（千分率）。single = 敵が 1 体なら等倍 */
+  extraAll?: { damage: number; np: number; star: number; single?: boolean }
   /** 宝具が変化する状態（マシュの聖剣装填）の間に使う宝具 */
   altNp?: NpSpec
   /** 戦闘開始時に適用される常時効果（クラススキル・アペンド・クラススコア） */

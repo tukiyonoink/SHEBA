@@ -79,6 +79,9 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
   - 青子の〔魔弾〕（特性 2885）：20 個まで。通常カードは 1 個、Extra Attack は全部を消費して 1 個につき攻撃力 +50%。宝具は `DamageEffect.countBonus`（`damageNpIndividualSum`）。変身後の Buster・Extra は全体攻撃（`UnitSpec.aoeCards`。ダメージ・NP・スター 0.5 倍）。
   - 攻撃の前後に発動する状態（`attackBeforeFunction` などの呼び先 = `Effect.trigger`、buffType `onAttack`）。NP 獲得と敵への効果は当たった敵ごと。
   - 宝具が変化する状態（マシュの聖剣装填。`UnitSpec.altNp`）、カードの色変化（アルトリア S2。`Battle.cardTypeOf`）、宝具後の自分のスタン（弱体無効で防ぐ。行動不能の騎はスキルも使えない）、防御無視の状態、クリ威力耐性ダウン、状態の除去（`RemoveEffect`。`traitVals` の特性を持つ状態だけ。常時効果は消えない）、エリザベートの敵の数ぶんの NP 増加（`GaugeEffect.perEnemy`）、スター発生率アップ（`upCriticalpoint`）と毎ターンのスター獲得（`regainStar`）。
+  - No.101 以降の点検で追加：本体のみの攻撃時追加効果（`…MainOnly` = `Trigger.mainOnly`）、ターン終了時のバフ・スター（`onTurnEnd`）、数ターン後の効果（`delayFunction` → `onDelay`。自分の行動不能は `leave`）、ターン開始時（カズラドロップ）、登場時スター（開始時の前衛だけ）、ヒット数 2 倍（`multiattack`）、Extra Attack の全体化（`overwriteSvtCardType` 104 → `UnitSpec.extraAll`）、場の対象数ぶんの NP（`GaugeEffect.perTarget`）、味方の NP 吸収（`drain`。Λ）、マスタースキル効果アップ。
+  - アペンド 5「スキル再装填」は、解放していれば全スキルの CT を常に 1 短くする近似（`buildUnit`。ゲームは各スキル 1 回、回数は Lv による）。
+  - No.101 以降で未対応：戦闘中の宝具タイプ・クラスの切り替え（スペース・イシュタル、ＢＢドバイ、ＵＤＫ－バーゲスト、玉兎、フローラ、カズラドロップ S3）、選択式（静希草十郎 S3、フローラ S3、プレラーティの変身）、被効果時発動（インドラ、呼延灼）、紅閻魔のポイント、ソロモン S2 の NP 還元、北斎 S3 の宝具前デバフ、敵チャージの吸収、毎ターンの NP 吸収（アムール）、フローラ宝具のフィールド効果、死亡時発動。
   - 未対応：戦闘中の宝具タイプ切り替え（エミヤ S3。「宝具タイプ」で固定して計算）、マシュの聖剣装填中の S2 ランクアップ、敵の強化解除、青子 S3 の「主人公補正」（デメリット無効）。
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v2` に保存する。**開発中なので移行コードは持たない**（形式を変えたらキーを上げ、古い保存データは捨てる。設定の「保存データとキャッシュをすべて削除」で全消去できる）
 - `src/seed.ts`：既定の登録。データ読み込み後、マスター礼装を全部 Lv1 で足す（サーヴァントの自動登録は無い）（足した ID は `seededMcs` に残し、解除したものは戻さない）。手で登録するときは `pool` の ★1〜3 は宝具 5。マスター礼装のアイコンは服だけの画像（`extraAssets.item`）

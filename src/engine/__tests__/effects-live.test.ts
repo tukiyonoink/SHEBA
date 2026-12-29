@@ -154,3 +154,63 @@ describe.skipIf(!live)('実データの効果', () => {
     expect(dmg(a[0])).toBe(dmg(b[0]))
   })
 })
+
+describe.skipIf(!live)('実データの効果（No.101 以降）', () => {
+  const rel = live ? load<Relations>('relations.json') : (undefined as unknown as Relations)
+  const byNo = (no: number) => load<{ id: number; collectionNo: number }[]>('basic_servant.json').find((s) => s.collectionNo === no)!.id
+  const run = (m: QcMember[], turns: QcTurn[], q = quest()) => runQuestCalc(m, null, q, rel, opts, turns, true)
+  const of = (no: number, uid = 'a', appends = [0, 0, 0, 0, 0]): QcMember => {
+    const spec = buildUnit(uid, load<NiceServant>(`servants/${byNo(no)}.json`), { level: 90, npLevel: 1, skillLevels: [10, 10, 10], appendLevels: appends, fouAtk: 1000 }, false, [])
+    return { uid, spec, ce: null }
+  }
+  const has = (b: { type: string }[], type: string) => b.some((x) => x.type === type)
+
+  it('光のコヤンスカヤ：付けた相手の Buster 通常攻撃で NP が 1 回増える', () => {
+    const go = (skill: boolean) => run([of(314, 'a'), of(2, 'b')], [turn(skill ? [S(1, 'a', 'b')] : [], [C('buster', 'b')])], quest(3))[0].gaugesAfter.b
+    expect(go(true) - go(false)).toBe(1000)
+  })
+
+  it('攻撃時追加効果（本体のみ）：小野小町・花咲翁', () => {
+    const r = run([of(435)], [turn([S(0)], [C('arts')])], quest(3))
+    const base = run([of(435)], [turn([], [C('arts')])], quest(3))
+    expect(r[0].gaugesAfter.a).toBeGreaterThan(base[0].gaugesAfter.a)
+  })
+
+  it('宮本武蔵：ヒット数 2 倍で NP が増える', () => {
+    const gain = (skill: boolean) => run([of(153)], [turn(skill ? [S(0)] : [], [C('quick')])])[0].gaugesAfter.a
+    expect(gain(true)).toBeGreaterThan(gain(false) * 1.8)
+  })
+
+  it('Ｕ－オルガマリー：Extra Attack が全体攻撃', () => {
+    const r = run([of(444)], [turn([], [C('arts'), C('arts'), C('buster')])], quest(3))
+    expect(r[0].attacks.at(-1)!.card).toBe('extra')
+    expect(r[0].attacks.at(-1)!.targets).toHaveLength(3)
+  })
+
+  it('ターン終了時・数ターン後に付くバフ', () => {
+    expect(has(run([of(350)], [turn([S(2)], []), turn([], [])])[1].buffs.a, 'upNpdamage')).toBe(true)
+    expect(has(run([of(395)], [turn([S(1)], []), turn([], [])])[1].buffs.a, 'upCriticaldamage')).toBe(true)
+    const bunny = run([of(265)], [turn([S(0)], []), turn([], [])])
+    expect(has(bunny[0].buffs.a, 'upAtk')).toBe(false)
+    expect(has(bunny[1].buffs.a, 'upAtk')).toBe(true)
+  })
+
+  it('アルテラ・ザ・サン〔タ〕・巴御前：S の 3 ターン後に行動不能', () => {
+    for (const [no, slot] of [[197, 2], [290, 0]]) {
+      const r = run([of(no)], [turn([S(slot)], []), turn([], []), turn([], []), turn([], [])])
+      expect([r[2].stunned.length, r[3].stunned.length]).toEqual([0, 1])
+    }
+  })
+
+  it('サクラシリーズ・味方吸収の NP', () => {
+    // Λ：自分以外から NP を吸う
+    const r = run([of(266, 'a'), of(2, 'b')], [turn([], [C('arts', 'b')]), turn([S(2)], [])])
+    expect(r[1].gauges.b).toBe(Math.max(0, r[0].gaugesAfter.b - 3000))
+    expect(r[1].gauges.a).toBeGreaterThan(0)
+  })
+
+  it('カズラドロップ S1：次のターンにも敵の防御デバフが付く', () => {
+    const r = run([of(426)], [turn([S(0)], []), turn([], [])])
+    expect(has(r[1].enemyBuffs[0], 'downDefencecommandall')).toBe(true)
+  })
+})

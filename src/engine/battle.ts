@@ -516,6 +516,7 @@ export class Battle {
     this.units.forEach((u, i) => {
       if (u.ce) for (const e of u.ce.effects) this.applyEffect(e, i, i, true)
     })
+    for (const i of this.front) this.runEntry(i, false)
   }
 
   /** 好感度ゲージを持つ騎の好感度レベル（サポートは 0。それ以外は 1〜10） */
@@ -577,6 +578,28 @@ export class Battle {
     return b ? ({ 1: 'arts', 2: 'buster', 3: 'quick' } as const)[b.value as 1 | 2 | 3] : undefined
   }
 
+  /** ターン終了時などに後から効くものを適用する。スターは次のターンに配る分に足し、バフは次のターンから数える */
+  private applyLater(effects: Effect[], i: number) {
+    const done = new Set<number>()
+    for (const e of effects) {
+      if (!this.triggered(e, done)) continue
+      let ok = false
+      if (e.kind === 'gainStar') {
+        this.starsNext = Math.min(99, this.starsNext + e.value)
+        ok = true
+      } else ok = this.applyEffect(e.kind === 'buff' && e.turn > 0 ? { ...e, turn: e.turn + 1 } : e, i, i, false)
+      if (ok && e.fn) done.add(e.fn)
+    }
+  }
+
+  /** 登場時に発動するもの（登場時スター獲得） */
+  private runEntry(i: number, later: boolean) {
+    for (const b of this.units[i].buffs) {
+      if (b.trigger?.phase !== 'entry') continue
+      for (const e of b.trigger.effects) if (e.kind === 'gainStar') later ? (this.starsNext = Math.min(99, this.starsNext + e.value)) : (this.stars = Math.min(99, this.stars + e.value))
+    }
+  }
+
   /** 変身する。スキルの CT とスキル・宝具で付いた状態は引き継ぎ、ATK・カード・宝具・常時効果は変身後のものになる */
   private transform(i: number): boolean {
     const u = this.units[i]
@@ -608,10 +631,12 @@ export class Battle {
       if (!hit.length) continue
       const source = this.source
       this.source = { actor: i, icon: b.source?.icon, slot: b.source?.slot }
+      const done = new Set<number>()
       for (const e of tr.effects) {
+        if (!this.triggered(e, done)) continue
         // 敵への効果は当たった敵ごと。NP 獲得も当たった敵ごと（全体宝具なら敵の数だけ）
-        const perEnemy = e.kind === 'gainNp' || (e.kind === 'buff' && (e.target === 'enemy' || e.target === 'enemyAll'))
-        for (const en of perEnemy ? hit : [hit[0]]) this.applyEffect(e, i, i, false, en)
+        const perEnemy = !tr.mainOnly && (e.kind === 'gainNp' || (e.kind === 'buff' && (e.target === 'enemy' || e.target === 'enemyAll')))
+        for (const en of perEnemy ? hit : [hit[0]]) if (this.applyEffect(e, i, i, false, en) && e.fn) done.add(e.fn)
       }
       this.source = source
       if (b.count > 0) b.count--
@@ -673,6 +698,25 @@ export class Battle {
         const u = this.units[i]
         if (!traitOk(u.traits, e.targetTraits, u.buffs)) continue
         hit = true
+        if (e.kind === 'gainNp' && e.perTarget) {
+          const { trait, value, scope } = e.perTarget
+          const enemies = scope === 'others' || scope === 'enemy' || scope === 'field' ? this.aliveEnemies().filter((en) => effTraits(en.traits, en.buffs, t).has(trait)).length : 0
+          const allies = scope === 'enemy' ? 0 : this.front.filter((j) => (scope === 'field' || j !== i) && effTraits(this.units[j].traits, this.units[j].buffs, t).has(trait)).length
+          u.gauge = clamp(u.gauge + value * (enemies + allies), 0, gaugeMax(u))
+          if (!(enemies + allies)) hit = false
+          continue
+        }
+        if (e.kind === 'gainNp' && e.drain) {
+          let got = 0
+          for (const j of this.front) {
+            if (j === i) continue
+            const v = Math.min(this.units[j].gauge, e.value)
+            this.units[j].gauge -= v
+            got += v
+          }
+          u.gauge = clamp(u.gauge + got, 0, gaugeMax(u))
+          continue
+        }
         if (e.kind === 'gainNp' && e.perEnemy) {
           const n = this.aliveEnemies().filter((en) => effTraits(en.traits, en.buffs, t).has(e.perEnemy!.trait)).length
           u.gauge = clamp(u.gauge + e.perEnemy.value * n, 0, gaugeMax(u))
@@ -887,7 +931,12 @@ export class Battle {
       } else {
         if (use.target !== undefined && !this.front.includes(use.target)) return false
         this.source = { actor: 'mc', icon: sk.icon, slot: use.slot }
-        for (const e of sk.effects) this.applyEffect(e, use.target ?? 0, use.target, false)
+        // マスタースキル効果アップ（テスカトリポカ・アビゲイル〔サンタ〕）
+        const up = this.front.reduce((s, i) => s + this.units[i].buffs.reduce((n, b) => (b.buffType === 'masterSkillValueUp' && b.until >= t ? n + b.value : n), 0), 0)
+        for (const e of sk.effects) {
+          const boosted = up && (e.kind === 'buff' || e.kind === 'gainNp' || e.kind === 'gainStar') ? { ...e, value: Math.floor((e.value * (1000 + up)) / 1000) } : e
+          this.applyEffect(boosted, use.target ?? 0, use.target, false)
+        }
         this.source = undefined
       }
       this.mcReady[use.slot] = t + Math.max(sk.cooldown, 1)
@@ -1023,12 +1072,19 @@ export class Battle {
    */
   private strike(u: UnitState, en: EnemyState, p: AttackParams): { dealt: number; crit: boolean; hp: number; all: { enemy: EnemyState; hp: number; damage: number }[] } {
     const actor = this.units.indexOf(u)
-    const aoe = u.spec.aoeCards?.[p.card]
+    const t = this.ctx.turn
+    // Extra Attack の全体化（Ｕ－オルガマリー・ファンタズムーン）。敵が 1 体なら等倍のものがある
+    const all104 = p.card === 'extra' && u.buffs.some((b) => b.buffType === 'overwriteSvtCardType' && b.value === 104 && b.until >= t && b.count !== 0) ? u.spec.extraAll : undefined
+    const aoe = u.spec.aoeCards?.[p.card] ?? (all104 && all104.single && this.aliveEnemies().length === 1 ? { damage: 1000, np: 1000, star: 1000 } : all104)
     const targets = aoe && this.aliveEnemies().length ? this.aliveEnemies() : [en]
     const temp = this.spendBullets(u, p.card)
     this.runTriggers(actor, 'before', p, targets)
     const used = new Set<ActiveBuff>()
-    const hits = p.card === 'extra' ? (u.spec.exHits ?? [100]) : u.spec.cardHits[p.card]
+    let hits = p.card === 'extra' ? (u.spec.exHits ?? [100]) : u.spec.cardHits[p.card]
+    // 通常攻撃のヒット数 2 倍（宮本武蔵）。1 hit あたりの威力は下がり、NP とスターは増える
+    const traits = attackTraits(u, p, t)
+    const multi = u.buffs.find((b) => b.buffType === 'multiattack' && b.until >= t && b.count !== 0 && condOk(b.cond, traits, new Set(), u.traits, this.ctx.stars))
+    if (multi && multi.value > 1) hits = hits.flatMap((h) => Array<number>(multi.value).fill(h / multi.value))
     let refund = 0
     const all = targets.map((target) => {
       const atk = computeAttack(u, target, aoe ? { ...p, damageRate: aoe.damage, npRate: aoe.np } : p, this.ctx, used)
@@ -1346,7 +1402,12 @@ export class Battle {
       const u = this.units[i]
       for (const b of [...u.buffs]) {
         if (b.until < turn) continue
-        if (b.trigger?.phase === 'turnEnd') for (const e of b.trigger.effects) this.applyEffect(e, i, i, false)
+        if (b.trigger?.phase === 'turnEnd' || (b.trigger?.phase === 'expire' && b.until === turn)) {
+          const source = this.source
+          this.source = { actor: i, icon: b.source?.icon, slot: b.source?.slot }
+          this.applyLater(b.trigger.effects, i)
+          this.source = source
+        }
         if (b.buffType === 'regainStar' && this.ctx.opts.allowStar) this.starsNext = Math.min(99, this.starsNext + b.value)
       }
     }
@@ -1369,6 +1430,7 @@ export class Battle {
       const sub = this.nextSub()
       if (sub === undefined) break
       this.front.splice(Math.min(pos, this.front.length), 0, sub)
+      this.runEntry(sub, true)
     }
     this.holes = []
     // ターン経過で減るのは前衛のバフだけ（控えのバフは減らない）
@@ -1390,6 +1452,13 @@ export class Battle {
     this.stars = Math.min(99, this.starsNext)
     this.starsNext = 0
     this.ctx.turn = next
+    // ターン開始時に発動する状態（カズラドロップ S1）
+    for (const i of this.front)
+      for (const b of [...this.units[i].buffs]) {
+        if (b.trigger?.phase !== 'turnStart' || b.until < next || b.count === 0) continue
+        for (const e of b.trigger.effects) this.applyEffect(e, i, i, false)
+        if (b.count > 0) b.count--
+      }
   }
 }
 

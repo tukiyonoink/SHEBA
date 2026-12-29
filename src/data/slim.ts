@@ -172,7 +172,7 @@ const NAME_OVERRIDE: Record<number, string> = { 486: '松永弾正' }
 function aoeCardDetails(s: NiceServant): Pick<NiceServant, 'cardDetails'> {
   const all = Object.entries(s.cardDetails ?? {}).filter(([, d]) => d.attackType === 'all')
   if (!all.length) return {}
-  return { cardDetails: Object.fromEntries(all.map(([k, d]) => [k, { attackType: d.attackType, damageRate: d.damageRate, attackNpRate: d.attackNpRate, dropStarRate: d.dropStarRate }])) }
+  return { cardDetails: Object.fromEntries(all.map(([k, d]) => [k, { attackType: d.attackType, damageRate: d.damageRate, attackNpRate: d.attackNpRate, dropStarRate: d.dropStarRate, ...(d.overwriteRates?.some((r) => r.condType === 'TargetNumEqual' && r.condValue === 1 && r.damageRate === 1000) || d.single ? { single: true } : {}) }])) }
 }
 
 export function slimServant(s: NiceServant): NiceServant {
