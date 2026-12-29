@@ -136,6 +136,7 @@ export function slimFunc(f: NiceFunction): NiceFunction {
       vals: (b.vals ?? []).map((t) => ({ id: t.id, name: t.name })),
     })),
     svals: f.svals,
+    ...(f.traitVals?.length ? { traitVals: f.traitVals.map((t) => ({ id: t.id, name: t.name })) } : {}),
     svals2: f.svals2,
     svals3: f.svals3,
     svals4: f.svals4,
@@ -167,6 +168,13 @@ const withDetail = (x: NiceSkill): NiceSkill => ({ ...slimSkill(x), detail: x.de
 /** データ元（Atlas）の名前がゲームの表示と違うもの（図鑑番号 → 表示の名前） */
 const NAME_OVERRIDE: Record<number, string> = { 486: '松永弾正' }
 
+/** 全体攻撃になる通常カードがあるサーヴァント（スーパー青子）だけ、その内容を残す */
+function aoeCardDetails(s: NiceServant): Pick<NiceServant, 'cardDetails'> {
+  const all = Object.entries(s.cardDetails ?? {}).filter(([, d]) => d.attackType === 'all')
+  if (!all.length) return {}
+  return { cardDetails: Object.fromEntries(all.map(([k, d]) => [k, { attackType: d.attackType, damageRate: d.damageRate, attackNpRate: d.attackNpRate, dropStarRate: d.dropStarRate }])) }
+}
+
 export function slimServant(s: NiceServant): NiceServant {
   return {
     id: s.id,
@@ -183,6 +191,8 @@ export function slimServant(s: NiceServant): NiceServant {
     lvMax: s.lvMax,
     ...(typeof s.starGen === 'number' ? { starGen: s.starGen } : {}),
     cost: s.cost,
+    ...aoeCardDetails(s),
+    ...(s.transform ? { transform: slimServant(s.transform) } : {}),
     skills: s.skills.map(withDetail),
     classPassive: s.classPassive.map(withDetail),
     appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: withDetail(a.skill) })),

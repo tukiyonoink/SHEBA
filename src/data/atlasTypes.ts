@@ -41,7 +41,9 @@ export interface NiceFunction {
   svals3?: SVal[]
   svals4?: SVal[]
   svals5?: SVal[]
-  /** この効果が呼ぶ別のスキルの効果（説明チップ用。データ生成時に付ける） */
+  /** 数える・取り除く対象の特性（subState・gainNpIndividualSum など） */
+  traitVals?: Trait[]
+  /** この効果が呼ぶ別のスキルの効果（データ生成時に付ける。説明チップと、攻撃時・ターン終了時の発動に使う） */
   sub?: NiceFunction[]
 }
 
@@ -78,6 +80,10 @@ export interface NiceNP {
 }
 
 export interface NiceServant {
+  /** 通常カードの攻撃範囲（全体攻撃になるカードがあるときだけ使う）。キーは hitsDistribution と同じ */
+  cardDetails?: Record<string, { attackType?: string; damageRate?: number; attackNpRate?: number; dropStarRate?: number }>
+  /** 宝具などで変身した後の姿（データ生成時に付ける） */
+  transform?: NiceServant
   id: number
   collectionNo: number
   name: string

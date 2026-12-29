@@ -92,8 +92,8 @@ async function junreiServants(): Promise<Set<number>> {
 /** 別のスキルを呼ぶ効果（ターン終了時に NP 減少など）に、呼び先の効果を付ける（説明チップの数値用） */
 async function attachSubSkills(servants: NiceServant[]) {
   const calls = new Map<number, NiceFunction[]>()
-  for (const s of servants)
-    for (const skill of [...s.skills, ...s.noblePhantasms])
+  for (const s of servants.flatMap((x) => (x.transform ? [x, x.transform] : [x])))
+    for (const skill of [...s.skills, ...s.noblePhantasms, ...s.classPassive])
       for (const f of skill.functions) {
         const id = f.svals[0]?.Value
         if (!/Function/.test(f.buffs[0]?.type ?? '') || typeof id !== 'number') continue
@@ -113,6 +113,21 @@ async function attachSubSkills(servants: NiceServant[]) {
   }
   await Promise.all(Array.from({ length: 6 }, worker))
   console.log(`sub skills: ${calls.size}`)
+}
+
+/** 変身するサーヴァント（ジキル＆ハイド・蒼崎青子）に、変身後の姿を付ける */
+async function attachTransforms(servants: NiceServant[]) {
+  for (const s of servants) {
+    const f = [...s.skills, ...s.noblePhantasms].flatMap((x) => x.functions).find((x) => x.funcType === 'transformServant')
+    const id = f?.svals[0]?.Value
+    if (typeof id !== 'number' || id === s.id) continue
+    try {
+      s.transform = slimServant(await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}`))
+      console.log(`transform: ${s.id} -> ${id}`)
+    } catch (e) {
+      console.warn(`transform ${id}: ${e}`)
+    }
+  }
 }
 
 async function save(name: string, data: unknown) {
@@ -138,7 +153,9 @@ async function main() {
   const junrei = await junreiServants()
   console.log(`summon pool: ${pool.size} (フレポ ${fp.size}) / 巡霊の祝祭: ${junrei.size}`)
   total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) })))
-  const slimmed = servants.filter((s) => ids.has(s.id)).map(slimServant)
+  const released = servants.filter((s) => ids.has(s.id))
+  await attachTransforms(released)
+  const slimmed = released.map(slimServant)
   await attachSubSkills(slimmed)
   for (const s of slimmed) total += await save(`servants/${s.id}.json`, s)
   total += await save('effects.json', buildEffectIndex(slimmed))

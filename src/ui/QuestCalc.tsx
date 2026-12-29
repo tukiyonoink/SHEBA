@@ -1444,7 +1444,9 @@ function TurnView({
   const enemies = quest.waves[turn.wave]
   const byUid = new Map(members.map((m) => [m.uid, m]))
   const face = (uid: string, size = 28) => <Face src={byUid.get(uid)?.spec.face} size={size} />
-  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : byUid.get(actor)?.spec.skills[slot])
+  /** このターンの姿（変身後はそのスキル・宝具・カード） */
+  const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
+  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
     onUse((t) => {
@@ -1514,7 +1516,7 @@ function TurnView({
   }
   const addCard = (c: QcCard) => onChange((t) => (t.cards.length >= 3 ? t : { ...t, cards: [...t.cards, c] }))
   const cardButtons = (uid: string) => {
-    const u = byUid.get(uid)!.spec
+    const u = specOf(uid)!
     const full = turn.cards.length >= 3 || r.skipped || r.stunned.includes(uid)
     const used = (card: QcCard['card']) => turn.cards.filter((c) => c.actor === uid && c.card === card).length
     // 使った札の番号。番号の無い手順（以前の保存分）は、空いている番号を前から使う
@@ -1540,13 +1542,13 @@ function TurnView({
         {deck.map(({ card, k }) => (
           <button
             key={`${card}${k}`}
-            className={`qc-card ${card} ${taken(card).has(k) ? 'used' : ''} ${hasSetting(uid, card, k) ? 'has-code' : ''}`}
+            className={`qc-card ${r.cardAs[uid] ?? card} ${taken(card).has(k) ? 'used' : ''} ${hasSetting(uid, card, k) ? 'has-code' : ''}`}
             data-tip={settingTip(uid, card, k)}
             disabled={full || taken(card).has(k)}
             onClick={() => addCard({ actor: uid, card, k })}
             onContextMenu={(ev) => openCardMenu(ev, uid, card, k)}
           >
-            {CARD_NAME[card]}
+            {CARD_NAME[r.cardAs[uid] ?? card]}
           </button>
         ))}
       </span>
@@ -1568,7 +1570,7 @@ function TurnView({
     return (
       <span>
         {one.damage.toLocaleString()}
-        {showAoeTotal && byUid.get(a.actor)?.spec.np.aoe && <small className="muted">（全体 {total(a)}）</small>}
+        {showAoeTotal && specOf(a.actor)?.np.aoe && <small className="muted">（全体 {total(a)}）</small>}
       </span>
     )
   }
@@ -1632,14 +1634,14 @@ function TurnView({
         )
       })}
       {picked.map((p, i) => {
-        const color = p.c.card === 'np' ? (byUid.get(p.c.actor)?.spec.np.card ?? 'arts') : p.c.card
+        const color = p.c.card === 'np' ? (specOf(p.c.actor)?.np.card ?? 'arts') : (r.cardAs[p.c.actor] ?? p.c.card)
         return (
           <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)} onContextMenu={(ev) => (p.c.card === 'np' ? ev.preventDefault() : openCardMenu(ev, p.c.actor, p.c.card as CardType, ks[i]))} data-tip={p.c.card === 'np' ? undefined : settingTip(p.c.actor, p.c.card as CardType, ks[i]) ?? '右クリックでコマンドコード・カード強化'}>
             <span className="qc-no">{turn.skills.length + i + 1}</span>
             {face(p.c.actor, 28)}
             <b>
               {p.c.card === 'np' ? '宝具' : ''}
-              {CARD_NAME[p.c.card === 'np' ? (color as 'arts') : p.c.card]}
+              {CARD_NAME[color as 'arts']}
               {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
             </b>
             {p.attack && (p.c.card === 'np' ? npDamage(p.attack) : <span>{total(p.attack)}</span>)}
@@ -1827,7 +1829,6 @@ function TurnView({
 
       <div className={`qc-board ${mcSkills.length ? 'with-mc' : ''}`}>
         {r.front.map((uid) => {
-          const m = byUid.get(uid)!
           const entry = saved.find((s) => s.entry.uid === uid)?.entry
           return (
             <div key={uid} className="qc-column">
@@ -1838,7 +1839,7 @@ function TurnView({
                 <i style={{ width: `${Math.min(100, r.gauges[uid] / 100)}%` }} />
                 <b>NP {pct(r.gauges[uid])}</b>
               </span>
-              <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
+              <span className="qc-skills">{specOf(uid)!.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
               {cardButtons(uid)}
               {buffList((r.buffs[uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive)))}
             </div>
@@ -1866,7 +1867,7 @@ function TurnView({
                   <i style={{ width: `${Math.min(100, r.gauges[m.uid] / 100)}%` }} />
                   <b>NP {pct(r.gauges[m.uid])}</b>
                 </span>
-                <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(m.uid, k, sk, r.cooldowns[m.uid][k], dead || entry?.skills[k] === 0))}</span>
+                <span className="qc-skills">{specOf(m.uid)!.skills.map((sk, k) => skillButton(m.uid, k, sk, r.cooldowns[m.uid][k], dead || entry?.skills[k] === 0))}</span>
                 {buffList((r.buffs[m.uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive)))}
               </div>
             )
@@ -1874,13 +1875,12 @@ function TurnView({
       </div>
 
       {swapped.map(({ target: out }) => {
-        const m = byUid.get(out!)!
         const entry = saved.find((s) => s.entry.uid === out)?.entry
         return (
           <div key={out} className="qc-out">
             <small className="muted">交代前</small>
             {face(out!, 28)}
-            <span className="qc-skills">{m.spec.skills.map((sk, k) => skillButton(out!, k, sk, r.cooldowns[out!][k], entry?.skills[k] === 0, true))}</span>
+            <span className="qc-skills">{specOf(out!)!.skills.map((sk, k) => skillButton(out!, k, sk, r.cooldowns[out!][k], entry?.skills[k] === 0, true))}</span>
           </div>
         )
       })}

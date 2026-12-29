@@ -111,7 +111,9 @@ export async function prepareSearch(state: AppState, onProgress: (msg: string) =
     if (!u.support || e.ceId === undefined) return
     const eq = e.ceId ? equipMap.get(e.ceId) : undefined
     const ce = eq ? buildCe(eq, true) : null
-    u.unit = { ...u.unit, fixedCe: true, ...(ce ? { atk: u.unit.atk + ce.atk, passives: [...u.unit.passives, ...ce.effects] } : {}) }
+    const withCe = (x: typeof u.unit): typeof u.unit => ({ ...x, fixedCe: true, ...(ce ? { atk: x.atk + ce.atk, passives: [...x.passives, ...ce.effects] } : {}) })
+    // 変身後の姿にも同じ礼装を付ける
+    u.unit = { ...withCe(u.unit), ...(u.unit.transform ? { transform: withCe(u.unit.transform) } : {}) }
   })
   const mcMap = new Map(mcs.map((m) => [m.id, m]))
   const mcSpecs = state.mcs.filter((m) => mcMap.has(m.mcId)).map((m) => buildMc(mcMap.get(m.mcId)!, m.level))

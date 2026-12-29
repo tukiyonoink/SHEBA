@@ -10,6 +10,9 @@ export const CARD_TRAIT: Record<CardType | 'extra' | 'np', number> = {
   np: 4007,
 }
 
+/** 〔魔弾〕の特性（蒼崎青子） */
+export const MAGIC_BULLET = 2885
+
 export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'ptFirstOther' | 'enemy' | 'enemyAll' | 'unsupported'
 
 /**
@@ -90,12 +93,22 @@ export interface BuffEffect extends EffectGate {
   targetTraits: number[]
   /** buffType が overwriteClassRelation のときの上書き内容 */
   relations?: RelationOverride[]
+  /** buffType が onAttack / onTurnEnd のときに発動する中身 */
+  trigger?: Trigger
   /** buffType が fieldChange のとき、フィールドに付く特性（ロウヒ S1 の暗闇 2884 など。turn 間だけ） */
   fieldTraits?: number[]
   /** 画面に出すバフの名前（手動のクエスト計算） */
   label?: string
   /** 画面に出す常時効果の出どころ。無いものは出さない */
   passive?: PassiveSource
+}
+
+/** 攻撃の前後・ターン終了時に発動する状態の中身（attackAfterFunction などの呼び先スキル） */
+export interface Trigger {
+  phase: 'before' | 'after' | 'turnEnd'
+  /** 通常カードと Extra Attack でだけ発動する（宝具では発動しない） */
+  command: boolean
+  effects: Effect[]
 }
 
 export interface GaugeEffect extends EffectGate {
@@ -110,6 +123,8 @@ export interface GaugeEffect extends EffectGate {
    * 使った時点で対象に付いている呪い（buffType 'reduceHp'）の数だけ増える。value は探索の上限見積もり用に、呪い最大 5 つ分を入れる。
    */
   perCurse?: number
+  /** 「特定の状態の敵の数だけ NP を増やす」（エリザベート〔ハロウィン〕S1）。value は敵 3 体分の上限見積もり */
+  perEnemy?: { trait: number; value: number }
 }
 
 export interface DamageEffect extends EffectGate {
@@ -121,6 +136,8 @@ export interface DamageEffect extends EffectGate {
   superCorrection?: number // 1000 = 1.0倍
   /** マスター好感度に応じて威力が上がる宝具（スペース・エレシュキガル）：倍率 × (base + per × 好感度レベル) / 1000 */
   bpPhase?: { base: number; per: number }
+  /** 自分に付いている状態の数で威力が上がる宝具（スーパー青子の魔弾）：(base + per × min(数, max)) / 1000 */
+  countBonus?: { traits: number[]; base: number; per: number; max: number }
   pierce: boolean
 }
 
@@ -167,6 +184,21 @@ export interface KillEffect extends EffectGate {
   targetTraits: number[]
 }
 
+/** 宝具で別の姿に変身する（UnitSpec.transform に変身後の姿を持つ） */
+export interface TransformEffect extends EffectGate {
+  kind: 'transform'
+  target: 'self'
+}
+
+/** 味方から、指定の特性を持つ状態を取り除く（青子の変身で解除される効果・魔弾の消費） */
+export interface RemoveEffect extends EffectGate {
+  kind: 'remove'
+  target: TargetKind
+  traits: number[]
+  /** 取り除く数の上限（未指定は全部） */
+  max?: number
+}
+
 /** スターを増やす（gainStar。次のターンの前に配られるので、今のターンの分に足す） */
 export interface StarEffect extends EffectGate {
   kind: 'gainStar'
@@ -174,7 +206,7 @@ export interface StarEffect extends EffectGate {
   value: number
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect | TransformEffect | RemoveEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
@@ -237,6 +269,14 @@ export interface UnitSpec {
   np: NpSpec
   npLevel: number
   skills: SkillSpec[]
+  /** 変身後の姿 */
+  transform?: UnitSpec
+  /** 全体攻撃になる通常カード（スーパー青子の Buster と Extra）。倍率は千分率 */
+  aoeCards?: Partial<Record<CardType | 'extra', { damage: number; np: number; star: number }>>
+  /** 〔魔弾〕を通常攻撃で消費して攻撃力を上げる */
+  magicBullet?: boolean
+  /** 宝具が変化する状態（マシュの聖剣装填）の間に使う宝具 */
+  altNp?: NpSpec
   /** 戦闘開始時に適用される常時効果（クラススキル・アペンド・クラススコア） */
   passives: Effect[]
   /** 宝具演出の秒数 */

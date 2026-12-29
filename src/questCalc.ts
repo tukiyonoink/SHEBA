@@ -1,6 +1,6 @@
 // 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
 import { Battle } from './engine/battle'
-import { CARD_TRAIT } from './engine/types'
+import { CARD_TRAIT, MAGIC_BULLET } from './engine/types'
 import type { ActiveBuff } from './engine/battle'
 import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
 import type { CardMod, CardType, CeSpec, McSpec, QuestSpec, Relations, SimOptions, UnitSpec } from './engine/types'
@@ -125,6 +125,10 @@ export interface QcTurnResult {
   enemyBuffs: QcBuff[][]
   /** wave の敵が全滅済みで、このターンは実行しない */
   skipped: boolean
+  /** スキルを使い終えた時点の姿（変身後の騎・宝具が変化した騎は、その内容） */
+  specs: Record<string, UnitSpec>
+  /** 通常カードの色が変わっている騎 */
+  cardAs: Record<string, CardType>
   /** スキルを使い終えた時点の前衛（uid） */
   front: string[]
   /** 戦闘不能になった騎 */
@@ -228,14 +232,26 @@ export function runQuestCalc(
         const actor = by === undefined || (passive && by === owner) ? undefined : by === 'mc' ? 'mc' : members[by]?.uid
         const { slot, np } = b.source ?? {}
         const icon = passive ? b.passive?.icon : b.source?.icon
-        const same = out.find((x) => x.label === b.label && x.type === b.buffType && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np && x.manual === b.manual && x.passive === passive)
-        if (same) same.value += b.value
-        else out.push({ type: b.buffType, label: b.label, value: b.value, turns: b.manual ? undefined : turns, count, actor, icon, slot, np, manual: b.manual, passive })
+        // 〔魔弾〕は個数を数える
+        const bullet = b.grants?.includes(MAGIC_BULLET)
+        const value = bullet ? 1 : b.value
+        const same = out.find((x) => x.label === b.label && x.type === (bullet ? 'magicBullet' : b.buffType) && x.turns === turns && x.count === count && x.actor === actor && x.icon === icon && x.slot === slot && x.np === np && x.manual === b.manual && x.passive === passive)
+        if (same) same.value += value
+        else out.push({ type: bullet ? 'magicBullet' : b.buffType, label: b.label, value, turns: b.manual ? undefined : turns, count, actor, icon, slot, np, manual: b.manual, passive })
       }
-      return out
+      return out.map((x) => (x.type === 'magicBullet' ? { ...x, label: `${x.label}×${x.value}`, value: 0 } : x))
     }
     const buffs = Object.fromEntries(members.map((m, i) => [m.uid, snapshot(battle.units[i].buffs, i)]))
     const enemyBuffs = all.map((e) => snapshot(e.buffs))
+    const specs = Object.fromEntries(members.map((m, i) => {
+      const u = battle.units[i]
+      const np = battle.npOf(u)
+      return [m.uid, np === u.spec.np ? u.spec : { ...u.spec, np }]
+    }))
+    const cardAs = Object.fromEntries(members.flatMap((m, i) => {
+      const c = battle.cardTypeOf(battle.units[i])
+      return c ? [[m.uid, c]] : []
+    })) as Record<string, CardType>
     const front = battle.front.map(uid)
     const dead = members.filter((_, i) => battle.units[i].dead).map((m) => m.uid)
     const gauges = record((i) => battle.units[i].gauge)
@@ -286,6 +302,8 @@ export function runQuestCalc(
       skipped,
       buffs,
       enemyBuffs,
+      specs,
+      cardAs,
       front,
       dead,
       gauges,

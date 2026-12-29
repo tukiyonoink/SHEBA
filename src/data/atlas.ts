@@ -34,7 +34,7 @@ export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, Fre
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 27
+const CACHE_VERSION = 28
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -167,9 +167,12 @@ export const getBasicServants = () =>
 
 export const getServant = (id: number) =>
   cached(`servant_${id}`, () =>
-    staticOrApi(`servants/${id}.json`, async () =>
-      slimServant(await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}?lore=false`)),
-    ),
+    staticOrApi(`servants/${id}.json`, async () => {
+      const svt = await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}?lore=false`)
+      const to = [...svt.skills, ...svt.noblePhantasms].flatMap((x) => x.functions).find((f) => f.funcType === 'transformServant')?.svals[0]?.Value
+      if (typeof to === 'number' && to !== id) svt.transform = await fetchJson<NiceServant>(`/nice/${REGION}/servant/${to}?lore=false`)
+      return slimServant(svt)
+    }),
   )
 
 /** 概念礼装は全件まとめて取得する（同梱データなら約 200KB、API 直接なら約 20MB） */

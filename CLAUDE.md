@@ -74,6 +74,12 @@ FGO（JPサーバー）の周回編成サーチ Web ツール。個人利用。�
 - 敵の枠には特性（`ui/traitNames.ts` の表にあるもの）と、クラス相性の上書き（「セイバー相性×5」）を出す。クエスト固有の相性（94100501 の対セイバー防御脆性）は敵のパッシブ `overwriteClassRelation` として計算に反映される（確認済み）。
 - 手動計算の追加機能：個別計算・クエスト計算ともタブを追加／削除できる（クエスト計算は `sheba:qcalc:tabs:v1`。旧 `sheba:qcalc:v1` は初回の読み込みだけ）。クエスト計算のタブごとに `Saved.classExtra`（クラススコアの登録分に一時的に足すマス。設定ポップアップで押す。登録済みは外せない）。礼装の複製（「礼装を複製」ボタン→複製先の礼装枠をタップ、または Ctrl/Alt/Shift を押してドラッグ）。礼装ポップアップの仮想礼装 4 種（NPのみ・ATKのみ・NPとATK・自由。`SavedCe.virtual`、`virtualToSpec`）。グランドのチェックは詳細パネルのサポートの右（`ServantFields` の `icons` ではその他に出さない）。控えのサポートもオーダーチェンジで出せる（`SimOptions.allowSupportSwapIn`。クエスト計算だけ ON）。手順の行は別のターンの手順欄へドラッグして移せる（`useListDrag` の `onOutside`、`data-seq-turn`）。
 - コマンドコード・カード強化（クエスト計算）：デッキのカード・手順のカードを右クリックすると、その札（騎・色・何枚目）のコマンドコードとカード強化（0〜500、既定 0。与ダメージ加算）を設定できる（`SavedMember.cardSettings`、キーは `buster0` など。`cardModOf` → `QcCard.mod` → `CommandPick.mod`。`Battle.commandChain` が通常カードの攻撃のあいだだけバフとして付ける）。コマンドコードは `command_codes.json`（`slimCommandCode`、`getCommandCodes`。ダメージ・NP・スターに関わる効果と防御無視だけ。HP 回復・防御解除・攻撃後の NP 獲得・スター獲得は未対応）。宝具・Extra Attack には付かない。
+- 変身・攻撃時の発動など（図鑑 No.1〜100 の点検で追加。テスト：`effects-live.test.ts`、LIVE=1）：
+  - 変身（`transformServant`。ジキル＆ハイド・蒼崎青子）：`fetch-data.ts` の `attachTransforms` が変身後の姿を `svt.transform` に付け、`UnitSpec.transform` → `Battle.transform`。CT とスキルで付いた状態は引き継ぎ、ATK・カード・宝具・常時効果は入れ替える。選択式の変身（`ActSelectIndex`）は未対応で変身しない。画面は `QcTurnResult.specs`（そのターンの姿）を使う。
+  - 青子の〔魔弾〕（特性 2885）：20 個まで。通常カードは 1 個、Extra Attack は全部を消費して 1 個につき攻撃力 +50%。宝具は `DamageEffect.countBonus`（`damageNpIndividualSum`）。変身後の Buster・Extra は全体攻撃（`UnitSpec.aoeCards`。ダメージ・NP・スター 0.5 倍）。
+  - 攻撃の前後に発動する状態（`attackBeforeFunction` などの呼び先 = `Effect.trigger`、buffType `onAttack`）。NP 獲得と敵への効果は当たった敵ごと。
+  - 宝具が変化する状態（マシュの聖剣装填。`UnitSpec.altNp`）、カードの色変化（アルトリア S2。`Battle.cardTypeOf`）、宝具後の自分のスタン（弱体無効で防ぐ。行動不能の騎はスキルも使えない）、防御無視の状態、クリ威力耐性ダウン、状態の除去（`RemoveEffect`。`traitVals` の特性を持つ状態だけ。常時効果は消えない）、エリザベートの敵の数ぶんの NP 増加（`GaugeEffect.perEnemy`）、スター発生率アップ（`upCriticalpoint`）と毎ターンのスター獲得（`regainStar`）。
+  - 未対応：戦闘中の宝具タイプ切り替え（エミヤ S3。「宝具タイプ」で固定して計算）、マシュの聖剣装填中の S2 ランクアップ、敵の強化解除、青子 S3 の「主人公補正」（デメリット無効）。
 - `src/store.ts`：状態を localStorage のキー `sheba:state:v2` に保存する。**開発中なので移行コードは持たない**（形式を変えたらキーを上げ、古い保存データは捨てる。設定の「保存データとキャッシュをすべて削除」で全消去できる）
 - `src/seed.ts`：既定の登録。データ読み込み後、マスター礼装を全部 Lv1 で足す（サーヴァントの自動登録は無い）（足した ID は `seededMcs` に残し、解除したものは戻さない）。手で登録するときは `pool` の ★1〜3 は宝具 5。マスター礼装のアイコンは服だけの画像（`extraAssets.item`）
 - `.github/workflows/deploy.yml`：`main` への push、または手動実行でテスト・データ生成・ビルド・Pages 公開を行う

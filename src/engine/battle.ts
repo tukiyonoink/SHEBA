@@ -9,14 +9,16 @@ import type {
   EnemySpec,
   LeaveEffect,
   McSpec,
+  NpSpec,
   QuestSpec,
   RelationOverride,
   Relations,
   SimOptions,
+  Trigger,
   UnitSpec,
   PassiveSource,
 } from './types'
-import { CARD_TRAIT, groupEnd, inGroup, isCarry, matchTraits } from './types'
+import { CARD_TRAIT, MAGIC_BULLET, groupEnd, inGroup, isCarry, matchTraits } from './types'
 import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits, starDropRate, starsFromRates } from './formula'
 import type { AttackCard } from './formula'
 
@@ -69,6 +71,10 @@ export interface ActiveBuff {
   relations?: RelationOverride[]
   /** このバフが付いている間、保持者が持つ特性 */
   grants?: number[]
+  /** 攻撃の前後・ターン終了時に発動する中身 */
+  trigger?: Trigger
+  /** サーヴァント自身の常時効果（変身したら変身後のものに入れ替える） */
+  innate?: boolean
   /** subIndividuality：働いている間、この特性を外す */
   revokes?: number[]
   /** 画面に出す名前（スキル・宝具で付いたものだけ。礼装やパッシブの常時効果には付けない） */
@@ -271,6 +277,9 @@ interface AttackParams {
   npMultiplier: number // 1000 = 100%
   superCorrection: number // 1000 = 1.0
   pierce: boolean
+  /** 全体攻撃になるカードの、ダメージと NP 獲得の倍率（千分率） */
+  damageRate?: number
+  npRate?: number
   position: number // 0-based（通常カードのみ）
   firstCard: CardType | null
   /** NP 獲得の 1 枚目ボーナスの判定（省略は firstCard。マイティチェインは全色のボーナスが付く） */
@@ -334,7 +343,8 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
   const resistNp = theirs(['upDefencecommandall', 'downDefencecommandall', 'upDefenceCommandnp', 'downDefenceCommandnp'])
   const atkBuff = clamp(mine(['upAtk', 'downAtk']), -1000, 4000)
   let defBuff = clamp(theirs(['upDefence', 'downDefence']), -1000, Infinity)
-  if (p.pierce && defBuff > 0) defBuff = 0
+  const pierce = p.pierce || u.buffs.some((b) => b.buffType === 'pierceDefence' && b.until >= t && b.count !== 0)
+  if (pierce && defBuff > 0) defBuff = 0
   const power = clamp(
     mine([
       'upDamage',
@@ -351,7 +361,8 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
   const npUp = p.isNp ? mine(['upNpdamage']) : 0
   const npBoost = p.isNp && npUp > 0 ? Math.max(mine(['boostNpdamage']), 0) : 0
   const npDmg = p.isNp ? clamp(Math.floor((npUp * (1000 + npBoost)) / 1000) + mine(['downNpdamage']), -1000, 5000) : 0
-  const critDmg = p.crit ? clamp(mine(['upCriticaldamage', 'downCriticaldamage']), -1000, 5000) : 0
+  // 敵の「クリティカル威力耐性ダウン」（沖田総司の宝具）は、クリティカル威力アップと同じ枠に足す
+  const critDmg = p.crit ? clamp(mine(['upCriticaldamage', 'downCriticaldamage']) - theirs(['upDefenceCriticaldamage', 'downDefenceCriticaldamage']), -1000, 5000) : 0
   const special = mine(['upDamageSpecial'])
   const flat = mine(['addDamage', 'subDamage'])
   const npGainBuff = clamp(mine(['upDropnp', 'downDropnp']), -1000, 4000)
@@ -365,7 +376,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
     ...DAMAGE_DEFAULTS,
     attack: u.atk,
     card: p.card,
-    damageRate: p.isNp ? p.npMultiplier : 1000,
+    damageRate: p.isNp ? p.npMultiplier : (p.damageRate ?? 1000),
     npSpecificAttackRate: p.superCorrection,
     classAttackRate: rel.classAttackRate[u.spec.className] ?? 1000,
     classAdvantage: classTriangle(u, e, rel, selfT, enemyHolderT, ctx.stars),
@@ -393,7 +404,7 @@ function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx: Ctx, u
   const gain = (charge: number, overkill: boolean) =>
     calcNpGain({
       ...NP_GAIN_DEFAULTS,
-      attackerNpCharge: charge,
+      attackerNpCharge: p.npRate === undefined ? charge : Math.floor((charge * p.npRate) / 1000),
       defenderNpRate: e.spec.tdRate,
       isNp: p.isNp,
       card: p.card,
@@ -497,9 +508,11 @@ export class Battle {
     this.bench = this.units.slice(frontCount).map((_, i) => frontCount + i)
     this.mcReady = (plan.mc?.skills ?? []).map(() => 1)
     // 戦闘開始時の効果（パッシブ → 礼装）
+    this.innate = true
     this.units.forEach((u, i) => {
       for (const e of u.spec.passives) this.applyEffect(e, i, i, true)
     })
+    this.innate = false
     this.units.forEach((u, i) => {
       if (u.ce) for (const e of u.ce.effects) this.applyEffect(e, i, i, true)
     })
@@ -548,6 +561,63 @@ export class Battle {
   }
 
   /** 効果を 1 つ適用する。permanent は戦闘開始時の常時効果 */
+  /** サーヴァント自身の常時効果を付けている最中 */
+  private innate = false
+
+  /** いま使う宝具（聖剣装填などで変化している間は変化後のもの） */
+  npOf(u: UnitState): NpSpec {
+    const t = this.ctx.turn
+    return u.spec.altNp && u.buffs.some((b) => b.buffType === 'tdTypeChangeBuster' && b.until >= t && b.count !== 0) ? u.spec.altNp : u.spec.np
+  }
+
+  /** いま通常カードの色が変わっていれば、その色（アルトリア S2「すべて Buster」） */
+  cardTypeOf(u: UnitState): CardType | undefined {
+    const t = this.ctx.turn
+    const b = u.buffs.find((x) => x.buffType === 'changeCommandCardType' && x.until >= t && x.count !== 0)
+    return b ? ({ 1: 'arts', 2: 'buster', 3: 'quick' } as const)[b.value as 1 | 2 | 3] : undefined
+  }
+
+  /** 変身する。スキルの CT とスキル・宝具で付いた状態は引き継ぎ、ATK・カード・宝具・常時効果は変身後のものになる */
+  private transform(i: number): boolean {
+    const u = this.units[i]
+    const next = u.spec.transform
+    if (!next) return false
+    u.buffs = u.buffs.filter((b) => !b.innate)
+    u.spec = next
+    u.atk = next.atk + (u.ce?.atk ?? 0)
+    u.traits = new Set(next.traits)
+    const source = this.source
+    this.innate = true
+    // 開始時 NP などは付け直さない
+    for (const e of next.passives) if (e.kind === 'buff') this.applyEffect(e, i, i, true)
+    this.innate = false
+    this.source = source
+    return true
+  }
+
+  /** 攻撃の前後に発動する状態（攻撃時に NP 増加・防御力ダウンなど）を、条件に合う敵に対して働かせる */
+  private runTriggers(i: number, phase: 'before' | 'after', attack: AttackParams, targets: EnemyState[]) {
+    const u = this.units[i]
+    const t = this.ctx.turn
+    for (const b of [...u.buffs]) {
+      const tr = b.trigger
+      if (!tr || tr.phase !== phase || b.until < t || b.count === 0 || (tr.command && attack.isNp)) continue
+      const selfT = attackTraits(u, attack, t)
+      const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
+      const hit = targets.filter((en) => condOk(b.cond, selfT, effTraits(en.traits, en.buffs, t), holderT, this.ctx.stars))
+      if (!hit.length) continue
+      const source = this.source
+      this.source = { actor: i, icon: b.source?.icon, slot: b.source?.slot }
+      for (const e of tr.effects) {
+        // 敵への効果は当たった敵ごと。NP 獲得も当たった敵ごと（全体宝具なら敵の数だけ）
+        const perEnemy = e.kind === 'gainNp' || (e.kind === 'buff' && (e.target === 'enemy' || e.target === 'enemyAll'))
+        for (const en of perEnemy ? hit : [hit[0]]) this.applyEffect(e, i, i, false, en)
+      }
+      this.source = source
+      if (b.count > 0) b.count--
+    }
+  }
+
   /** いま使っているスキル・宝具（付くバフに覚えておく） */
   private source?: BuffSource
 
@@ -581,6 +651,21 @@ export class Battle {
       return e.targetGroups ? e.targetGroups.some((g) => matchTraits(has, g, 'and')) : matchTraits(has, need)
     }
 
+    if (e.kind === 'transform') return this.transform(source)
+    if (e.kind === 'remove') {
+      let hit = false
+      for (const i of allyTargets()) {
+        let left = e.max ?? Infinity
+        this.units[i].buffs = this.units[i].buffs.filter((b) => {
+          // サーヴァント自身の常時効果は取り除けない
+          if (left <= 0 || b.innate || !b.grants?.some((x) => e.traits.includes(x))) return true
+          left--
+          hit = true
+          return false
+        })
+      }
+      return hit
+    }
     if (e.kind === 'gainNp' || e.kind === 'lossNp' || e.kind === 'mulNp') {
       if (e.rate < 1000) return false
       let hit = false
@@ -588,6 +673,11 @@ export class Battle {
         const u = this.units[i]
         if (!traitOk(u.traits, e.targetTraits, u.buffs)) continue
         hit = true
+        if (e.kind === 'gainNp' && e.perEnemy) {
+          const n = this.aliveEnemies().filter((en) => effTraits(en.traits, en.buffs, t).has(e.perEnemy!.trait)).length
+          u.gauge = clamp(u.gauge + e.perEnemy.value * n, 0, gaugeMax(u))
+          continue
+        }
         if (e.perCurse !== undefined) {
           // 呪い（reduceHp）の数だけ増える
           const n = u.buffs.filter((x) => x.buffType === 'reduceHp' && x.until >= t && x.count !== 0).length
@@ -603,6 +693,8 @@ export class Battle {
       let hit = false
       for (const i of allyTargets()) {
         if (!traitOk(this.units[i].traits, e.targetTraits, this.units[i].buffs)) continue
+        // 宝具の後などの自分のスタンは、弱体無効があれば防ぐ
+        if (e.mode === 'stun' && e.target === 'self' && this.avoids(i)) continue
         hit = true
         if (e.timing === 'immediate') this.leave(i, e.mode)
         else if (e.timing === 'afterAttack') this.armedLeaves.push({ unit: i, mode: e.mode, turn: t })
@@ -693,6 +785,8 @@ export class Battle {
       // 特性の付与・除去（Value = 特性 ID。蛇女房の「1 回使った」目印など）。期間・対象（敵も可）は普通のバフと同じ
       ...(b.buffType === 'addIndividuality' ? { grants: [...(b.grants ?? []), b.value] } : {}),
       ...(b.buffType === 'subIndividuality' ? { revokes: [b.value] } : {}),
+      ...(b.trigger ? { trigger: b.trigger } : {}),
+      ...(this.innate ? { innate: true } : {}),
     }
     if (b.target === 'enemy' || b.target === 'enemyAll') {
       const targets = b.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
@@ -706,10 +800,20 @@ export class Battle {
     for (const i of allyTargets()) {
       const u = this.units[i]
       if (!traitOk(u.traits, b.targetTraits, u.buffs)) continue
+      // 〔魔弾〕は 20 個まで
+      if (active.grants?.includes(MAGIC_BULLET) && u.buffs.filter((x) => x.grants?.includes(MAGIC_BULLET)).length >= 20) continue
       u.buffs.push({ ...active })
       hit = true
     }
     return hit
+  }
+
+  /** 弱体無効があれば 1 回分使って true */
+  private avoids(i: number): boolean {
+    const t = this.ctx.turn
+    const b = this.units[i].buffs.find((x) => x.buffType === 'avoidState' && x.until >= t && x.count !== 0 && (!x.cond.op.length || x.cond.op.includes(3005)))
+    if (b && b.count > 0) b.count--
+    return !!b
   }
 
   /** 「n 番目の効果が成功したとき（しなかったとき）だけ」の条件。done は成功した効果の番号 */
@@ -802,7 +906,7 @@ export class Battle {
     if (use.target !== undefined && !this.front.includes(use.target)) return false
     const u = this.units[use.actor]
     const sk = u?.spec.skills[use.slot]
-    if (!sk || u.cdReady[use.slot] > t || this.blockedByStars(use)) return false
+    if (!sk || u.cdReady[use.slot] > t || u.stunUntil >= t || this.blockedByStars(use)) return false
     this.choosing = !!use.choose
     this.source = { actor: use.actor, icon: sk.icon, slot: use.slot }
     const done = new Set<number>()
@@ -824,8 +928,10 @@ export class Battle {
     const u = this.units[actor]
     const t = this.ctx.turn
     const holderT = withField(u.traits, this.ctx.field)
+    // 宝具で変身しても、この宝具の内容は撃った時点のもの
+    const np = this.npOf(u)
     const npTraits = effTraits(u.traits, u.buffs, t)
-    npTraits.add(CARD_TRAIT[u.spec.np.card])
+    npTraits.add(CARD_TRAIT[np.card])
     npTraits.add(CARD_TRAIT.np)
     const used = new Set<ActiveBuff>()
     const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, this.ctx.stars, used))
@@ -835,7 +941,7 @@ export class Battle {
     u.gauge = 0
     // 好感度：有効なコマンドカード +3、オーバーチャージ 2 段階目から 1 段階ごとに +5
     this.addBp(u, 3 + 5 * (oc - 1))
-    const effects = u.spec.np.effectsByOc[oc - 1] ?? []
+    const effects = np.effectsByOc[oc - 1] ?? []
     const armedNow = (a: { unit: number; turn: number; until?: number }) => a.unit === actor && t >= a.turn && t <= (a.until ?? a.turn)
     for (const a of this.armedLeaves) if (armedNow(a)) this.pendingLeaves.push({ unit: actor, mode: a.mode, due: t })
     this.armedLeaves = this.armedLeaves.filter((a) => !armedNow(a))
@@ -854,13 +960,16 @@ export class Battle {
       }
       stTarget ??= this.focusEnemy()
       const targets = e.target === 'enemyAll' ? this.aliveEnemies() : stTarget ? [stTarget] : []
+      const attack = { card: np.card, isNp: true } as AttackParams
+      this.runTriggers(actor, 'before', attack, targets)
       for (const en of targets) {
-        const superCorr = e.bpPhase ? e.bpPhase.base + e.bpPhase.per * this.bpLevel(u) : e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
+        const counted = e.countBonus && Math.min(e.countBonus.max, u.buffs.filter((b) => b.until >= t && b.count !== 0 && b.grants?.some((x) => e.countBonus!.traits.includes(x))).length)
+        const superCorr = e.countBonus ? e.countBonus.base + e.countBonus.per * counted! : e.bpPhase ? e.bpPhase.base + e.bpPhase.per * this.bpLevel(u) : e.superTrait !== undefined && effTraits(en.traits, en.buffs, t).has(e.superTrait) ? (e.superCorrection ?? 1000) : 1000
         const atk = computeAttack(
           u,
           en,
           {
-            card: u.spec.np.card,
+            card: np.card,
             isNp: true,
             npMultiplier: e.multiplier,
             superCorrection: superCorr,
@@ -873,7 +982,7 @@ export class Battle {
           used,
         )
         if (!rec.buffs) {
-          const selfT = attackTraits(u, { card: u.spec.np.card, isNp: true } as AttackParams, t)
+          const selfT = attackTraits(u, { card: np.card, isNp: true } as AttackParams, t)
           const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
           const enemyHolderT = withField(en.traits, this.ctx.field, en.buffs, t)
           rec.buffs = [
@@ -884,20 +993,21 @@ export class Battle {
         const hpBefore = en.hp
         let dealt = 0
         const overkills: boolean[] = []
-        for (const hitDmg of splitHits(atk.damage, u.spec.np.hits)) {
+        for (const hitDmg of splitHits(atk.damage, np.hits)) {
           dealt += hitDmg
           // ゲームでは hit 後の HP が 0 未満ならオーバーキル。既定では、とどめの hit は数えない（保守的）
           const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
           overkills.push(overkill)
-          rec.refund += atk.gain(u.spec.np.npGain, overkill)
+          rec.refund += atk.gain(np.npGain, overkill)
         }
-        this.addStars(u, en, u.spec.np.card, Math.min(chainPos, 2), false, overkills)
+        this.addStars(u, en, np.card, Math.min(chainPos, 2), false, overkills)
         en.hp = hpBefore - dealt
         // Buster 宝具なら、当たった敵 1 体ごとに「Buster 攻撃時の NP 獲得」が入る
-        if (u.spec.np.card === 'buster')
+        if (np.card === 'buster')
           for (const b of u.buffs) if (b.buffType === 'attackAfterNpBuster' && b.until >= t) rec.refund += b.value
         rec.targets.push({ name: en.spec.name, hp: hpBefore, damage: dealt, killed: en.hp <= 0 })
       }
+      this.runTriggers(actor, 'after', attack, targets)
     }
     this.consume(used)
     u.gauge = clamp(u.gauge + rec.refund, 0, gaugeMax(u))
@@ -907,27 +1017,56 @@ export class Battle {
     return rec
   }
 
-  /** 通常カード・Extra Attack の 1 回（hit ごとに切り捨て）。倒したら控えの敵を出す */
-  private strike(u: UnitState, en: EnemyState, p: AttackParams): { dealt: number; crit: boolean; hp: number } {
+  /**
+   * 通常カード・Extra Attack の 1 回（hit ごとに切り捨て）。倒したら控えの敵を出す。
+   * 全体攻撃になるカードは敵全体に当たり、all に敵ごとの結果が入る（dealt・hp は狙った敵の分）
+   */
+  private strike(u: UnitState, en: EnemyState, p: AttackParams): { dealt: number; crit: boolean; hp: number; all: { enemy: EnemyState; hp: number; damage: number }[] } {
+    const actor = this.units.indexOf(u)
+    const aoe = u.spec.aoeCards?.[p.card]
+    const targets = aoe && this.aliveEnemies().length ? this.aliveEnemies() : [en]
+    const temp = this.spendBullets(u, p.card)
+    this.runTriggers(actor, 'before', p, targets)
     const used = new Set<ActiveBuff>()
-    const atk = computeAttack(u, en, p, this.ctx, used)
-    this.consume(used)
-    const hpBefore = en.hp
     const hits = p.card === 'extra' ? (u.spec.exHits ?? [100]) : u.spec.cardHits[p.card]
-    let dealt = 0
     let refund = 0
-    const overkills: boolean[] = []
-    for (const hitDmg of splitHits(atk.damage, hits)) {
-      dealt += hitDmg
-      const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
-      overkills.push(overkill)
-      refund += atk.gain(u.spec.cardNpGain, overkill)
-    }
-    this.addStars(u, en, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills)
-    en.hp = hpBefore - dealt
+    const all = targets.map((target) => {
+      const atk = computeAttack(u, target, aoe ? { ...p, damageRate: aoe.damage, npRate: aoe.np } : p, this.ctx, used)
+      const hpBefore = target.hp
+      let dealt = 0
+      const overkills: boolean[] = []
+      for (const hitDmg of splitHits(atk.damage, hits)) {
+        dealt += hitDmg
+        const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
+        overkills.push(overkill)
+        refund += atk.gain(u.spec.cardNpGain, overkill)
+      }
+      this.addStars(u, target, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills, aoe?.star)
+      target.hp = hpBefore - dealt
+      return { enemy: target, hp: hpBefore, damage: dealt }
+    })
+    this.consume(used)
     u.gauge = clamp(u.gauge + refund, 0, gaugeMax(u))
+    this.runTriggers(actor, 'after', p, targets)
+    if (temp) u.buffs = u.buffs.filter((b) => b !== temp)
     this.refillEnemies()
-    return { dealt, crit: p.crit, hp: hpBefore }
+    const main = all.find((x) => x.enemy === en) ?? all[0]
+    return { dealt: main.damage, crit: p.crit, hp: main.hp, all }
+  }
+
+  /** 〔魔弾〕を消費して、その攻撃のあいだだけ攻撃力を上げる（通常カードは 1 個、Extra Attack は全部） */
+  private spendBullets(u: UnitState, card: AttackCard): ActiveBuff | undefined {
+    if (!u.spec.magicBullet) return undefined
+    let n = 0
+    u.buffs = u.buffs.filter((b) => {
+      if (!b.grants?.includes(MAGIC_BULLET) || (card !== 'extra' && n >= 1)) return true
+      n++
+      return false
+    })
+    if (!n) return undefined
+    const buff: ActiveBuff = { buffType: 'upAtk', value: 500 * n, until: Infinity, count: -1, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false } }
+    u.buffs.push(buff)
+    return buff
   }
 
   /** クリティカルで殴れるか。スターを計算するときは、そのターンのスターが 50 個以上のときだけ */
@@ -937,11 +1076,13 @@ export class Battle {
   }
 
   /** 攻撃で出るスターを、次のターンに足す（`allowStar` のときだけ） */
-  private addStars(u: UnitState, en: EnemyState, card: AttackCard, position: number, crit: boolean, overkills: boolean[]) {
+  private addStars(u: UnitState, en: EnemyState, card: AttackCard, position: number, crit: boolean, overkills: boolean[], rate = 1000) {
     if (!this.ctx.opts.allowStar) return
     const t = this.ctx.turn
-    const buff = sumBuffs(u.buffs, ['upDropstar'], effTraits(u.traits, u.buffs, t), new Set(), withField(u.traits, this.ctx.field), t, this.ctx.stars)
-    const rates = overkills.map((overkill) => starDropRate({ starGen: u.spec.starGen ?? 0, card, position, buff, enemyMod: en.spec.starRate ?? 0, critical: crit, overkill }))
+    const selfT = effTraits(u.traits, u.buffs, t)
+    selfT.add(CARD_TRAIT[card])
+    const buff = sumBuffs(u.buffs, ['upDropstar', 'upCriticalpoint', 'downCriticalpoint'], selfT, effTraits(en.traits, en.buffs, t), withField(u.traits, this.ctx.field), t, this.ctx.stars)
+    const rates = overkills.map((overkill) => Math.floor((starDropRate({ starGen: u.spec.starGen ?? 0, card, position, buff, enemyMod: en.spec.starRate ?? 0, critical: crit, overkill }) * rate) / 1000))
     this.starsNext = Math.min(99, this.starsNext + starsFromRates(rates))
   }
 
@@ -962,7 +1103,8 @@ export class Battle {
   commandChain(picks: CommandPick[]): CommandRecord[] {
     const out: CommandRecord[] = []
     if (!picks.length) return out
-    const color = (p: CommandPick) => (p.card === 'np' ? this.units[p.actor].spec.np.card : p.card)
+    const typeOf = (p: CommandPick): CardType => (p.card === 'np' ? this.npOf(this.units[p.actor]).card : (this.cardTypeOf(this.units[p.actor]) ?? p.card))
+    const color = typeOf
     const colors = picks.map(color)
     const full = picks.length === 3
     const mighty = full && new Set(colors).size === 3
@@ -987,7 +1129,7 @@ export class Battle {
       u.buffs.push(...temp)
       const r = this.strike(u, en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: !!mod?.pierce, firstCard, npFirstCard })
       u.buffs = u.buffs.filter((b) => !temp.includes(b))
-      return [{ enemy: en, hp: r.hp, damage: r.dealt }]
+      return r.all
     }
     if (brave) {
       this.addBp(this.units[picks[0].actor], 6)
@@ -1009,7 +1151,8 @@ export class Battle {
         return
       }
       this.addBp(u, 3)
-      out.push({ card: p.card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card: p.card, position: i, crit: !!p.crit, flatAdd: flat(u, p.card) }, p.mod) })
+      const card = typeOf(p)
+      out.push({ card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card, position: i, crit: !!p.crit, flatAdd: flat(u, card) }, p.mod) })
     })
     if (brave) {
       const a = picks[0].actor
@@ -1028,7 +1171,7 @@ export class Battle {
     const deck = u.spec.cards
     const base: Record<CardType, number> = { buster: 1.5, arts: 1, quick: 0.8 }
     const pos = [1, 1.2]
-    const np = u.spec.np.card
+    const np = this.npOf(u).card
     let best: [CardType, CardType] = [deck[0] ?? 'buster', deck[1] ?? deck[0] ?? 'buster']
     let bestScore = -1
     const types = [...new Set(deck)]
@@ -1058,7 +1201,7 @@ export class Battle {
    */
   fireBrave(actor: number): NpRecord | null {
     const u = this.units[actor]
-    const npCard = u.spec.np.card
+    const npCard = this.npOf(u).card
     const [c1, c2] = this.chooseBraveCards(u)
     const same = c1 === c2 && c2 === npCard
     const crit = this.critOk()
@@ -1197,6 +1340,15 @@ export class Battle {
       if (p.mode === 'lossNp') u.gauge = clamp(u.gauge - (p.value ?? 0), 0, gaugeMax(u))
       else if (p.mode === 'stun') u.stunUntil = next
       else this.leave(p.unit, p.mode)
+    }
+    // ターン終了時に〔魔弾〕を付けるもの（スーパー青子の魔弾展開）と、毎ターンのスター獲得
+    for (const i of this.front) {
+      const u = this.units[i]
+      for (const b of [...u.buffs]) {
+        if (b.until < turn) continue
+        if (b.trigger?.phase === 'turnEnd') for (const e of b.trigger.effects) this.applyEffect(e, i, i, false)
+        if (b.buffType === 'regainStar' && this.ctx.opts.allowStar) this.starsNext = Math.min(99, this.starsNext + b.value)
+      }
     }
     // 毎ターン終了時の NP 獲得（regainNp）
     for (const i of this.front) {
@@ -1349,7 +1501,7 @@ export function simulate(plan: Plan, quest: QuestSpec, rel: Relations, opts: Sim
     // 続きのターンがある間は、倒しきれなくても次のターンに持ち越す
     if ((battle.aliveEnemies().length > 0 || battle.reserve.length > 0) && closing) {
       const remainHp = [...battle.aliveEnemies(), ...battle.reserve].reduce((s, e) => s + Math.max(e.hp, 0), 0)
-      const firstCard = order.length ? battle.units[order[0]].spec.np.card : null
+      const firstCard = order.length ? battle.npOf(battle.units[order[0]]).card : null
       const p = battle.punch(fired, firstCard)
       if (!p.ok) {
         const left = groupHp ? Math.max(0.001, Math.min(remainHp / groupHp, 1)) : 1
