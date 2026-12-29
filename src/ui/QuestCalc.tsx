@@ -1616,6 +1616,19 @@ function TurnView({
             {/* オーダーチェンジは「下がる騎 ⇄ 出る騎」だけにして 1 行に収める */}
             {s.target !== undefined && <>{s.swapIn === undefined && '→'}{face(s.target, 28)}</>}
             {s.swapIn !== undefined && <>⇄{face(s.swapIn, 28)}</>}
+            {sk?.choices && (
+              <select
+                aria-label={`${sk.name} の選択`}
+                value={s.pick ?? sk.defaultPick ?? 0}
+                onChange={(ev) => onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === i ? { ...x, pick: Number(ev.target.value) } : x)) }))}
+              >
+                {sk.choices.map((c, k) => (
+                  <option key={k} value={k}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
             {optional && (
               <label>
                 <input

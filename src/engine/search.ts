@@ -205,6 +205,15 @@ export function isGaugeEffect(e: Effect): boolean {
   return e.kind === 'gainNp' || e.kind === 'mulNp' || (e.kind === 'buff' && e.buffType === 'upDropnp')
 }
 
+/** 宝具で攻撃できる（宝具で変身した後の宝具が攻撃のもの＝蒼崎青子も含む） */
+const canDamage = (u: UnitSpec) => u.np.damaging || !!u.transform?.np.damaging
+
+/** 変身しないと宝具で攻撃できない騎は、上限の見積もりでは変身した状態で撃つ */
+function transformFirst(b: Battle, party: UnitSpec[], actor: number) {
+  const u = party[actor]
+  if (!u.np.damaging && u.transform?.np.damaging) b.applyEffect({ kind: 'transform', target: 'self', to: u.transform.svtId }, actor, actor, false)
+}
+
 /** 「全スキル・全マスター礼装スキル・最強礼装」で、その wave を倒しきれるかの上限チェック */
 /** 上限チェック：敵を倒せるなら 1 以上（余裕の大きさ＝与ダメージ/HP の最小値）、倒せなければ 1 未満 */
 function upperBoundRatio(
@@ -226,6 +235,7 @@ function upperBoundRatio(
   b.ctx.turn = wave + 1
   b.loadWave(wave)
   b.setMaxBp()
+  transformFirst(b, party, npActor)
   party.forEach((u, i) => {
     for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, npActor, false)
   })
@@ -286,6 +296,7 @@ function damageRatio(party: UnitSpec[], npActor: number, wave: number, input: Se
   b.ctx.turn = wave + 1
   b.loadWave(wave)
   b.setMaxBp()
+  transformFirst(b, party, npActor)
   party.forEach((u, i) => {
     for (const s of u.skills) for (const e of s.effects) b.applyEffect(e, i, npActor, false)
   })
@@ -673,7 +684,7 @@ export class Planner {
           // ゲージ不足のときでも、前のターンの火力不足を補うバフは意味がないので除外
           if (!s.effects.some((e) => e.kind === 'buff' && e.buffType === 'upCommandall')) return
         }
-        addSkill(i, k, s.cooldown, s.needsTarget, plan)
+        addSkill(i, k, minCooldown(s), s.needsTarget, plan)
       })
     })
 
@@ -684,7 +695,7 @@ export class Planner {
         if (gaugeFail && !s.effects.some(isGaugeEffect)) return
         if (!gaugeFail && !s.effects.some((e) => isDamageBuff(e))) return
         const base = plan.mc ? plan : { ...cloneplan(plan), mc }
-        addSkill('mc', k, s.cooldown, s.needsTarget, base)
+        addSkill('mc', k, minCooldown(s), s.needsTarget, base)
       })
     }
 
@@ -794,7 +805,7 @@ export class Planner {
         if (!sk.orderChange) slots.push({ actor: 'mc', slot: k, sk, leaving: false })
       })
       const usable = (x: Slot) =>
-        x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, x.sk.cooldown, t) &&
+        x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, minCooldown(x.sk), t) &&
         !(x.sk.needsTarget && (x.leaving ? targetStart : targetAfter) === undefined)
       const isMul = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'mulNp')
       const add = (x: Slot, forceTarget?: number) => {
@@ -1409,7 +1420,9 @@ export function npAssignments(
     const stepW = (s0: FrontState, perm: number[], card: number | null = null) => stepNps(party, s0, perm, lv, card)
     // 宝具を撃ったときだけ外れる（水着リリス）・攻撃したときだけ外れる（マンドリカルド）ものは、その騎が撃つ組だけ
     const permOk = (perm: number[], card: number | null) => lv.every((x) => (x.cond === 'np' ? perm.includes(x.unit) : x.cond === 'attack' ? perm.includes(x.unit) || card === x.unit : true))
-    const dmg = cur.front.filter((i) => party[i].np.damaging && possible(party[i], w))
+    const dmg = cur.front.filter((i) => canDamage(party[i]) && possible(party[i], w))
+    // この wave の前に宝具を撃っていれば、変身した後の宝具になる
+    const npNow = (i: number) => (!party[i].np.damaging && party[i].transform && acc.some((o) => o.includes(i)) ? party[i].transform!.np : party[i].np)
     const gEnd = groupEnd(input.quest, w)
     if (gEnd > w) {
       // 複数ターンで戦う区間：区間を通して同じ担当（撃てるターンに撃つ）。誰が撃つかだけを決める
@@ -1433,7 +1446,9 @@ export function npAssignments(
     for (let k = 1; k <= Math.min(input.settings.maxNpPerWave, dmg.length); k++) {
       for (const perm of permutations(dmg, k)) {
         if (!permOk(perm, null)) continue
-        const aoe = perm.some((i) => party[i].np.aoe)
+        // 変身の宝具だけでは敵を倒せない
+        if (!perm.some((i) => npNow(i).damaging) && !input.settings.allowPunch) continue
+        const aoe = perm.some((i) => npNow(i).aoe)
         if (!aoe && !input.settings.allowPunch && perm.length < waves[w].length) continue
         if (k === 1 && !ubOk(perm[0], w, cur)) continue
         acc.push(perm)
@@ -1499,6 +1514,9 @@ export function makeVirtualHelper(pool: UnitSpec[], proto: UnitSpec): UnitSpec {
   }
 }
 
+/** 使い直せる最短の間隔（スキル再装填があれば 1 回だけ 1 短い。超えた分はシミュレータが「CT 中」で弾く） */
+export const minCooldown = (sk: { cooldown: number; reload?: boolean }) => sk.cooldown - (sk.reload ? 1 : 0)
+
 /** スキルを waves ターンのあいだに使える回数の上限 */
 export const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1
 
@@ -1516,12 +1534,12 @@ function npRefundBound(party: UnitSpec[], u: UnitSpec, input: SearchInput, withC
     }
     for (const s of party) {
       for (const e of s.passives) add(e, 1)
-      for (const sk of s.skills) if (sk.relevant) for (const e of sk.effects) add(e, castsWithin(sk.cooldown, waves))
+      for (const sk of s.skills) if (sk.relevant) for (const e of sk.effects) add(e, castsWithin(minCooldown(sk), waves))
     }
     let mcBest = 0
     for (const mc of input.mcs) {
       let t = 0
-      for (const sk of mc.skills) for (const e of sk.effects) if (e.kind === 'buff' && types.includes(e.buffType) && (e.target === 'enemy' || e.target === 'enemyAll') === enemySide) t += Math.abs(e.value) * castsWithin(sk.cooldown, waves)
+      for (const sk of mc.skills) for (const e of sk.effects) if (e.kind === 'buff' && types.includes(e.buffType) && (e.target === 'enemy' || e.target === 'enemyAll') === enemySide) t += Math.abs(e.value) * castsWithin(minCooldown(sk), waves)
       mcBest = Math.max(mcBest, t)
     }
     let ceBest = 0
@@ -1604,7 +1622,7 @@ export function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: Search
     party.forEach((s, i) => {
       for (const sk of s.skills) {
         if (!sk.relevant) continue
-        const casts = castsWithin(sk.cooldown, waves)
+        const casts = castsWithin(minCooldown(sk), waves)
         for (const e of sk.effects) supply += gainOf(e, i, a) * casts
       }
       // 他の騎の宝具の NP 獲得（蛇女房など）
@@ -1614,7 +1632,7 @@ export function gaugeSurplus(party: UnitSpec[], npOrder: NpAssign, input: Search
     let mcBest = 0
     for (const mc of input.mcs) {
       let t = 0
-      for (const sk of mc.skills) for (const e of sk.effects) t += gainOf(e, -1, a) * castsWithin(sk.cooldown, waves)
+      for (const sk of mc.skills) for (const e of sk.effects) t += gainOf(e, -1, a) * castsWithin(minCooldown(sk), waves)
       mcBest = Math.max(mcBest, t)
     }
     supply += mcBest
@@ -1919,7 +1937,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   if (allUnits.length) {
     const helper = makeVirtualHelper(allUnits, allUnits[0])
     for (const u of allUnits) {
-      if (!u.np.damaging) continue
+      if (!canDamage(u)) continue
       const ratios = input.quest.waves.map((_, w) => upperBoundRatio([u, helper, helper], 0, w, input, virtualCe, false))
       attackerOk.set(u, ratios.map((r) => r >= 1))
       attackerMargin.set(u, Math.min(...ratios))
@@ -1931,7 +1949,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
   const canAttack = (u: UnitSpec) => attackerOk.get(u)?.some(Boolean) ?? false
 
   // 役に立たない騎（攻撃役にも支援役にもならない）は外し、強そうな順に並べる（時間切れでも有力な編成から調べられるように）
-  const score = (u: UnitSpec) => (canAttack(u) ? 1000 + (attackerMargin.get(u) ?? 0) * 100 : 0) + relevantSkillScore(u) * 10 + (u.np.damaging ? 1 : 0)
+  const score = (u: UnitSpec) => (canAttack(u) ? 1000 + (attackerMargin.get(u) ?? 0) * 100 : 0) + relevantSkillScore(u) * 10 + (canDamage(u) ? 1 : 0)
   const useful = (u: UnitSpec) => canAttack(u) || u.skills.some((s) => s.relevant) || !!leaverOf(u)
   const byScore = (a: UnitSpec, b: UnitSpec) => score(b) - score(a)
   // 役に立たない騎でも、編成の頭数合わせ（3 騎そろえる）には要る。コストの安い順に 2 騎だけ残す
@@ -2461,7 +2479,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       return { units: party, ces: party.map(() => null), mc: null, npOrder: Array.from({ length: waveCount }, () => [bi]), skillUses: [] }
     })
     // 足切りの前に攻撃役が見つからなかった（誰も届かない）ときのために、一番惜しい攻撃役と、スキルの強い支援役 2 騎の組も候補に足す
-    const byMargin = allUnits.filter((u) => u.np.damaging).sort((x, y) => (attackerMargin.get(y) ?? 0) - (attackerMargin.get(x) ?? 0)).slice(0, 6)
+    const byMargin = allUnits.filter(canDamage).sort((x, y) => (attackerMargin.get(y) ?? 0) - (attackerMargin.get(x) ?? 0)).slice(0, 6)
     const helpers = [...allUnits].sort((x, y) => relevantSkillScore(y) - relevantSkillScore(x))
     for (const atk of byMargin) {
       const party: UnitSpec[] = [atk]
@@ -2473,7 +2491,7 @@ export function* searchParties(input: SearchInput): Generator<SearchProgress | S
       }
       if (party.length === 3 && unitsCost(party) <= maxCost) cutBases.push({ units: party, ces: party.map(() => null), mc: null, npOrder: Array.from({ length: waveCount }, () => [0]), skillUses: [] })
     }
-    yield* nearMisses(input, planner, 5, cutBases, (units) => npAssignments(units, input, null, () => true, (u) => u.np.damaging, 12))
+    yield* nearMisses(input, planner, 5, cutBases, (units) => npAssignments(units, input, null, () => true, canDamage, 12))
   }
   // 追加探索（許容育成まで上げて探す）：解が無く、設定で自動にしているときだけ、本探索のあとに続けて行う（制限時間の最大 5 割まで）。
   // それ以外は「追加探索」ボタン（extraOnly）で行う

@@ -58,6 +58,8 @@ export interface EffectGate {
   fn?: number
   /** n > 0 は n 番目の効果が成功したときだけ、n < 0 は -n 番目が成功しなかったときだけ */
   after?: number
+  /** 選択式のスキルで、この番号の選択肢を選んだときだけ働く */
+  pick?: number
 }
 
 /** クラス相性の上書き（overwriteClassRelation）。防御側として受けるときの値 */
@@ -105,11 +107,13 @@ export interface BuffEffect extends EffectGate {
 
 /** 攻撃の前後・ターン終了時に発動する状態の中身（attackAfterFunction などの呼び先スキル） */
 export interface Trigger {
-  phase: 'before' | 'after' | 'turnEnd' | 'turnStart' | 'expire' | 'entry'
+  phase: 'before' | 'after' | 'turnEnd' | 'turnStart' | 'expire' | 'entry' | 'heal'
   /** 全体攻撃でも 1 回だけ（狙った敵に対して） */
   mainOnly?: boolean
   /** 通常カードと Extra Attack でだけ発動する（宝具では発動しない） */
   command: boolean
+  /** 宝具の攻撃だけ */
+  np?: boolean
   effects: Effect[]
 }
 
@@ -151,6 +155,8 @@ export interface ShortenSkillEffect extends EffectGate {
   kind: 'shortenSkill'
   target: TargetKind
   value: number
+  /** このスキル番号（0 始まり）だけ縮める */
+  slot?: number
 }
 
 /**
@@ -190,10 +196,32 @@ export interface KillEffect extends EffectGate {
   targetTraits: number[]
 }
 
-/** 宝具で別の姿に変身する（UnitSpec.transform に変身後の姿を持つ） */
+/** 宝具・スキルで別の姿に変身する（UnitSpec.transform に変身後の姿を持つ）。to が元の騎の ID なら元に戻る */
 export interface TransformEffect extends EffectGate {
   kind: 'transform'
   target: 'self'
+  to?: number
+}
+
+/** 戦闘中の宝具の切り替え（カード色・全体/単体。UnitSpec.npForms から選ぶ） */
+export interface NpChangeEffect extends EffectGate {
+  kind: 'npChange'
+  target: 'self'
+  npId: number
+  turn: number
+}
+
+/** 敵単体と同じクラスになる（カズラドロップ S3） */
+export interface ClassChangeEffect extends EffectGate {
+  kind: 'classChange'
+  target: 'self'
+  turn: number
+}
+
+/** HP 回復・最大 HP アップ（HP は扱わないが、受けたときに発動する状態のため） */
+export interface HealEffect extends EffectGate {
+  kind: 'heal'
+  target: TargetKind
 }
 
 /** 味方から、指定の特性を持つ状態を取り除く（青子の変身で解除される効果・魔弾の消費） */
@@ -212,7 +240,7 @@ export interface StarEffect extends EffectGate {
   value: number
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect | TransformEffect | RemoveEffect
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect | TransformEffect | RemoveEffect | NpChangeEffect | ClassChangeEffect | HealEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
@@ -224,6 +252,18 @@ export interface SkillSpec {
   /** スキルのアイコン（Atlas の画像 URL） */
   icon?: string
   cooldown: number
+  /** アペンド 5（スキル再装填）の対象：1 回だけ CT が短くなる */
+  reload?: boolean
+  /** 選択式のスキルの選択肢。needStars = その選択肢を選ぶのに使うスター */
+  choices?: { label: string; needStars?: number }[]
+  /** 指定が無いときに選ぶ番号 */
+  defaultPick?: number
+  /** スキルランクアップ後の内容（添字 0 = 1 段階目） */
+  ranks?: Effect[][]
+  /** ランクアップが使うたびに進み、1 周したら最初に戻る（紅閻魔） */
+  rankLoop?: boolean
+  /** ランクアップした状態で使っても、ランクアップの状態は減らない */
+  rankKeep?: boolean
   /** 使うのに必要な NP ゲージ（10000 = 100%）。足りなければ発動しない */
   needGauge?: number
   /** 使うのに必要なスターの数（スターを計算するときだけ見る） */
@@ -277,6 +317,10 @@ export interface UnitSpec {
   skills: SkillSpec[]
   /** 変身後の姿 */
   transform?: UnitSpec
+  /** 戦闘中に切り替わる宝具（NP の ID ごと） */
+  npForms?: Record<number, NpSpec>
+  /** 既定の宝具の ID */
+  npId?: number
   /** 全体攻撃になる通常カード（スーパー青子の Buster と Extra）。倍率は千分率 */
   aoeCards?: Partial<Record<CardType | 'extra', { damage: number; np: number; star: number }>>
   /** 〔魔弾〕を通常攻撃で消費して攻撃力を上げる */

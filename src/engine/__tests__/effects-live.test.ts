@@ -214,3 +214,126 @@ describe.skipIf(!live)('実データの効果（No.101 以降）', () => {
     expect(has(r[1].enemyBuffs[0], 'downDefencecommandall')).toBe(true)
   })
 })
+
+describe.skipIf(!live)('実データの効果：選択式・宝具の切り替え・再装填・ランクアップ', () => {
+  const rel = live ? load<Relations>('relations.json') : (undefined as unknown as Relations)
+  const ids = live ? Object.fromEntries(load<{ id: number; collectionNo: number }[]>('basic_servant.json').map((x) => [x.collectionNo, x.id])) : {}
+  const get = (no: number, uid = 'a', appends = [0, 0, 0, 0, 0], npId?: number): QcMember => {
+    const svt = load<NiceServant>(`servants/${ids[no]}.json`)
+    return { uid, spec: buildUnit(uid, svt, { level: 90, npLevel: 1, skillLevels: [10, 10, 10], appendLevels: appends, fouAtk: 1000, npId }, false, []), ce: null }
+  }
+  const run = (m: QcMember[], turns: QcTurn[], q = quest(), o = opts) => runQuestCalc(m, null, q, rel, o, turns, true)
+  const P = (slot: number, pick: number, actor = 'a', target?: string): QcSkill => ({ ...S(slot, actor, target), pick })
+  const labels = (m: QcMember, slot: number) => m.spec.skills[slot].choices?.map((c) => c.label)
+  const sum = (b: { type: string; value: number }[], type: string) => b.filter((x) => x.type === type).reduce((s, x) => s + x.value, 0)
+
+  it('スキル再装填：各スキル 1 回だけ CT が 1 短くなり、合計はレベルの回数まで', () => {
+    const none = run([get(2)], [turn([S(0)], [])])[0]
+    const base = run([get(2)], [turn([S(0)], []), turn([], [])])[1].cooldowns.a[0]
+    const m = get(2, 'a', [0, 0, 0, 0, 1])
+    const r = run([m], [turn([S(0), S(1)], []), turn([], [])])
+    expect(none.skillErrors).toEqual([null])
+    expect(r[1].cooldowns.a[0]).toBe(base - 1)
+    // Lv1 は合計 1 回。2 つ目のスキルは縮まない
+    const plain = run([get(2)], [turn([S(1)], []), turn([], [])])[1].cooldowns.a[1]
+    expect(r[1].cooldowns.a[1]).toBe(plain)
+    // Lv10 は 3 回。2 つ目も縮む
+    const max = run([get(2, 'a', [0, 0, 0, 0, 10])], [turn([S(0), S(1)], []), turn([], [])])[1]
+    expect(max.cooldowns.a.slice(0, 2)).toEqual([base - 1, plain - 1])
+  })
+
+  it('選択式のスキルは、選んだ効果だけが付く', () => {
+    const m = get(259) // シャルロット：Arts・クリ威力・宝具威力
+    expect(labels(m, 2)).toEqual(['Artsアップ', 'クリティカル威力アップ', '宝具威力アップ'])
+    const crit = run([m], [turn([P(2, 1)], [])])[0].buffs.a
+    expect([sum(crit, 'upCriticaldamage') > 0, sum(crit, 'upNpdamage'), sum(crit, 'upCommandall')]).toEqual([true, 0, 0])
+    // 指定が無ければ宝具に効くもの
+    expect(sum(run([m], [turn([S(2)], [])])[0].buffs.a, 'upNpdamage')).toBeGreaterThan(0)
+  })
+
+  it('静希草十郎 S3：次のターンに、選んだ色にすべてのカードが変わる', () => {
+    const r = run([get(414)], [turn([P(2, 1)], []), turn([], [])])
+    expect(r[0].cardAs.a).toBeUndefined()
+    expect(r[1].cardAs.a).toBe('arts')
+  })
+
+  it('宝具タイプの切り替え（スペース・イシュタル／エミヤ／ＢＢドバイ）', () => {
+    const ish = get(268)
+    expect(labels(ish, 1)).toEqual(['Arts', 'Buster', 'Quick'])
+    expect(run([ish], [turn([P(1, 1)], [])])[0].specs.a.np.card).toBe('buster')
+    expect(run([ish], [turn([S(1)], [])])[0].specs.a.np.card).toBe('arts')
+    const emiya = get(11)
+    const r = run([emiya], [turn([P(2, labels(emiya, 2)!.indexOf('Arts'))], []), turn([], [])])
+    expect([r[0].specs.a.np.card, r[1].specs.a.np.card]).toEqual(['arts', 'buster'])
+    const bb = get(421)
+    expect(labels(bb, 2)).toEqual(['全体', '補助'])
+    expect(run([bb], [turn([P(2, 1)], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(0)
+  })
+
+  it('宝具の単体化（ＵＤＫ－バーゲスト）と、月下・日輪（玉兎）', () => {
+    const b = get(391)
+    expect(run([b], [turn([S(2)], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(3)
+    expect(run([b], [turn([P(2, 1)], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(1)
+    const u = get(448)
+    expect(labels(u, 1)).toEqual(['日輪（単体）', '月下（全体）'])
+    expect(run([u], [turn([], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(3)
+    const sun = run([u], [turn([P(1, 0)], [C('np')])], quest(3))[0]
+    expect(sun.attacks[0].targets).toHaveLength(1)
+    // 日輪ではカード性能 +6% が働く
+    expect(sum(sun.buffs.a, 'upCommandall')).toBeGreaterThan(0)
+  })
+
+  it('フローラ S3：冥界の花園に変身し、5 ターン後に戻る', () => {
+    const f = get(464)
+    const r = run([f], [turn([P(2, 1)], []), turn([], []), turn([], []), turn([], []), turn([], []), turn([], [])])
+    expect([r[0].specs.a.svtId, r[4].specs.a.svtId, r[5].specs.a.svtId]).toEqual([f.spec.transform!.svtId, f.spec.transform!.svtId, f.spec.svtId])
+    // 宝具は味方全体の攻撃力も上げる
+    const np = run([f, get(2, 'b')], [turn([], [C('np')]), turn([], [])])[1]
+    expect(sum(np.buffs.b, 'upAtk')).toBeGreaterThan(0)
+  })
+
+  it('紅閻魔 S1：使うたびに次の配膳になる', () => {
+    const r = run([get(475)], [turn([S(0)], []), turn([S(0)], []), turn([S(0)], [])])
+    expect(r.map((x) => x.skillErrors[0])).toEqual([null, null, null])
+    expect(sum(r[0].buffs.a, 'upAtk')).toBeGreaterThan(0)
+    // 3 回目は NP
+    expect(r[2].gauges.a).toBeGreaterThan(r[1].gaugesAfter.a)
+  })
+
+  it('カズラドロップ S3：敵と同じクラスになり、3 ターンで戻る', () => {
+    const r = run([get(426)], [turn([S(2)], []), turn([], []), turn([], []), turn([], [])], quest(1, { className: 'saber' }))
+    expect([r[0].specs.a.className, r[3].specs.a.className]).toEqual(['saber', get(426).spec.className])
+  })
+
+  it('インドラ：最大 HP アップを受けると NP が増える', () => {
+    // 紅閻魔の S1 は 2 回目が最大 HP アップ
+    const r = run([get(442, 'a'), get(475, 'b')], [turn([S(0, 'b')], []), turn([S(0, 'b')], [])])
+    expect(r[1].gauges.a - r[0].gaugesAfter.a).toBe(1000)
+  })
+
+  it('ソロモン S2：ほかのキャスターの宝具で NP が増える', () => {
+    const team = () => [get(459, 'a'), get(37, 'b')]
+    const with2 = run(team(), [turn([], [C('arts', 'a')]), turn([S(1)], [C('np', 'b')])])[1]
+    const without = run(team(), [turn([], [C('arts', 'a')]), turn([], [C('np', 'b')])])[1]
+    expect(with2.gaugesAfter.a).toBeGreaterThanOrEqual(without.gaugesAfter.a)
+  })
+
+  it('アムール S1：ターン終了時に味方の NP を吸う', () => {
+    const team = () => [get(305, 'a'), get(2, 'b')]
+    const r = run(team(), [turn([S(0)], [C('arts', 'b')])])[0]
+    const plain = run(team(), [turn([], [C('arts', 'b')])])[0]
+    expect(r.gaugesAfter.b).toBeLessThan(plain.gaugesAfter.b)
+  })
+
+  it('葛飾北斎 S3：Arts の宝具の前に敵の防御が下がる', () => {
+    const h = get(198)
+    const r = run([h], [turn([S(2)], [C('np')])])[0]
+    const no = run([{ ...h, spec: { ...h.spec, skills: h.spec.skills.map((s) => ({ ...s, effects: s.effects.filter((e) => !(e.kind === 'buff' && e.trigger?.np)) })) } }], [turn([S(2)], [C('np')])])[0]
+    expect(r.attacks[0].targets[0].damage).toBeGreaterThan(no.attacks[0].targets[0].damage)
+  })
+
+  it('蒼崎青子 S3：対象のデメリットを無効にする', () => {
+    const r = run([get(413, 'a'), get(16, 'b')], [turn([S(2, 'a', 'b'), S(2, 'b')], []), turn([], [])])
+    expect(r[1].dead).toEqual([])
+  })
+})

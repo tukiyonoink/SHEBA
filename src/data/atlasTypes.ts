@@ -60,7 +60,9 @@ export interface NiceSkill {
   functions: NiceFunction[]
   icon?: string
   /** 使用条件など。NP_HIGHER = 使うのに必要な NP（%。スキルレベルごと） */
-  script?: { NP_HIGHER?: number[]; STAR_HIGHER?: number[] }
+  script?: { NP_HIGHER?: number[]; STAR_HIGHER?: number[]; SelectAddInfo?: { btn?: { name?: string }[] }[] }
+  /** スキルランクアップ後の効果（添字 0 = 1 段階目。データ生成時に付ける） */
+  ranks?: NiceFunction[][]
   /** スキルが働くために、持っている騎に必要な特性（絆礼装の「〇〇装備時のみ」） */
   actIndividuality?: Trait[]
 }

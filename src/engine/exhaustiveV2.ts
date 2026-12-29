@@ -12,7 +12,7 @@
 import { Battle, FRONT_SIZE, GAUGE_FULL } from './battle'
 import type { Plan, SimResult, SkillUse } from './battle'
 import { leaverOf, npLeaveOf, skillLeavesOf } from './front'
-import { castsWithin, combinations, computeMetrics, costLimit, cardUpperBound, gaugeSurplus, isDamageBuff, makeVirtualCe, nearMisses, npAssignments, planSignature, Planner, suggest, unitsCost, virtualCeSpec, VIRTUAL_ATK, VIRTUAL_NP } from './search'
+import { castsWithin, minCooldown, combinations, computeMetrics, costLimit, cardUpperBound, gaugeSurplus, isDamageBuff, makeVirtualCe, nearMisses, npAssignments, planSignature, Planner, suggest, unitsCost, virtualCeSpec, VIRTUAL_ATK, VIRTUAL_NP } from './search'
 import type { NearMiss, NpAssign, SLeave, SearchCheckpoint, SearchInput, SearchProgress, Solution, StepEvent, Suggestion } from './search'
 import { groupEnd, inGroup } from './types'
 import type { BuffEffect, CeSpec, Effect, EnemySpec, McSpec, QuestSpec, UnitSpec } from './types'
@@ -124,7 +124,7 @@ export function makeHelper(pool: UnitSpec[], proto: UnitSpec, waves: number): Un
       else sum.set(key, { e, value: e.value * times })
     }
     for (const e of u.passives) add(e, 1)
-    for (const s of u.skills) if (s.relevant) for (const e of s.effects) add(e, castsWithin(s.cooldown, waves))
+    for (const s of u.skills) if (s.relevant) for (const e of s.effects) add(e, castsWithin(minCooldown(s), waves))
     for (const e of u.np.effectsByOc[u.np.effectsByOc.length - 1] ?? []) add(e, 1)
     for (const [k, v] of sum) {
       const cur = best.get(k)
@@ -163,13 +163,13 @@ function boundRatio(party: UnitSpec[], npActor: number, wave: number, input: Sea
   const turns = Math.min(input.quest.waves.length, wave + 1)
   party.forEach((u, i) => {
     for (const s of u.skills) {
-      const casts = castsWithin(s.cooldown, turns)
+      const casts = castsWithin(minCooldown(s), turns)
       for (const e of s.effects) for (let k = 0; k < casts; k++) b.applyEffect(e, i, npActor, false)
     }
   })
   for (const mc of input.mcs)
     for (const s of mc.skills) {
-      const casts = castsWithin(s.cooldown, turns)
+      const casts = castsWithin(minCooldown(s), turns)
       for (const e of s.effects) if (isDamageBuff(e) || isGaugeLike(e)) for (let k = 0; k < casts; k++) b.applyEffect(e, npActor, npActor, false)
     }
   if (wave > 0 || input.settings.maxNpPerWave > 1)

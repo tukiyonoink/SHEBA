@@ -66,6 +66,13 @@ export const ALLY_BUFF_TYPES = new Set([
   'masterSkillValueUp',
   // ターン終了時に味方全体の NP を増やす（バーゲスト S など。呼び先スキルから値を取る）
   'regainNpParty',
+  // カードの色の変化・スキル再装填・スキルランクアップ・回復を受けたとき / 味方の宝具のあとに発動するもの・デメリット無効
+  'changeCommandCardType',
+  'shortenSkillAfterUseSkill',
+  'skillRankUp',
+  'onHeal',
+  'gainNpFromAllyNp',
+  'avoidFunctionExecuteSelf',
   // Buster 攻撃時に自身の NP を増やす（宝具なら当たった敵 1 体ごと）
   'attackAfterNpBuster',
 ])
@@ -205,13 +212,13 @@ function needsLowHp(f: NiceFunction, sval: SVal): boolean {
 /** 数ターン後（delayFunction）・ターン開始時・登場時に発動する状態 */
 function delayedTrigger(f: NiceFunction, sval: SVal, buff: NiceFunction['buffs'][number], target: TargetKind): Effect[] | undefined {
   const phase = ({ delayFunction: 'expire', selfturnstartFunction: 'turnStart', entryFunction: 'entry' } as Record<string, 'expire' | 'turnStart' | 'entry'>)[buff.type]
-  // 敵に付けるもの・選択式（静希草十郎 S3）は扱わない
-  if (!phase || (sval as { ActSelectIndex?: number }).ActSelectIndex !== undefined || target === 'enemy' || target === 'enemyAll') return undefined
+  // 敵に付けるものは扱わない
+  if (!phase || target === 'enemy' || target === 'enemyAll') return undefined
   const turn = num(sval.Turn, -1)
   // 数ターン後に自分が行動不能（巴御前・アルテラ・ザ・サン〔タ〕）
   if (phase === 'expire' && target === 'self' && f.sub?.some((x) => x.buffs[0]?.type === 'donotAct' && x.funcTargetType === 'self'))
     return [{ kind: 'leave', target, mode: 'stun', timing: 'turnEnd', turns: Math.max(1, turn), targetTraits: [] }]
-  const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => (phase === 'entry' ? e.kind === 'gainStar' : e.kind === 'gainNp' || e.kind === 'gainStar' || (e.kind === 'buff' && isRelevantEffect(e))))
+  const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => (phase === 'entry' ? e.kind === 'gainStar' : e.kind === 'gainNp' || e.kind === 'gainStar' || e.kind === 'transform' || (e.kind === 'buff' && isRelevantEffect(e))))
   if (!effects.length) return undefined
   const buffType = phase === 'expire' ? 'onDelay' : phase === 'turnStart' ? 'onTurnStart' : 'onEntry'
   return [{ kind: 'buff', target, buffType, trigger: { phase, command: false, effects }, value: 0, turn, count: phase === 'turnStart' ? num(sval.Count, -1) : -1, rate: num(sval.Rate, 1000), cond: buildCondition(buff), targetTraits: (f.functvals ?? []).map(signed), ...(buff.name ? { label: buff.name } : {}) }]
@@ -274,8 +281,9 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
     if (target !== 'self' && target !== 'ptFirstOther' && target !== 'ptOne') return []
     return [{ kind: 'leave', target, mode: 'death', timing: 'immediate', turns: 1, targetTraits }]
   }
-  // 選んだときだけ変身するもの（ActSelectIndex。選択肢は未対応）は変身しない
-  if (ft === 'transformServant') return (sval as { ActSelectIndex?: number }).ActSelectIndex === undefined ? [{ kind: 'transform', target: 'self' }] : []
+  if (ft === 'transformServant') return [{ kind: 'transform', target: 'self', ...(typeof sval.Value === 'number' ? { to: sval.Value } : {}) }]
+  // HP の回復は扱わないが、回復を受けたときに発動する状態があるので残す
+  if (ft === 'gainHp' || ft === 'gainHpPer') return target === 'enemy' || target === 'enemyAll' ? [] : [{ kind: 'heal', target }]
   if (ft === 'subState') {
     // 取り除く状態の特性が指定されている、味方向けのものだけ（弱体解除・敵の強化解除は扱わない）
     const traits = (f.traitVals ?? []).map((t) => t.id)
@@ -310,9 +318,33 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
     if (!traits.length) return []
     return [{ kind: 'buff', target: 'self', buffType: 'fieldChange', value: 0, turn: num(sval.Turn, -1), count: -1, rate, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }, targetTraits: [], fieldTraits: traits }]
   }
+  // フィールドにいる味方全体に付くもの（フローラの宝具）
+  const toParty = ft === 'addStateShortToField' && (sval as Record<string, unknown>).FieldBuffApplyTarget === 1
+  if (toParty) return rawEffects({ ...f, funcType: 'addStateShort', funcTargetType: 'ptAll' }, sval)
   if (ft === 'addState' || ft === 'addStateShort') {
     const buff = f.buffs[0]
     if (!buff) return []
+    const enemySide = target === 'enemy' || target === 'enemyAll'
+    // 最大 HP アップは、HP 回復と同じく「受けたとき」の判定にだけ使う
+    if (buff.type === 'addMaxhp') return enemySide ? [] : [{ kind: 'heal', target }]
+    // 敵単体と同じクラスになる（カズラドロップ S3）
+    if (buff.type === 'overwriteBattleclass' && (sval as Record<string, unknown>).TargetEnemyClass === 1) return [{ kind: 'classChange', target: 'self', turn: num(sval.Turn, -1) }]
+    const base = { kind: 'buff' as const, target, turn: num(sval.Turn, -1), count: num(sval.Count, -1), rate, cond: buildCondition(buff), targetTraits, ...(buff.name ? { label: buff.name } : {}) }
+    // HP 回復・最大 HP アップを受けたときに発動する（インドラ・呼延灼）
+    if (buff.type === 'functionedFunction' && (sval as { TargetFunctionIndividuality?: number[] }).TargetFunctionIndividuality?.includes(2984)) {
+      const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => e.kind === 'gainNp' || e.kind === 'buff')
+      return effects.length ? [{ ...base, buffType: 'onHeal', value: 0, trigger: { phase: 'heal', command: false, effects } }] : []
+    }
+    // 宝具の前に発動する（北斎 S3）
+    if (buff.type === 'npattackPrevBuff') {
+      const effects = subEffects(f, num((sval as Record<string, unknown>).SkillLV, 1)).filter((e) => e.kind === 'gainNp' || e.kind === 'buff')
+      return effects.length ? [{ ...base, count: -1, buffType: 'onAttack', value: 0, trigger: { phase: 'before', command: false, np: true, effects } }] : []
+    }
+    // 味方（キャスター）が宝具を使ったら、消費した NP に応じて自分の NP を増やす（ソロモン S2）
+    if (buff.type === 'treasureDevicePostAfterFunction') {
+      const gain = f.sub?.find((x) => x.funcType === 'gainNpFromOtherUsedNpValue')
+      return gain ? [{ ...base, buffType: 'gainNpFromAllyNp', value: num((gain.svals[num(sval.Value2, 1) - 1] ?? gain.svals[0])?.Value, 0) }] : []
+    }
     const busterNp = typeof sval.Value === 'number' && buff.type === 'attackAfterFunction' ? BUSTER_ATTACK_NP[sval.Value] : undefined
     if (busterNp !== undefined) {
       return [{ kind: 'buff', target, buffType: 'attackAfterNpBuster', value: busterNp, turn: num(sval.Turn, -1), count: num(sval.Count, -1), rate, cond: buildCondition(buff), targetTraits }]
@@ -354,7 +386,7 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
         return [{ kind: 'buff', target, buffType, value, turn: num(sval.Turn, -1), count: -1, rate, cond: buildCondition(buff), targetTraits, ...((buff.vals ?? []).length ? { grants: (buff.vals ?? []).map((t) => t.id) } : {}), ...(buff.name ? { label: buff.name } : {}) }]
       }
       // ターン終了時にバフやスターを付けるもの（源為朝・杉谷善住坊・スーパー青子の魔弾展開など）
-      const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => e.kind === 'gainStar' || (e.kind === 'buff' && isRelevantEffect(e)) || (e.kind === 'buff' && !!e.grants?.includes(MAGIC_BULLET)))
+      const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => e.kind === 'gainStar' || (e.kind === 'gainNp' && !!e.drain) || (e.kind === 'buff' && isRelevantEffect(e)) || (e.kind === 'buff' && !!e.grants?.includes(MAGIC_BULLET)))
       if (effects.length) return [{ kind: 'buff', target, buffType: 'onTurnEnd', trigger: { phase: 'turnEnd', command: false, effects }, value: 0, turn: num(sval.Turn, -1), count: -1, rate, cond: buildCondition(buff), targetTraits, ...(buff.name ? { label: buff.name } : {}) }]
     }
     return [
@@ -371,7 +403,8 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
           buff,
           (f.funcquestTvals ?? []).map((t) => t.id),
         ),
-        targetTraits,
+        // スキルランクアップの対象の特性は、付ける相手の絞り込みにだけ使う値なので見ない
+        targetTraits: buff.type === 'skillRankUp' ? [] : targetTraits,
         ...((buff.vals ?? []).length ? { grants: (buff.vals ?? []).map((t) => t.id) } : {}),
         ...(buff.type === 'overwriteClassRelation' ? { relations: relationOverrides(buff) } : {}),
         ...(buff.name && forPlayer(f) ? { label: buff.name } : {}),
@@ -395,7 +428,9 @@ function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
   if (ft === 'gainMultiplyNp') return [{ kind: 'mulNp', target, value: num(sval.Value, 0), rate, targetTraits }]
   if (ft === 'gainStar') return [{ kind: 'gainStar', target, value: num(sval.Value, 0) }]
   if (ft === 'shortenSkill') {
-    return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0) }]
+    // Value2 = 縮めるスキルの番号（マシュの聖剣装填は 2 番だけ）
+    const only = num((sval as Record<string, unknown>).Value2, 0)
+    return [{ kind: 'shortenSkill', target, value: num(sval.Value, 0), ...(only > 0 ? { slot: only - 1 } : {}) }]
   }
   if (ft === 'damageNpBattlePointPhase') {
     return [
@@ -436,6 +471,9 @@ export function isRelevantEffect(e: Effect): boolean {
   switch (e.kind) {
     case 'transform':
     case 'remove':
+    case 'npChange':
+    case 'classChange':
+    case 'heal':
       return false
     case 'gainNp':
     case 'lossNp':
@@ -471,9 +509,12 @@ function isChance(f: NiceFunction, sval: SVal): boolean {
 }
 
 /** 選択に合わせた sval。発動しない効果は undefined */
-function pickRandom(f: NiceFunction, sval: SVal | undefined, id: number, picks?: RandomPicks): SVal | undefined {
+function pickRandom(f: NiceFunction, sval: SVal | undefined, id: number, picks?: RandomPicks, usual?: number): SVal | undefined {
   if (!sval) return undefined
-  if (sval.ActSet && sval.ActSet !== picks?.[`${id}`]) return undefined
+  if (sval.ActSet) {
+    // 指定が無ければ、ほぼ必ず出る候補（usual）を使う
+    if (sval.ActSet !== (picks?.[`${id}`] || usual)) return undefined
+  }
   if (!isChance(f, sval)) return sval
   return picks?.[`${id}p`] ? { ...sval, Rate: 1000 } : undefined
 }
@@ -507,16 +548,22 @@ export function playerEffects(functions: NiceFunction[], sval: (f: NiceFunction)
   const chained = functions.some((f) => forPlayer(f) && typeof position(f) === 'number')
   return functions.flatMap((f, i) => {
     if (!forPlayer(f)) return []
-    const list = functionToEffects(f, sval(f))
+    const pick = (f.svals?.[0] as Record<string, unknown> | undefined)?.ActSelectIndex
+    // 任意効果（水着リリス S3）は、選択肢ではなく「任意効果」の指定で扱う
+    const list = functionToEffects(f, sval(f)).map((e): Effect => (typeof pick === 'number' && !(e.kind === 'leave' && e.optional) ? { ...e, pick } : e))
     if (!chained) return list
-    const after = position(f)
+    // 表示だけの効果を条件にしているもの（フローラの宝具）は、いつも働く
+    const at = position(f)
+    const after = typeof at === 'number' && functions[Math.abs(at) - 1]?.funcType === 'displayBuffstring' ? undefined : at
     return list.map((e): Effect => ({ ...e, fn: i + 1, ...(typeof after === 'number' && after !== 0 ? { after } : {}) }))
   })
 }
 
 function skillEffects(skill: NiceSkill, level: number, picks?: RandomPicks): Effect[] {
   const act = skill.actIndividuality?.map((t) => t.id)
-  const out = playerEffects(skill.functions, (f) => pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks))
+  // ほぼ必ず出る候補（重み 90% 以上。紅閻魔の通常の配膳）。重みは組のどれか 1 つの効果にだけ付いている
+  const usual = skill.functions.map((f) => f.svals[0]).find((v) => Number(v?.ActSetWeight ?? 0) >= 90)?.ActSet
+  const out = playerEffects(skill.functions, (f) => pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks, Number(usual) || undefined))
   return act?.length ? out.map((e): Effect => ({ ...e, act })) : out
 }
 
@@ -571,11 +618,35 @@ export interface VariantOption {
 
 const CARD_LABEL: Record<string, string> = { '1': 'Arts', '2': 'Buster', '3': 'Quick' }
 
+type NiceNp = NiceServant['noblePhantasms'][number]
+type NpRange = 'all' | 'one' | 'support'
+const RANGE_LABEL: Record<NpRange, string> = { all: '全体', one: '単体', support: '補助' }
+
+/** 宝具の対象範囲 */
+function npRange(np: NiceNp): NpRange {
+  const f = np.functions.find((x) => x.funcType.startsWith('damageNp'))
+  return !f ? 'support' : f.funcTargetType === 'enemyAll' ? 'all' : 'one'
+}
+
 /** 宝具の既定（優先度が最も高い宝具） */
 function defaultNp(svt: NiceServant) {
-  return [...svt.noblePhantasms]
-    .filter((np) => CARD_ID_TO_TYPE[np.card])
-    .sort((a, b) => b.priority - a.priority || b.id - a.id)[0]
+  const list = [...svt.noblePhantasms].filter((np) => CARD_ID_TO_TYPE[np.card]).sort((a, b) => b.priority - a.priority || b.id - a.id)
+  // 開始時に〔月下〕（全体攻撃の宝具タイプ）になる騎（玉兎）は全体の方
+  const moon = svt.classPassive.some((s) => s.functions.some((f) => f.buffs[0]?.type === 'tdTypeChangeArts' && f.buffs[0].vals?.some((t) => t.id === 3122)))
+  return (moon ? list.find((np) => npRange(np) === 'all') : undefined) ?? list[0]
+}
+
+/** 宝具タイプ（カードの色と対象範囲）ごとの宝具。同じ組は優先度、次に威力の高いもの */
+function npTypes(svt: NiceServant): NiceNp[] {
+  const value = (np: NiceNp) => Number(np.functions.find((f) => f.funcType.startsWith('damageNp'))?.svals[0]?.Value ?? 0)
+  const best = new Map<string, NiceNp>()
+  for (const np of svt.noblePhantasms) {
+    if (!CARD_ID_TO_TYPE[np.card] || np.name.includes('？？？')) continue
+    const k = `${np.card}:${npRange(np)}`
+    const cur = best.get(k)
+    if (!cur || np.priority > cur.priority || (np.priority === cur.priority && (value(np) > value(cur) || (value(np) === value(cur) && np.id > cur.id)))) best.set(k, np)
+  }
+  return [...best.values()].sort((a, b) => a.card.localeCompare(b.card) || npRange(a).localeCompare(npRange(b)))
 }
 
 /**
@@ -589,7 +660,7 @@ export function npVariants(svt: NiceServant): { options: VariantOption[]; defaul
   const groups = new Map<string, NiceServant['noblePhantasms'][number]>()
   for (const np of svt.noblePhantasms) {
     if (!CARD_ID_TO_TYPE[np.card] || np.name.includes('？？？')) continue
-    const k = `${np.num}:${np.card}`
+    const k = `${np.num}:${np.card}:${npRange(np)}`
     const cur = groups.get(k)
     if (!cur || np.priority > cur.priority || (np.priority === cur.priority && np.id > cur.id)) groups.set(k, np)
   }
@@ -597,23 +668,46 @@ export function npVariants(svt: NiceServant): { options: VariantOption[]; defaul
   // 同じカード・同じ名前（強化前後など）は 1 つにまとめる
   const byLabel = new Map<string, (typeof list)[number]>()
   for (const np of list) {
-    const k = `${np.card}:${np.name}`
+    const k = `${np.card}:${np.name}:${npRange(np)}`
     const cur = byLabel.get(k)
     if (!cur || np.priority > cur.priority || (np.priority === cur.priority && np.id > cur.id)) byLabel.set(k, np)
   }
   const uniq = [...byLabel.values()]
   if (uniq.length < 2) return null
   const names = new Set(uniq.map((n) => n.name))
+  const ranged = new Set(uniq.map(npRange)).size > 1
   const options = uniq
     .sort((a, b) => a.num - b.num || a.card.localeCompare(b.card))
-    .map((n) => ({ id: n.id, label: names.size > 1 ? `${n.name}（${CARD_LABEL[n.card]}）` : CARD_LABEL[n.card] }))
-  // 既定の宝具と同じカード・名前の選択肢を既定にする
-  const d = uniq.find((n) => n.card === def.card && n.name === def.name)
+    .map((n) => {
+      const type = `${CARD_LABEL[n.card]}${ranged ? `・${RANGE_LABEL[npRange(n)]}` : ''}`
+      return { id: n.id, label: names.size > 1 ? `${n.name}（${type}）` : type }
+    })
+  // 既定の宝具と同じカード・名前・範囲の選択肢を既定にする
+  const d = uniq.find((n) => n.card === def.card && n.name === def.name && npRange(n) === npRange(def))
   return { options, defaultId: d?.id ?? def.id }
+}
+
+/** 選択肢で中身が変わる（計算に関係する）効果か */
+const choiceMatters = (e: Effect) => isRelevantEffect(e) || e.kind === 'gainStar' || e.kind === 'transform' || e.kind === 'npChange'
+
+/** 選択式のスキル（ActSelectIndex）の選択肢。計算に関係する違いが無ければ undefined */
+function skillChoices(skill: NiceSkill, effects: Effect[]): SkillSpec['choices'] {
+  if (!effects.some((e) => e.pick !== undefined && choiceMatters(e))) return undefined
+  const names = skill.script?.SelectAddInfo?.at(-1)?.btn?.map((b) => b.name) ?? []
+  const act = (f: NiceFunction) => (f.svals?.[0] as Record<string, unknown> | undefined)?.ActSelectIndex
+  const count = Math.max(names.length, ...effects.map((e) => (e.pick ?? -1) + 1))
+  return Array.from({ length: count }, (_, i) => {
+    const own = skill.functions.filter((f) => forPlayer(f) && act(f) === i)
+    const stars = own.find((f) => f.funcType === 'lossStar')?.svals[0]?.Value
+    const label = names[i] || [...new Set(own.map((f) => f.buffs[0]?.name).filter(Boolean))].join('・') || (own.length ? `効果 ${i + 1}` : '通常')
+    return { label, ...(stars ? { needStars: stars } : {}) }
+  })
 }
 
 export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number, picks?: RandomPicks): SkillSpec {
   const effects = skillEffects(skill, level, picks)
+  const choices = skillChoices(skill, effects)
+  const ranks = skill.ranks?.map((functions) => skillEffects({ ...skill, functions }, level, picks))
   const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
   const needNp = skill.script?.NP_HIGHER?.[Math.min(level, skill.script.NP_HIGHER.length) - 1]
   const needStars = skill.script?.STAR_HIGHER?.[Math.min(level, skill.script.STAR_HIGHER.length) - 1]
@@ -629,6 +723,8 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     effects,
     relevant: effects.some(isRelevantEffect),
     needsTarget: effects.some((e) => e.target === 'ptOne'),
+    ...(choices ? { choices } : {}),
+    ...(ranks?.length ? { ranks, ...(skill.functions.some((f) => f.buffs[0]?.type === 'skillRankUp') ? { rankLoop: true } : {}) } : {}),
     ...(skill.functions.some((f) => f.funcType === 'replaceMember') ? { orderChange: true } : {}),
     // 味方への効果の対象（HP 回復・解除など、探索に使わない効果も含む。マスター好感度の「マスタースキルの対象」用）
     ...(skill.functions.some((f) => f.funcTargetType === 'ptAll') ? { allyTarget: 'all' as const } : skill.functions.some((f) => f.funcTargetType === 'ptOne') ? { allyTarget: 'one' as const } : {}),
@@ -702,6 +798,30 @@ function toNpSpec(np: NiceServant['noblePhantasms'][number] | undefined, npLevel
 
 const CARD_KEY: Record<string, CardType | 'extra'> = { '1': 'arts', '2': 'buster', '3': 'quick', '4': 'extra' }
 
+/**
+ * 指定が無いときに選ぶ番号：宝具タイプは今の宝具のまま、ほかは宝具に効くもの（威力・カード性能・NP）が大きい方。
+ */
+function defaultPick(sk: SkillSpec, card: CardType, range: NpRange | undefined): number {
+  const score = (e: Effect): number => {
+    if (e.kind === 'npChange') return 0
+    if (e.kind === 'gainNp') return e.value / 10
+    if (e.kind !== 'buff') return 0
+    if (e.trigger) return e.trigger.effects.reduce((s, x) => s + score(x), 0)
+    if (e.buffType === 'changeCommandCardType') return ({ arts: 1, buster: 2, quick: 3 }[card] === e.value ? 1 : 0)
+    if (e.buffType === 'upCommandall') return !e.cond.self.length || e.cond.self.includes(CARD_TRAIT[card]) ? e.value : 0
+    return ['upAtk', 'upDamage', 'upNpdamage'].includes(e.buffType) ? e.value : 0
+  }
+  const totals = sk.choices!.map((_, i) => sk.effects.filter((e) => e.pick === i).reduce((s, e) => s + score(e), 0))
+  if (sk.effects.some((e) => e.kind === 'npChange')) {
+    // 今の宝具と同じタイプになる選択肢。無ければ切り替えない（通常）の選択肢
+    const same = sk.choices!.findIndex((c) => range !== undefined && (c.label === CARD_LABEL[{ arts: '1', buster: '2', quick: '3' }[card]] || c.label.includes(RANGE_LABEL[range])))
+    if (same >= 0) return same
+    const plain = sk.choices!.findIndex((_, i) => !sk.effects.some((e) => e.pick === i && e.kind === 'npChange'))
+    return Math.max(plain, 0)
+  }
+  return totals.indexOf(Math.max(...totals))
+}
+
 function aoeCards(svt: NiceServant): Pick<UnitSpec, 'aoeCards' | 'extraAll'> {
   const all = Object.entries(svt.cardDetails ?? {}).filter(([k, d]) => d.attackType === 'all' && CARD_KEY[k])
   const extra = svt.cardDetails?.['104']
@@ -738,6 +858,40 @@ export function buildUnit(
     return toSkillSpec('svt', i, s, lv, build.random)
   })
 
+  // 戦闘中の宝具タイプの切り替え
+  const npForms: Record<number, NpSpec> = {}
+  const types = npTypes(svt)
+  latestSkills(svt.skills, svt.id, build.skillIds).forEach((raw, i) => {
+    const sk = skills[i]
+    const changes = raw.functions.filter((f) => /^tdTypeChange/.test(f.buffs[0]?.type ?? '') && !f.buffs[0].vals?.some((t) => t.id === 2967))
+    // 変身で宝具が変わるもの（フローラ）・マシュの聖剣装填は別に扱う
+    if (!sk?.relevant || !changes.length || types.length < 2 || raw.functions.some((f) => f.funcType === 'transformServant')) return
+    const add = (np: NiceNp, turn: number, pick: number) => {
+      npForms[np.id] ??= toNpSpec(np, npLevel, build.random)
+      sk.effects = [...sk.effects, { kind: 'npChange', target: 'self', npId: np.id, turn, pick }]
+    }
+    if (changes.some((f) => f.buffs[0].type === 'tdTypeChange')) {
+      // どのタイプにするか選ぶ
+      const byCard = new Set(types.map((n) => n.card)).size > 1
+      const turn = num(changes[0].svals[0]?.Turn, -1)
+      types.forEach((np, k) => add(np, turn, k))
+      sk.choices = types.map((np) => ({ label: byCard ? CARD_LABEL[np.card] : RANGE_LABEL[npRange(np)] }))
+      return
+    }
+    for (const f of changes) {
+      const moon = f.buffs[0].vals?.some((t) => t.id === 3122)
+      const sun = f.buffs[0].vals?.some((t) => t.id === 3121)
+      const np = types.find((n) => npRange(n) === (moon ? 'all' : 'one'))
+      const pick = Number(f.svals[0]?.ActSelectIndex ?? 0)
+      if (!np) continue
+      add(np, num(f.svals[0]?.Turn, -1), pick)
+      const count = Math.max(sk.choices?.length ?? 0, pick + 1)
+      const label = sun ? '日輪（単体）' : moon ? '月下（全体）' : '単体化する'
+      sk.choices = Array.from({ length: count }, (_, k) => (k === pick ? { label } : (sk.choices?.[k] ?? { label: '通常' })))
+    }
+  })
+  for (const sk of skills) if (sk.choices) sk.defaultPick = defaultPick(sk, np.card, npChoice && npRange(npChoice))
+
   const passives: Effect[] = []
   // 常時効果は、計算に関係するものだけ画面に出せるように出どころの印を付ける
   const shown = (effects: Effect[], passive: PassiveSource) => effects.map((e): Effect => (e.kind === 'buff' && isRelevantEffect(e) ? { ...e, passive } : e))
@@ -747,9 +901,10 @@ export function buildUnit(
     const lv = build.appendLevels[i] ?? 0
     if (lv > 0) passives.push(...shown(skillEffects(a.skill, lv), { kind: 'append' }))
   })
-  // アペンド5（スキル再装填）は「各スキルの CT を 1 回だけ 1 短縮」として扱う
-  const append5 = (build.appendLevels[4] ?? 0) > 0
-  if (append5) for (const s of skills) s.cooldown = Math.max(0, s.cooldown - 1)
+  // アペンド5（スキル再装填）：各スキル 1 回だけ CT が 1 短くなる（回数の合計はレベルで決まる。戦闘側で扱う）
+  if ((build.appendLevels[4] ?? 0) > 0) for (const s of skills) if (s.cooldown < 99) s.reload = true
+  // 使うたびにスキルが強化されるもの（八百比丘尼）は、使うと強化の状態が減る
+  if (svt.collectionNo !== 285) for (const s of skills) if (s.ranks && !s.rankLoop) s.rankKeep = true
 
   const braveEffects: BuffEffect[] = []
   for (const b of classBoards) {
@@ -795,6 +950,8 @@ export function buildUnit(
     cardHits,
     cardNpGain: svt.noblePhantasms[0]?.npGain?.arts?.[0] ?? 0,
     np,
+    ...(npChoice ? { npId: npChoice.id } : {}),
+    ...(Object.keys(npForms).length ? { npForms } : {}),
     ...(alt ? { altNp: toNpSpec(alt, npLevel, build.random) } : {}),
     ...(svt.transform ? { transform: buildUnit(key, svt.transform, { ...build, npId: undefined, skillIds: undefined }, isSupport, classBoards, face) } : {}),
     ...aoeCards(svt),

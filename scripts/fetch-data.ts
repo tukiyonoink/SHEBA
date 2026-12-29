@@ -94,9 +94,11 @@ async function attachSubSkills(servants: NiceServant[]) {
   const calls = new Map<number, NiceFunction[]>()
   for (const s of servants.flatMap((x) => (x.transform ? [x, x.transform] : [x])))
     for (const skill of [...s.skills, ...s.noblePhantasms, ...s.classPassive])
-      for (const f of skill.functions) {
-        const id = f.svals[0]?.Value
-        if (!/Function/.test(f.buffs[0]?.type ?? '') || typeof id !== 'number') continue
+      for (const f of [...skill.functions, ...(('ranks' in skill && skill.ranks) || []).flat()]) {
+        // 呼び先は Value。宝具の前に発動するもの（npattackPrevBuff）は SkillID
+        const type = f.buffs[0]?.type ?? ''
+        const id = type === 'npattackPrevBuff' ? f.svals[0]?.SkillID : f.svals[0]?.Value
+        if (!(/Function/.test(type) || type === 'npattackPrevBuff') || typeof id !== 'number') continue
         calls.set(id, [...(calls.get(id) ?? []), f])
       }
   const queue = [...calls]
@@ -113,6 +115,30 @@ async function attachSubSkills(servants: NiceServant[]) {
   }
   await Promise.all(Array.from({ length: 6 }, worker))
   console.log(`sub skills: ${calls.size}`)
+}
+
+/** スキルランクアップ後のスキル（サーヴァントの script.SkillRankUp）を、元のスキルに付ける */
+async function attachRankUps(source: NiceServant[], servants: NiceServant[]) {
+  const lists = new Map<number, number[]>()
+  for (const s of source)
+    for (const [id, ranks] of Object.entries((s as { script?: { SkillRankUp?: Record<string, number[]> } }).script?.SkillRankUp ?? {}))
+      if (ranks.length) lists.set(Number(id), ranks)
+  const cache = new Map<number, NiceFunction[]>()
+  for (const skill of servants.flatMap((x) => (x.transform ? [x, x.transform] : [x])).flatMap((x) => x.skills)) {
+    const ids = lists.get(skill.id)
+    if (!ids) continue
+    try {
+      const ranks: NiceFunction[][] = []
+      for (const id of ids) {
+        if (!cache.has(id)) cache.set(id, (await fetchJson<NiceSkill>(`/nice/${REGION}/skill/${id}`)).functions.map(slimFunc))
+        ranks.push(cache.get(id)!)
+      }
+      skill.ranks = ranks
+    } catch (e) {
+      console.warn(`rank up ${skill.id}: ${e}`)
+    }
+  }
+  console.log(`rank up skills: ${cache.size}`)
 }
 
 /** 変身するサーヴァント（ジキル＆ハイド・蒼崎青子）に、変身後の姿を付ける */
@@ -156,6 +182,7 @@ async function main() {
   const released = servants.filter((s) => ids.has(s.id))
   await attachTransforms(released)
   const slimmed = released.map(slimServant)
+  await attachRankUps(released, slimmed)
   await attachSubSkills(slimmed)
   for (const s of slimmed) total += await save(`servants/${s.id}.json`, s)
   total += await save('effects.json', buildEffectIndex(slimmed))

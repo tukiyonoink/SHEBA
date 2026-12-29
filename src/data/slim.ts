@@ -144,6 +144,17 @@ export function slimFunc(f: NiceFunction): NiceFunction {
   }
 }
 
+/** スキルの script のうち、使う項目だけ（使用条件と、選択式の選択肢の名前） */
+function slimScript(script: NiceSkill['script']): Pick<NiceSkill, 'script'> {
+  const select = script?.SelectAddInfo?.at(-1)?.btn?.map((b) => ({ ...(b.name ? { name: b.name } : {}) }))
+  const out = {
+    ...(script?.NP_HIGHER ? { NP_HIGHER: script.NP_HIGHER } : {}),
+    ...(script?.STAR_HIGHER ? { STAR_HIGHER: script.STAR_HIGHER } : {}),
+    ...(select ? { SelectAddInfo: [{ btn: select }] } : {}),
+  }
+  return Object.keys(out).length ? { script: out } : {}
+}
+
 export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
   return {
     id: s.id,
@@ -155,9 +166,7 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
     coolDown: s.coolDown,
     functions: s.functions.filter((f) => !dropNonBattle || !NON_BATTLE_FUNC.test(f.funcType)).map(slimFunc),
     icon: s.icon,
-    ...(s.script?.NP_HIGHER || s.script?.STAR_HIGHER
-      ? { script: { ...(s.script.NP_HIGHER ? { NP_HIGHER: s.script.NP_HIGHER } : {}), ...(s.script.STAR_HIGHER ? { STAR_HIGHER: s.script.STAR_HIGHER } : {}) } }
-      : {}),
+    ...slimScript(s.script),
     ...(s.actIndividuality?.length ? { actIndividuality: s.actIndividuality.map(slimTrait) } : {}),
   }
 }

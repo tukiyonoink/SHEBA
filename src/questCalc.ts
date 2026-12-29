@@ -13,6 +13,8 @@ export interface QcSkill {
   swapIn?: string
   /** 任意効果（水着リリス S3 など）を発動する */
   choose?: boolean
+  /** 選択式のスキルで選んだ番号 */
+  pick?: number
   /** 使ったときに狙っていた敵（wave の敵の番号） */
   enemy: number
 }
@@ -215,7 +217,7 @@ export function runQuestCalc(
       const swapIn = s.swapIn === undefined ? undefined : index.get(s.swapIn)
       if (actor === undefined || (s.target !== undefined && target === undefined) || (s.swapIn !== undefined && swapIn === undefined))
         return '編成にいない'
-      const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose }
+      const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose, pick: s.pick }
       if (battle.blockedByGauge(use)) return 'NP 不足'
       if (battle.blockedByStars(use)) return 'スター不足'
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'

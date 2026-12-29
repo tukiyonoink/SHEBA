@@ -44,6 +44,8 @@ export interface SkillUse {
   swapIn?: number
   /** 任意効果（水着リリス S3 の宝具後の即死など）を発動する */
   choose?: boolean
+  /** 選択式のスキルで選ぶ番号（未指定は SkillSpec.defaultPick） */
+  pick?: number
 }
 
 export interface Plan {
@@ -108,6 +110,14 @@ interface UnitState {
   dead: boolean
   /** この番号のターンまで行動不能（宝具を撃てない） */
   stunUntil: number
+  /** 変身する前の姿 */
+  origin?: UnitSpec
+  /** 切り替えた宝具（until のターンまで） */
+  npForm?: { id: number; until: number }
+  /** クラスを変えている間の、元のクラスと特性 */
+  classWas?: { className: string; until: number; added?: number; removed?: number }
+  /** スキル再装填が働いたスキル番号 */
+  reloaded?: number[]
   /** マスター好感度ゲージ（スペース・エレシュキガルだけ。0〜90。レベル = 1 + 10 ごと） */
   bp: number
 }
@@ -119,6 +129,12 @@ export interface EnemyState {
   buffs: ActiveBuff[]
   /** バフで一時的に付いた特性（魅了 3012 など）。until のターンの終わりに外れる */
   tempTraits: { trait: number; until: number }[]
+}
+
+/** クラスの特性 ID（クラスを変える効果で使う。表に無いクラスには変えられない） */
+const CLASS_TRAIT: Record<string, number> = {
+  saber: 100, lancer: 101, archer: 102, rider: 103, caster: 104, assassin: 105, berserker: 106, shielder: 107, ruler: 108,
+  alterEgo: 109, avenger: 110, moonCancer: 115, foreigner: 117, pretender: 120,
 }
 
 /** 魅了（buffCharm）の特性 ID */
@@ -567,6 +583,8 @@ export class Battle {
 
   /** いま使う宝具（聖剣装填などで変化している間は変化後のもの） */
   npOf(u: UnitState): NpSpec {
+    const form = u.npForm && u.npForm.until >= this.ctx.turn ? u.spec.npForms?.[u.npForm.id] : undefined
+    if (form) return form
     const t = this.ctx.turn
     return u.spec.altNp && u.buffs.some((b) => b.buffType === 'tdTypeChangeBuster' && b.until >= t && b.count !== 0) ? u.spec.altNp : u.spec.np
   }
@@ -601,11 +619,16 @@ export class Battle {
   }
 
   /** 変身する。スキルの CT とスキル・宝具で付いた状態は引き継ぎ、ATK・カード・宝具・常時効果は変身後のものになる */
-  private transform(i: number): boolean {
+  private transform(i: number, to?: number): boolean {
     const u = this.units[i]
-    const next = u.spec.transform
-    if (!next) return false
-    u.buffs = u.buffs.filter((b) => !b.innate)
+    // 変身後の姿で「元の姿」を選ぶと戻る
+    const back = !!u.origin && (to === undefined || to === u.origin.svtId)
+    const next = back ? u.origin : u.spec.transform
+    if (!next || (!back && to !== undefined && to !== next.svtId)) return false
+    u.origin = back ? undefined : u.spec
+    u.npForm = undefined
+    // 戻ったら、変身を解除する予約は消す
+    u.buffs = u.buffs.filter((b) => !b.innate && !(back && b.trigger?.effects.some((e) => e.kind === 'transform')))
     u.spec = next
     u.atk = next.atk + (u.ce?.atk ?? 0)
     u.traits = new Set(next.traits)
@@ -624,7 +647,7 @@ export class Battle {
     const t = this.ctx.turn
     for (const b of [...u.buffs]) {
       const tr = b.trigger
-      if (!tr || tr.phase !== phase || b.until < t || b.count === 0 || (tr.command && attack.isNp)) continue
+      if (!tr || tr.phase !== phase || b.until < t || b.count === 0 || (tr.command && attack.isNp) || (tr.np && !attack.isNp)) continue
       const selfT = attackTraits(u, attack, t)
       const holderT = withField(u.traits, this.ctx.field, u.buffs, t)
       const hit = targets.filter((en) => condOk(b.cond, selfT, effTraits(en.traits, en.buffs, t), holderT, this.ctx.stars))
@@ -676,14 +699,26 @@ export class Battle {
       return e.targetGroups ? e.targetGroups.some((g) => matchTraits(has, g, 'and')) : matchTraits(has, need)
     }
 
-    if (e.kind === 'transform') return this.transform(source)
+    if (e.kind === 'transform') return this.transform(source, e.to)
+    if (e.kind === 'npChange') {
+      const u = this.units[source]
+      if (!u.spec.npForms?.[e.npId]) return false
+      u.npForm = { id: e.npId, until: e.turn < 0 ? Infinity : t + e.turn - 1 }
+      return true
+    }
+    if (e.kind === 'classChange') return this.changeClass(source, enemyTarget ?? this.focusEnemy(), e.turn)
+    if (e.kind === 'heal') {
+      const hit = allyTargets()
+      for (const i of hit) this.onHeal(i)
+      return hit.length > 0
+    }
     if (e.kind === 'remove') {
       let hit = false
       for (const i of allyTargets()) {
         let left = e.max ?? Infinity
         this.units[i].buffs = this.units[i].buffs.filter((b) => {
-          // サーヴァント自身の常時効果は取り除けない
-          if (left <= 0 || b.innate || !b.grants?.some((x) => e.traits.includes(x))) return true
+          // サーヴァント自身の常時効果は取り除けない（宝具タイプの状態は切り替えで入れ替わる）
+          if (left <= 0 || (b.innate && !b.buffType.startsWith('tdTypeChange')) || !b.grants?.some((x) => e.traits.includes(x))) return true
           left--
           hit = true
           return false
@@ -737,6 +772,8 @@ export class Battle {
       let hit = false
       for (const i of allyTargets()) {
         if (!traitOk(this.units[i].traits, e.targetTraits, this.units[i].buffs)) continue
+        // デメリット無効（蒼崎青子 S3）
+        if (this.units[i].buffs.some((b) => b.buffType === 'avoidFunctionExecuteSelf' && b.until >= t)) continue
         // 宝具の後などの自分のスタンは、弱体無効があれば防ぐ
         if (e.mode === 'stun' && e.target === 'self' && this.avoids(i)) continue
         hit = true
@@ -770,7 +807,7 @@ export class Battle {
       return allyTargets().length > 0
     }
     if (e.kind === 'shortenSkill') {
-      for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c) => c - e.value)
+      for (const i of allyTargets()) this.units[i].cdReady = this.units[i].cdReady.map((c, k) => (e.slot === undefined || e.slot === k ? c - e.value : c))
       return allyTargets().length > 0
     }
     const b = e as BuffEffect
@@ -850,6 +887,40 @@ export class Battle {
       hit = true
     }
     return hit
+  }
+
+  /** 敵単体と同じクラスになる。一部の特殊なクラスは変えられない */
+  private changeClass(i: number, en: EnemyState | undefined, turn: number): boolean {
+    const u = this.units[i]
+    const to = en && CLASS_TRAIT[en.spec.className]
+    if (!en || to === undefined) return false
+    const was = u.classWas?.className ?? u.spec.className
+    this.restoreClass(u)
+    const from = CLASS_TRAIT[was]
+    const removed = from !== undefined && u.traits.delete(from) ? from : undefined
+    const added = u.traits.has(to) ? undefined : to
+    u.traits.add(to)
+    u.classWas = { className: was, until: turn < 0 ? Infinity : this.ctx.turn + turn - 1, added, removed }
+    u.spec = { ...u.spec, className: en.spec.className }
+    return true
+  }
+
+  private restoreClass(u: UnitState) {
+    const w = u.classWas
+    if (!w) return
+    u.spec = { ...u.spec, className: w.className }
+    if (w.added !== undefined) u.traits.delete(w.added)
+    if (w.removed !== undefined) u.traits.add(w.removed)
+    u.classWas = undefined
+  }
+
+  /** HP 回復・最大 HP アップを受けたときに発動する状態 */
+  private onHeal(i: number) {
+    for (const b of [...this.units[i].buffs]) {
+      if (b.buffType !== 'onHeal' || !b.trigger || b.until < this.ctx.turn || b.count === 0) continue
+      for (const e of b.trigger.effects) this.applyEffect(e, i, i, false)
+      if (b.count > 0) b.count--
+    }
   }
 
   /** 弱体無効があれば 1 回分使って true */
@@ -958,11 +1029,34 @@ export class Battle {
     if (!sk || u.cdReady[use.slot] > t || u.stunUntil >= t || this.blockedByStars(use)) return false
     this.choosing = !!use.choose
     this.source = { actor: use.actor, icon: sk.icon, slot: use.slot }
+    // 選択式：選んだ番号の効果だけ。スターが足りなければ、消費しない方
+    let pick = use.pick ?? sk.defaultPick ?? 0
+    const stars = sk.choices?.[pick]?.needStars
+    if (stars && this.ctx.opts.allowStar) {
+      if (this.stars < stars) pick = 0
+      else this.stars -= stars
+    }
+    // スキルランクアップ：付いている数だけ後の内容を使う
+    const ups = sk.ranks ? u.buffs.filter((b) => b.buffType === 'skillRankUp' && b.until >= t && b.count !== 0) : []
+    let rank = ups.reduce((n, b) => n + b.value, 0)
+    if (sk.ranks) rank = sk.rankLoop ? rank % (sk.ranks.length + 1) : Math.min(rank, sk.ranks.length)
+    const effects = rank > 0 ? sk.ranks![rank - 1] : sk.effects
+    if (rank > 0 && !sk.rankLoop && !sk.rankKeep) u.buffs = u.buffs.filter((b) => !ups.includes(b))
     const done = new Set<number>()
-    for (const e of sk.effects) if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
+    for (const e of effects) {
+      if (e.pick !== undefined && e.pick !== pick) continue
+      if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
+    }
     this.source = undefined
     this.choosing = false
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
+    // アペンド 5（スキル再装填）：各スキル 1 回だけ、合計はレベルで決まる回数まで
+    const reload = sk.reload ? u.buffs.find((b) => b.buffType === 'shortenSkillAfterUseSkill' && b.count !== 0) : undefined
+    if (reload && !u.reloaded?.includes(use.slot)) {
+      u.cdReady[use.slot] = Math.max(t + 1, u.cdReady[use.slot] - reload.value)
+      u.reloaded = [...(u.reloaded ?? []), use.slot]
+      if (reload.count > 0) reload.count--
+    }
     // 好感度：スキル使用 +3、そのターンの最初のスキルなら +2
     this.addBp(u, 3 + (this.lastSkillTurn !== t ? 2 : 0))
     this.lastSkillTurn = t
@@ -1063,6 +1157,13 @@ export class Battle {
     rec.gaugeAfter = u.gauge
     this.refillEnemies()
     this.source = undefined
+    // 味方の宝具に反応して NP を増やす（ソロモン S2：ほかのキャスターが宝具を使うと、消費量に応じて）
+    if (u.spec.className === 'caster')
+      for (const i of this.front) {
+        if (i === actor) continue
+        const v = this.units[i]
+        for (const b of v.buffs) if (b.buffType === 'gainNpFromAllyNp' && b.until >= t && b.count !== 0) v.gauge = clamp(v.gauge + Math.floor((gaugeBefore * b.value) / 1000), 0, gaugeMax(v))
+      }
     return rec
   }
 
@@ -1433,6 +1534,7 @@ export class Battle {
       this.runEntry(sub, true)
     }
     this.holes = []
+    for (const u of this.units) if (u.classWas && u.classWas.until < next) this.restoreClass(u)
     // ターン経過で減るのは前衛のバフだけ（控えのバフは減らない）
     for (const i of this.front) {
       const u = this.units[i]
