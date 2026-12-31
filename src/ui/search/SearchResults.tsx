@@ -18,6 +18,8 @@ export function SearchResults({
   onSort,
   shown,
   onMore,
+  showAll,
+  onShowAll,
 }: {
   /** 同じ編成をまとめて並べたもの */
   solutions: Grouped[]
@@ -30,8 +32,10 @@ export function SearchResults({
   /** 一覧に出す件数 */
   shown: number
   onMore: () => void
+  /** パレート以外の解も出す */
+  showAll: boolean
+  onShowAll: (on: boolean) => void
 }) {
-  const [showAll, setShowAll] = useState(false)
   const [plan, setPlan] = useState<{ sol: Solution; note?: string } | null>(null)
   // 基本はパレート解（他のどの解にも勝たれていない解）。別枠で、項目ごとの最良を出す
   const front = useMemo(() => paretoFront(sorted, criteria), [sorted, criteria])
@@ -44,7 +48,7 @@ export function SearchResults({
           <Section title={showAll ? `結果（${sorted.length} 件）` : `結果（パレート ${front.length} 件／全 ${sorted.length} 件）`}>
             {sorted.length > front.length && (
               <label className="muted">
-                <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> パレート以外の解も表示
+                <input type="checkbox" checked={showAll} onChange={(e) => onShowAll(e.target.checked)} /> パレート以外の解も表示
               </label>
             )}
             <ResultTable sort={sort} onSort={onSort}>

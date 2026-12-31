@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useLayoutEffect } from 'react'
 
 /** 1 行に収まらない文は、収まる大きさまで文字を小さくする */
-export function FitLine({ className, children }: { className: string; children: ReactNode} ) {
+export function FitLine({ className, children }: { className: string; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const el = ref.current

@@ -3,9 +3,9 @@ import { planCost } from '../../search/plan'
 import type { Solution } from '../../search/types'
 import { Face } from '../shared/common'
 
-export type Grouped = Solution & { altMcs: { name: string; icon?: string} []} 
+export type Grouped = Solution & { altMcs: { name: string; icon?: string }[]} 
 export type SortKey = 'seconds' | 'cost' | 'orderChange' | 'skills' | 'turns' | 'npCount' | 'freeCe'
-export const COLUMNS: { key: SortKey; label: string; value: (s: Solution) => number; desc?: boolean} [] = [
+export const COLUMNS: { key: SortKey; label: string; value: (s: Solution) => number; desc?: boolean }[] = [
   { key: 'seconds', label: '秒数', value: (s) => s.metrics.seconds },
   { key: 'cost', label: 'コスト', value: (s) => planCost(s.plan) },
   { key: 'orderChange', label: 'オダチェン回数', value: (s) => s.metrics.orderChange },
@@ -16,7 +16,7 @@ export const COLUMNS: { key: SortKey; label: string; value: (s: Solution) => num
 ]
 export const FACE = 52
 export type Sort = { key: SortKey; reverse: boolean } | null
-export function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: Sort; onSort?: (k: SortKey) => void} ) {
+export function ResultTable({ children, sort, onSort }: { children: ReactNode; sort?: Sort; onSort?: (k: SortKey) => void }) {
   return (
     <div className="result-scroll">
       <table className="result-table">
@@ -42,7 +42,7 @@ export function ResultTable({ children, sort, onSort }: { children: ReactNode; s
 }
 /** 秒数などの表示用。浮動小数の誤差（57.900000000000006）を丸める */
 export const fmt = (n: number) => String(Math.round(n * 100) / 100)
-export function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: number; active: boolean; onPlan: () => void} ) {
+export function SolutionCard({ sol, rank, active, onPlan }: { sol: Grouped; rank: number; active: boolean; onPlan: () => void }) {
   const m = sol.metrics
   const p = sol.plan
   const slots = Array.from({ length: 6 }, (_, i) => p.units[i])

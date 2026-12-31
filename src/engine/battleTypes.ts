@@ -117,19 +117,19 @@ export interface EnemyState {
   traits: Set<number>
   buffs: ActiveBuff[]
   /** バフで一時的に付いた特性（魅了 3012 など）。until のターンの終わりに外れる */
-  tempTraits: { trait: number; until: number} []
+  tempTraits: { trait: number; until: number }[]
 }
 export interface NpRecord {
   actor: number
   oc: number
   gaugeBefore: number
-  targets: { name: string; hp: number; damage: number; killed: boolean} []
+  targets: { name: string; hp: number; damage: number; killed: boolean }[]
   refund: number
   gaugeAfter: number
   /** 好感度ゲージを持つ騎の、宝具を撃った時点のゲージと好感度レベル */
   favor?: { points: number; level: number} 
   /** デバッグ用：宝具を撃った時点で、最初の敵に対して効いているバフ（自分側・敵側。条件を満たすものだけ） */
-  buffs?: { side: 'self' | 'enemy'; type: string; value: number} []
+  buffs?: { side: 'self' | 'enemy'; type: string; value: number }[]
   /** ブレイブチェインのときの通常カードと Extra Attack（宝具の前後の攻撃） */
   cards?: CardAttackRecord[]
 }
@@ -194,7 +194,7 @@ export interface CommandRecord {
   actor: number
   crit: boolean
   oc?: number
-  targets: { enemy: EnemyState; hp: number; damage: number} []
+  targets: { enemy: EnemyState; hp: number; damage: number }[]
   /** このカードで出たスター（次のターンに配られる） */
   stars: number
   /** このカードで wave の敵が全員倒れた */

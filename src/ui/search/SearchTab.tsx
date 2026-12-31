@@ -48,6 +48,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [shown, setShown] = useState(20)
+  const [showAll, setShowAll] = useState(false)
   /** 探索をやり直すたびに増やす（結果欄の開いている立ち回りなどを閉じる） */
   const [runNo, setRunNo] = useState(0)
   const [sort, setSort] = useState<Sort>(null)
@@ -122,6 +123,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
     if (!extra) {
       setSolutions([])
       setNears([])
+      setRunNo((n) => n + 1)
     }
     setSuggestions([])
     lastExhaustive.current = exhaustive
@@ -131,7 +133,6 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
     setTraceView(null)
     setProgress(null)
     setShown(20)
-    setRunNo((n) => n + 1)
     setRunning(true)
     try {
       // デバッグ用プリセット：ステージとサーヴァントを固定し、探索木は必ず記録する
@@ -292,7 +293,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
       <Section title="編成を探す">
         <div className="row wrap">
           <span className="muted">クエスト</span>
-          <strong>{state.quest || state.customWaves?.length ? (quest.data?.name ?? '読み込み中…') : '未選択'}</strong>
+          <strong>{state.quest || state.customWaves?.length ? (quest.loading ? '読み込み中…' : (quest.data?.name ?? '読み込めませんでした')) : '未選択'}</strong>
           <button onClick={() => setQuestPicking(true)} disabled={running}>
             クエストを選ぶ
           </button>
@@ -392,7 +393,20 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
         </Section>
       )}
       {(sorted.length > 0 || rankedSuggestions.length > 0 || nears.length > 0) && (
-        <SearchResults key={runNo} solutions={sorted} suggestions={rankedSuggestions} nears={nears} cuts={progress?.cuts} criteria={state.settings.criteria} sort={sort} onSort={onSort} shown={shown} onMore={() => setShown((n) => n + 20)} />
+        <SearchResults
+          key={runNo}
+          solutions={sorted}
+          suggestions={rankedSuggestions}
+          nears={nears}
+          cuts={progress?.cuts}
+          criteria={state.settings.criteria}
+          sort={sort}
+          onSort={onSort}
+          shown={shown}
+          onMore={() => setShown((n) => n + 20)}
+          showAll={showAll}
+          onShowAll={setShowAll}
+        />
       )}
       {!running && progress?.done && sorted.length === 0 && (
         <Section title="結果">

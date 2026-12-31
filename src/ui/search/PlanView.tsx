@@ -14,7 +14,7 @@ export function groupSkills(uses: SkillUse[]): Step[] {
   }
   return steps
 }
-export function StepRow({ sol, st }: { sol: Solution; st: Step} ) {
+export function StepRow({ sol, st }: { sol: Solution; st: Step }) {
   const p = sol.plan
   const names = st.slots.map((k) => st.actor === 'mc' ? (p.mc?.skills[k]?.name ?? '') : (p.units[st.actor as number].skills[k]?.name ?? '')
   )
@@ -40,7 +40,7 @@ export function StepRow({ sol, st }: { sol: Solution; st: Step} ) {
   )
 }
 /** 立ち回り（右の枠に表示する） */
-export function PlanView({ sol, note }: { sol: Solution; note?: string} ) {
+export function PlanView({ sol, note }: { sol: Solution; note?: string }) {
   const p = sol.plan
   return (
     <div className="turns">

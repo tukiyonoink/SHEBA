@@ -212,7 +212,7 @@ const describeSol = (s: Solution, input: SearchInput) => {
           return (sup ? input.supports : input.owned).find((u) => u.name.includes(nm))!
         }
         const units = process.env.PARTY.split('/').map(pick)
-        const { Planner: P } = await import('../../search/parties')
+        const { Planner: P } = await import('../../search/planner')
         for (const exhaustive of [false, true]) {
           const inp = { ...input, settings: { ...input.settings, exhaustive } }
           const pl = new P(inp, inp.ces.filter((x) => x.spec.relevant || x.spec.atk >= 1000), inp.supportCes)
@@ -305,8 +305,8 @@ const describeSol = (s: Solution, input: SearchInput) => {
         { turn: 3, actor: 3, slot: 0, target: 2 },
       ],
     }
-    const { simulate } = await import('../battle')
-    const { Planner } = await import('../../search/parties')
+    const { simulate } = await import('../simulate')
+    const { Planner } = await import('../../search/planner')
     const t0 = Date.now()
     const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
     const planner = new Planner(input, cePool, input.supportCes)
@@ -394,7 +394,7 @@ const describeSol = (s: Solution, input: SearchInput) => {
         { turn: 3, actor: 'mc' as const, slot: 1, target: 2 },
       ],
     }
-    const { simulate } = await import('../battle')
+    const { simulate } = await import('../simulate')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
     console.log('asia replay', r.ok, r.failKind, r.failTurn, r.failActor, r.progress, 'leaves', JSON.stringify(r.leaves))
     for (const t of r.turns)
@@ -441,13 +441,13 @@ const describeSol = (s: Solution, input: SearchInput) => {
     const mo = U(MORGAN)
     console.log('モルガン atk', mo.atk, 'lv', (mo as any).level, 'npLevel', JSON.stringify((mo as any).npLevel), '礼装', JSON.stringify(plan.ces[2] && { name: plan.ces[2].name, atk: plan.ces[2].atk, key: (plan.ces[2] as any).key }))
     console.log('所持の黒の聖杯', input.ces.filter((c) => c.spec.name.includes('黒の聖杯')).map((c) => `${(c.spec as any).key} atk${c.spec.atk} x${c.count}`).join(', '))
-    const { simulate } = await import('../battle')
+    const { simulate } = await import('../simulate')
     const r = simulate(plan as never, input.quest, input.rel, input.settings)
     console.log('METRICS', JSON.stringify(computeMetrics(plan as never, r, input.settings)))
     console.log('結果', r.ok, r.failKind, r.failTurn, r.progress, 'leaves', JSON.stringify(r.leaves))
     for (const t of r.turns)
       console.log('T' + t.turn, 'front', t.frontStart.join(''), t.frontAfter.join(''), 'gauges', t.gaugesBefore.map((g) => g / 100).join('/'), t.nps.map((n) => `${units[n.actor].name} OC${n.oc} ${n.targets.map((x) => x.damage + '/' + x.hp).join(' ')}`).join(';'))
-    const { Planner } = await import('../../search/parties')
+    const { Planner } = await import('../../search/planner')
     const cePool = input.ces.filter((c) => c.spec.relevant || c.spec.atk >= 1000)
     const planner = new Planner(input, cePool, input.supportCes)
     const base = { units, ces: units.map(() => null), mc, npOrder: plan.npOrder, skillUses: [plan.skillUses[6]] }

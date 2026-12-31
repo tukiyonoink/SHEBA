@@ -136,7 +136,7 @@ export interface Solution {
   /** 礼装・マスター礼装の代わりに使えるもの（「礼装なしでも可」「下位互換の△△でも可」）。余裕が大きいときの提案 */
   ceAlt?: string[]
   /** 仮想礼装を使った騎（その礼装に求める最小の ATK・開始時 NP と、条件を満たす所持礼装） */
-  virtualCe?: { unit: number; label: string; matches: string[]} []
+  virtualCe?: { unit: number; label: string; matches: string[] }[]
 }
 export interface SearchProgress {
   /** 'orderChange' = オーダーチェンジ編成の探索中 */

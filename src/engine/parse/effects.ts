@@ -105,7 +105,7 @@ export function pickSval(list: SVal[] | undefined, index: number): SVal | undefi
 export function num(v: unknown, fallback: number): number {
   return typeof v === 'number' ? v : fallback
 }
-export const signed = (t: { id: number; negative?: boolean} ) => (t.negative ? -t.id : t.id)
+export const signed = (t: { id: number; negative?: boolean }) => (t.negative ? -t.id : t.id)
 /**
  * questTraits：その効果が働くクエストの特性（funcquestTvals。『〇〇』イベント期間限定の礼装効果・イベント特攻など）。
  * クエストの特性（QuestSpec.fieldTraits）のどれかを持つクエストでだけ効く。
@@ -121,9 +121,9 @@ export function buildCondition(buff: NiceFunction['buffs'][number], questTraits:
     holderNegative = !!indv.negative
   }
   for (const key of ['INDIVIDUALITIE_OR', 'INDIVIDUALITIE_AND']) {
-    const list = script[key] as { id: number; negative?: boolean} [] | undefined
+    const list = script[key] as { id: number; negative?: boolean }[] | undefined
     if (!Array.isArray(list)) continue
-    for (const t of list as { id: number; negative?: boolean} []) holder.push(signed(t))
+    for (const t of list as { id: number; negative?: boolean }[]) holder.push(signed(t))
     if (key === 'INDIVIDUALITIE_AND') holderAnd = true
   }
   if (!holder.length) for (const id of questTraits) holder.push(id)
@@ -307,7 +307,7 @@ export function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
     if (buff.type === 'overwriteBattleclass' && (sval as Record<string, unknown>).TargetEnemyClass === 1) return [{ kind: 'classChange', target: 'self', turn: num(sval.Turn, -1) }]
     const base = { kind: 'buff' as const, target, turn: num(sval.Turn, -1), count: num(sval.Count, -1), rate, cond: buildCondition(buff), targetTraits, ...(buff.name ? { label: buff.name } : {}) }
     // HP 回復・最大 HP アップを受けたときに発動する（インドラ・呼延灼）
-    if (buff.type === 'functionedFunction' && (sval as { TargetFunctionIndividuality?: number[]} ).TargetFunctionIndividuality?.includes(2984)) {
+    if (buff.type === 'functionedFunction' && (sval as { TargetFunctionIndividuality?: number[] }).TargetFunctionIndividuality?.includes(2984)) {
       const effects = subEffects(f, num(sval.Value2, 1)).filter((e) => e.kind === 'gainNp' || e.kind === 'buff')
       return effects.length ? [{ ...base, buffType: 'onHeal', value: 0, trigger: { phase: 'heal', command: false, effects } }] : []
     }
@@ -389,7 +389,7 @@ export function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
   }
   if (ft === 'moveState') {
     // 呪い解除（subState・特性 3026）で取り除いた呪いを自分に移す（ヴァン・ゴッホ S3）。ほかの状態の移動は未対応
-    const dep = (sval as { DependFunc?: { traitVals?: { id: number} []} } ).DependFunc
+    const dep = (sval as { DependFunc?: { traitVals?: { id: number }[]} } ).DependFunc
     if (!dep?.traitVals?.some((t) => t.id === 3026)) return []
     return [{ kind: 'buff', target: 'self', buffType: 'absorbCurse', value: 0, turn: 10, count: -1, rate, cond: buildCondition({ type: 'absorbCurse', ckSelfIndv: [], ckOpIndv: [] } as never), targetTraits: [] }]
   }
@@ -494,7 +494,7 @@ export function pickRandom(f: NiceFunction, sval: SVal | undefined, id: number, 
 export const SET_LABEL: Record<string, string> = { gainNp: 'NP増加', gainStar: 'スター獲得', gainHp: 'HP回復' }
 /** その「スキルや宝具」でランダムに発生する効果。sets は候補から 1 つ選ぶ型、chance は確率型があるか */
 
-export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string} []; chance: boolean}  {
+export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string }[]; chance: boolean}  {
   const sets = new Map<number, Set<string>>()
   let chance = false
   for (const f of functions) {

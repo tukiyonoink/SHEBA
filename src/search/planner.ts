@@ -31,7 +31,7 @@ export class Planner {
   /** 探索木の記録（デバッグ用。null なら記録しない） */
   tracer: Tracer | null = null;
   /** 解けなかったが惜しかった base（最大限の支援でも届かなかったもの）。強化の提案に使う */
-  nears: { base: Plan; progress: number} [] = [];
+  nears: { base: Plan; progress: number }[] = [];
   private input: SearchInput
   private cePool: CePoolEntry[]
   private supportCes: CeSpec[]
@@ -138,10 +138,10 @@ export class Planner {
   }
 
   /** 前衛の変化（自爆・オーダーチェンジ・控えの自動投入）を宝具担当から追って、ターンごとの前衛を返す */
-  private timeline(plan: Plan): { start: number[]; after: number[]} [] {
+  private timeline(plan: Plan): { start: number[]; after: number[] }[] {
     const oc = ocOf(plan)
     let st = initialFront(plan.units.length)
-    const out: { start: number[]; after: number[]} [] = []
+    const out: { start: number[]; after: number[] }[] = []
     for (let w = 0; w < this.input.quest.waves.length; w++) {
       const start = [...st.front]
       const cur = oc && oc.turn - 1 === w ? applySwap(st, oc.target!, oc.swapIn!) : st
@@ -180,12 +180,12 @@ export class Planner {
       const l = last.get(key)
       return l === undefined || t - l >= Math.max(cd, 1)
     }
-    const penalty = (sk: { effects: Effect[]} ) => sk.effects.some((e) => e.kind === 'leave' && !e.optional)
+    const penalty = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'leave' && !e.optional)
     /** NP ゲージを増やす量（宝具担当に届く分） */
-    const gainOf = (sk: { effects: Effect[]} ) => sk.effects.reduce((n, e) => n + (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? e.value : 0), 0)
+    const gainOf = (sk: { effects: Effect[] }) => sk.effects.reduce((n, e) => n + (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' ? e.value : 0), 0)
     // 毎ターン NP が増える効果（regainNp）は何ターンにも効くので、NP ゲージの調整には使わず、すぐ使う
-    const regains = (sk: { effects: Effect[]} ) => sk.effects.some((e) => e.kind === 'buff' && (e.buffType === 'regainNp' || e.buffType === 'regainNpParty'))
-    const gaugeOnly = (sk: { effects: Effect[]} ) => gainOf(sk) > 0 && !regains(sk)
+    const regains = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'buff' && (e.buffType === 'regainNp' || e.buffType === 'regainNpParty'))
+    const gaugeOnly = (sk: { effects: Effect[] }) => gainOf(sk) > 0 && !regains(sk)
 
     interface Slot {
       actor: number | 'mc'
@@ -212,7 +212,7 @@ export class Planner {
       })
       const usable = (x: Slot) => x.sk.relevant && !(penalty(x.sk) && t !== W) && ready(`${x.actor}:${x.slot}`, minCooldown(x.sk), t) &&
         !(x.sk.needsTarget && (x.leaving ? targetStart : targetAfter) === undefined)
-      const isMul = (sk: { effects: Effect[]} ) => sk.effects.some((e) => e.kind === 'mulNp')
+      const isMul = (sk: { effects: Effect[] }) => sk.effects.some((e) => e.kind === 'mulNp')
       const add = (x: Slot, forceTarget?: number) => {
         let target = x.sk.needsTarget ? (x.leaving ? targetStart : targetAfter) : undefined
         if (x.sk.needsTarget) {
@@ -272,9 +272,9 @@ export class Planner {
    * まず「最大限の支援」で倒せるかを 1 回のシミュレーションで調べ、倒せれば不要な手を削って返す。
    * 礼装が要るときは、宝具担当に強そうな礼装を付けて試す。最大限の支援でもほとんど届かないものは捨てる。
    */
-  solve(base: Plan): { plan: Plan; res: SimResult} [] {
+  solve(base: Plan): { plan: Plan; res: SimResult }[] {
     // 成功したプランを返す。全件探索では、礼装つきで成功したときに、礼装なしの解も探して併せて返す（礼装を足した成功が先に見つかると、礼装なしの解が漏れるため）
-    const win = (pl: Plan): { plan: Plan; res: SimResult} [] => {
+    const win = (pl: Plan): { plan: Plan; res: SimResult }[] => {
       const m = this.minimize(pl)
       if (!this.full || !m.plan.ces.some(Boolean)) return [m]
       return [m, ...this.search(base, false, FULL_BEAM, FULL_ITER)]
@@ -409,7 +409,7 @@ export class Planner {
     const beamBase = this.input.settings.allowBrave ? { ...base, brave: base.npOrder.map((o) => o.length === 1) } : base
     const allowCeBeam = this.full || leaving
     const beam = () => this.search(beamBase, allowCeBeam, this.full ? FULL_BEAM : leaving ? 16 : 4, this.full ? FULL_ITER : leaving ? 20 : 8)
-    let res: { plan: Plan; res: SimResult} [] = []
+    let res: { plan: Plan; res: SimResult }[] = []
     if (this.full || near >= scr) {
       // 礼装を足すときは、仮想礼装だけで解けるかを先に見て、解けなければ所持礼装を足す
       if (allowCeBeam && this.input.settings.virtualCe !== false) {
@@ -500,8 +500,8 @@ export class Planner {
     return (this.virtuals[k] ??= makeVirtualCe([...(support ? this.supportCes : this.cePool.map((c) => c.spec)), ...this.virtualSpecs()]))
   }
 
-  private ceRank: { own: { spec: CeSpec} [] | null; support: { spec: CeSpec} [] | null}  = { own: null, support: null };
-  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5, deficit?: number, allowed?: number[]): { spec: CeSpec} [] {
+  private ceRank: { own: { spec: CeSpec }[] | null; support: { spec: CeSpec }[] | null}  = { own: null, support: null };
+  private ceCandidates(room: number, support = false, n = this.full ? Infinity : 5, deficit?: number, allowed?: number[]): { spec: CeSpec }[] {
     const k = support ? 'support' : 'own'
     if (!this.ceRank[k]) {
       // 礼装の見込みの価値（与ダメージの %換算）。ATK は攻撃役の ATK を 1.1 万程度とみなして割る
@@ -529,7 +529,7 @@ export class Planner {
     // 礼装なしで NP が足りないなら、足りる NP 礼装を先に。最初から足りるなら、火力の礼装を先に（NP だけの礼装は後ろ）
     const gain = (c: CeSpec) => c.effects.reduce((m, e) => (e.kind === 'gainNp' && e.target !== 'enemy' && e.target !== 'enemyAll' && e.rate >= 1000 ? m + e.value : m), 0)
     const dmg = (c: CeSpec) => c.effects.some((e) => isDamageBuff(e))
-    const first = deficit > 0 ? (c: { spec: CeSpec} ) => gain(c.spec) >= deficit : (c: { spec: CeSpec} ) => dmg(c.spec) || gain(c.spec) === 0
+    const first = deficit > 0 ? (c: { spec: CeSpec }) => gain(c.spec) >= deficit : (c: { spec: CeSpec }) => dmg(c.spec) || gain(c.spec) === 0
     return [...list.filter(first), ...list.filter((c) => !first(c))].slice(0, n)
   }
 
@@ -537,7 +537,7 @@ export class Planner {
    * 惜しいプランの山登り：スキルを使う回を別のターンに動かす・対象を変える・外す、のうち一番進むものを選び続ける。
    * 最大限の支援は火力のバフを先に使い切るので、NP ゲージを増やすスキルの使い所（どのターンに回すか）は、ここで直す。
    */
-  repair(plan: Plan, rounds = 8): { plan: Plan; res: SimResult} [] {
+  repair(plan: Plan, rounds = 8): { plan: Plan; res: SimResult }[] {
     let cur = plan
     let best = this.run(cur)
     const W = this.input.quest.waves.length
@@ -704,7 +704,7 @@ export class Planner {
     return { plan: cur, res }
   }
 
-  search(base: Plan, allowCe: boolean, beamWidth = 4, maxIter = 14): { plan: Plan; res: SimResult} [] {
+  search(base: Plan, allowCe: boolean, beamWidth = 4, maxIter = 14): { plan: Plan; res: SimResult }[] {
     const first = this.run(base)
     const tr = this.tracer
     const rootId = tr ? tr.node({ parent: -1, iter: 0, move: '出発点', progress: first.progress, waves: waveRatios(first, this.input.quest), fail: first.failKind ?? '', success: first.ok }) : -1
@@ -744,7 +744,7 @@ export class Planner {
         }
       }
     }
-    const out: { plan: Plan; res: SimResult} [] = []
+    const out: { plan: Plan; res: SimResult }[] = []
     const outSig = new Set<string>()
     for (const s of successes.slice(0, this.full ? successes.length : 6)) {
       const m = this.minimize(s)

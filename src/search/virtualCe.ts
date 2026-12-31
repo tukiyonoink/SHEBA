@@ -54,8 +54,8 @@ export function ceDominates(y: CeSpec, x: CeSpec): boolean {
   if (y.atk < x.atk || (y.cost ?? 0) > (x.cost ?? 0)) return false
   // 装備する騎やクエストで働かないことがある効果を持つ礼装は、上位互換とみなさない
   if (y.effects.some((e) => e.act || e.quest)) return false
-  const key = (e: Effect) => (e.kind === 'buff' ? `b:${e.buffType}:${e.target}:${e.cond.self.join(',')}:${e.cond.holder.join(',')}` : `${e.kind}:${(e as { target?: string} ).target ?? ''}`)
-  const val = (e: Effect) => (e as { value?: number} ).value ?? 0
+  const key = (e: Effect) => (e.kind === 'buff' ? `b:${e.buffType}:${e.target}:${e.cond.self.join(',')}:${e.cond.holder.join(',')}` : `${e.kind}:${(e as { target?: string }).target ?? ''}`)
+  const val = (e: Effect) => (e as { value?: number }).value ?? 0
   const ym = new Map<string, number>()
   for (const e of y.effects) ym.set(key(e), Math.max(ym.get(key(e)) ?? 0, val(e)))
   let strict = y.atk > x.atk || (y.cost ?? 0) < (x.cost ?? 0)

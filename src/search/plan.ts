@@ -97,7 +97,7 @@ export function canTarget(plan: Plan, res: SimResult, actor: number | 'mc', targ
 }
 /** 使い直せる最短の間隔（スキル再装填があれば 1 回だけ 1 短い。超えた分はシミュレータが「CT 中」で弾く） */
 
-export const minCooldown = (sk: { cooldown: number; reload?: boolean} ) => sk.cooldown - (sk.reload ? 1 : 0)
+export const minCooldown = (sk: { cooldown: number; reload?: boolean }) => sk.cooldown - (sk.reload ? 1 : 0)
 /** スキルを waves ターンのあいだに使える回数の上限 */
 
 export const castsWithin = (cd: number, waves: number) => Math.floor((waves - 1) / Math.max(cd, 1)) + 1

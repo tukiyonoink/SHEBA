@@ -16,11 +16,11 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
   heroballad: '英霊伝',
 }
 
-export function QuestPicker({ state, update, startOpen }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; startOpen?: boolean }) {
+export function QuestPicker({ state, update, onPick }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; onPick: () => void }) {
   const freeWars = useAsync(getFreeQuestWars, [])
   const [freeWarId, setFreeWarId] = useState<number | null>(null)
   // フリークエストを選択済みなら章の一覧をたたむ
-  const [collapsed, setCollapsed] = useState(!startOpen)
+  const [collapsed, setCollapsed] = useState(false)
   // 選択中のクエストがあれば、その章を開いた状態で表示する
   useEffect(() => {
     if (freeWarId !== null || !state.quest || !freeWars.data) return
@@ -33,7 +33,10 @@ export function QuestPicker({ state, update, startOpen }: { state: AppState; upd
     [state.quest?.questId, state.quest?.phase],
   )
 
-  const setQuest = (questId: number, phase: number) => update((s) => ({ ...s, quest: { questId, phase }, customWaves: null }))
+  const setQuest = (questId: number, phase: number) => {
+    update((s) => ({ ...s, quest: { questId, phase }, customWaves: null }))
+    onPick()
+  }
   const waves: EnemySpec[][] | undefined = state.customWaves ?? current.data?.waves
   const selectedWar = freeWars.data?.find((w) => w.id === freeWarId)
   const chosenWar = state.quest ? freeWars.data?.find((w) => w.quests.some((q) => q.id === state.quest!.questId)) : undefined

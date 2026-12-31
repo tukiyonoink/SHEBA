@@ -56,8 +56,8 @@ export function paretoFront<T extends { metrics: Metrics} >(sols: T[], criteria:
 }
 /** 項目ごとの最良の解（別枠）。同じ解が複数の項目で最良なら、まとめて項目を返す */
 
-export function bestPerCriterion<T extends { metrics: Metrics} >(sols: T[], criteria: Criterion[]): { sol: T; criteria: Criterion[]} [] {
-  const out: { sol: T; criteria: Criterion[]} [] = []
+export function bestPerCriterion<T extends { metrics: Metrics} >(sols: T[], criteria: Criterion[]): { sol: T; criteria: Criterion[] }[] {
+  const out: { sol: T; criteria: Criterion[] }[] = []
   for (const c of criteria) {
     let best: T | undefined
     for (const s of sols) if (!best || criterionValue(s.metrics, c) < criterionValue(best.metrics, c) - EPS || (Math.abs(criterionValue(s.metrics, c) - criterionValue(best.metrics, c)) <= EPS && compareSolutions(s.metrics, best.metrics, criteria) < 0)) best = s
