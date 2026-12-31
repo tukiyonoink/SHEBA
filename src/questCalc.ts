@@ -129,6 +129,8 @@ export interface QcTurnResult {
   skipped: boolean
   /** スキルを使い終えた時点の姿（変身後の騎・宝具が変化した騎は、その内容） */
   specs: Record<string, UnitSpec>
+  /** 攻撃の後の姿（宝具で変身した騎は、変身後） */
+  specsAfter: Record<string, UnitSpec>
   /** 通常カードの色が変わっている騎 */
   cardAs: Record<string, CardType>
   /** スキルを使い終えた時点の前衛（uid） */
@@ -293,6 +295,7 @@ export function runQuestCalc(
     }))
     const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))
     const cleared = all.every((e) => e.hp <= 0)
+    const specsAfter = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].spec]))
     for (const u of [...battle.units, ...all]) u.buffs = u.buffs.filter((b) => !manual.has(b))
 
     battle.holdRefill = false
@@ -305,6 +308,7 @@ export function runQuestCalc(
       buffs,
       enemyBuffs,
       specs,
+      specsAfter,
       cardAs,
       front,
       dead,

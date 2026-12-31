@@ -23,7 +23,7 @@ import { DigitLevel } from './WheelNumber'
 import type { QcBuff, QcCard, QcMember, QcSkill, QcTurn, QcTurnResult } from '../questCalc'
 import { buffValue } from '../engine/describe'
 import { ClassIcon } from './ServantGrid'
-import type { QuestSpec, SkillSpec } from '../engine/types'
+import type { QuestSpec, SkillSpec, UnitSpec } from '../engine/types'
 import { CalcTabBar } from './CalcTabBar'
 import { CePickerModal } from './CePickerModal'
 import { VIRTUAL_ATK, planCost, virtualCeSpec } from '../engine/search'
@@ -1257,6 +1257,12 @@ interface Choosing {
   actor: string | 'mc'
   slot: number
   orderChange: boolean
+  /** 選択式のスキル：まず効果を選ぶ */
+  choice?: boolean
+  /** 選んだ効果（対象を選ぶ前） */
+  pick?: number
+  /** 手順の何番目の選択を変えるか（新しく使うときは無し） */
+  edit?: number
   /** 交代で下がった騎のスキル（交代より前に入れる） */
   before?: boolean
   /** オーダーチェンジで下げる前衛と、出す控え */
@@ -1291,6 +1297,12 @@ function FitLine({ className, children }: { className: string; children: ReactNo
       {children}
     </span>
   )
+}
+
+/** 宝具の範囲（手順に出す） */
+function npKind(u: UnitSpec | undefined): string {
+  if (!u?.np.damaging) return '補助'
+  return u.np.aoe ? '全体' : '単体'
 }
 
 function TurnView({
@@ -1443,9 +1455,9 @@ function TurnView({
   }
   const enemies = quest.waves[turn.wave]
   const byUid = new Map(members.map((m) => [m.uid, m]))
-  const face = (uid: string, size = 28) => <Face src={byUid.get(uid)?.spec.face} size={size} />
-  /** このターンの姿（変身後はそのスキル・宝具・カード） */
+  /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
+  const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
   const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
@@ -1464,12 +1476,21 @@ function TurnView({
   const tapSkill = (actor: string | 'mc', slot: number, before = false) => {
     const sk = skillOf(actor, slot)
     if (!sk) return
-    if (sk.orderChange || sk.needsTarget) setChoosing({ actor, slot, orderChange: !!sk.orderChange, before })
+    if (sk.choices || sk.orderChange || sk.needsTarget) setChoosing({ actor, slot, orderChange: !!sk.orderChange, choice: !!sk.choices, before })
     else addSkill({ actor, slot }, before)
   }
   const tapTarget = (uid: string) => {
     if (!choosing) return
-    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid }, choosing.before)
+    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid, pick: choosing.pick }, choosing.before)
+  }
+  const tapChoice = (pick: number) => {
+    if (!choosing) return
+    const { actor, slot, edit, before } = choosing
+    if (edit !== undefined) {
+      onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === edit ? { ...x, pick } : x)) }))
+      setChoosing(null)
+    } else if (skillOf(actor, slot)?.needsTarget) setChoosing({ ...choosing, choice: false, pick })
+    else addSkill({ actor, slot, pick }, before)
   }
   const subs = members.filter((m) => !r.front.includes(m.uid))
 
@@ -1504,9 +1525,16 @@ function TurnView({
   const ks = effectiveKs(turn.cards)
   const settingOf = (uid: string, card: CardType, k: number) => saved.find((m) => m.entry.uid === uid)?.cardSettings?.[`${card}${k}`]
   const hasSetting = (uid: string, card: CardType, k: number) => !!settingOf(uid, card, k)
-  const codeName = (uid: string, card: CardType, k: number) => {
+  const codeOf = (uid: string, card: CardType, k: number) => {
     const st = settingOf(uid, card, k)
-    return st?.code ? codes.find((c) => c.id === st.code)?.name : undefined
+    return st?.code ? codes.find((c) => c.id === st.code) : undefined
+  }
+  const codeName = (uid: string, card: CardType, k: number) => codeOf(uid, card, k)?.name
+  /** 刻んだコマンドコード：画像があれば画像、無ければ名前 */
+  const codeMark = (uid: string, card: CardType, k: number, size: number) => {
+    const code = codeOf(uid, card, k)
+    if (!code) return null
+    return code.face ? <img className="qc-code" src={code.face} alt={code.name} width={size} height={size} /> : <small className="muted">{code.name}</small>
   }
   const settingTip = (uid: string, card: CardType, k: number) => {
     const st = settingOf(uid, card, k)
@@ -1549,6 +1577,7 @@ function TurnView({
             onContextMenu={(ev) => openCardMenu(ev, uid, card, k)}
           >
             {CARD_NAME[r.cardAs[uid] ?? card]}
+            {codeOf(uid, card, k)?.face && <img className="qc-code-mini" src={codeOf(uid, card, k)!.face} alt="" />}
           </button>
         ))}
       </span>
@@ -1570,7 +1599,7 @@ function TurnView({
     return (
       <span>
         {one.damage.toLocaleString()}
-        {showAoeTotal && specOf(a.actor)?.np.aoe && <small className="muted">（全体 {total(a)}）</small>}
+        {showAoeTotal && specOf(a.actor)?.np.aoe && <small className="muted">（合計 {total(a)}）</small>}
       </span>
     )
   }
@@ -1617,17 +1646,9 @@ function TurnView({
             {s.target !== undefined && <>{s.swapIn === undefined && '→'}{face(s.target, 28)}</>}
             {s.swapIn !== undefined && <>⇄{face(s.swapIn, 28)}</>}
             {sk?.choices && (
-              <select
-                aria-label={`${sk.name} の選択`}
-                value={s.pick ?? sk.defaultPick ?? 0}
-                onChange={(ev) => onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === i ? { ...x, pick: Number(ev.target.value) } : x)) }))}
-              >
-                {sk.choices.map((c, k) => (
-                  <option key={k} value={k}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+              <button className="qc-pick" aria-label={`${sk.name} の選択を変える`} onClick={() => setChoosing({ actor: s.actor, slot: s.slot, orderChange: false, choice: true, edit: i })}>
+                {sk.choices[s.pick ?? sk.defaultPick ?? 0]?.label}
+              </button>
             )}
             {optional && (
               <label>
@@ -1653,12 +1674,13 @@ function TurnView({
             <span className="qc-no">{turn.skills.length + i + 1}</span>
             {face(p.c.actor, 28)}
             <b>
+              {p.c.card === 'np' && <small className="qc-np-kind">{npKind(specOf(p.c.actor))}</small>}
               {p.c.card === 'np' ? '宝具' : ''}
               {CARD_NAME[color as 'arts']}
               {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
             </b>
             {p.attack && (p.c.card === 'np' ? npDamage(p.attack) : <span>{total(p.attack)}</span>)}
-            {p.c.card !== 'np' && codeName(p.c.actor, p.c.card as CardType, ks[i]) && <small className="muted">{codeName(p.c.actor, p.c.card as CardType, ks[i])}</small>}
+            {p.c.card !== 'np' && codeMark(p.c.actor, p.c.card as CardType, ks[i], 24)}
             {p.c.card !== 'np' && (
               <label>
                 <input
@@ -1885,6 +1907,73 @@ function TurnView({
               </div>
             )
           })}
+        {choosing && (
+          <div className="qc-choose">
+            <div className="qc-row">
+              <small>
+                {skillOf(choosing.actor, choosing.slot)?.name}：{choosing.choice ? '効果を選ぶ' : choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
+              </small>
+              <button className="mini" onClick={() => setChoosing(null)}>
+                やめる
+              </button>
+            </div>
+            {choosing.choice ? (
+              <div className="qc-row">
+                {skillOf(choosing.actor, choosing.slot)?.choices?.map((c, k) => (
+                  <button key={k} onClick={() => tapChoice(k)}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            ) : choosing.orderChange ? (
+              <>
+                <div className="qc-swap">
+                  <div>
+                    <small className="muted">前衛</small>
+                    <div className="qc-row">
+                      {r.front.map((uid) => (
+                        <button key={uid} className={choosing.out === uid ? 'on' : ''} aria-pressed={choosing.out === uid} onClick={() => setChoosing({ ...choosing, out: uid })}>
+                          {face(uid, 40)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <small className="muted">控え</small>
+                    <div className="qc-row">
+                      {subs.map((m) => (
+                        <button
+                          key={m.uid}
+                          className={choosing.sub === m.uid ? 'on' : ''}
+                          aria-pressed={choosing.sub === m.uid}
+                          data-tip={m.spec.name}
+                          onClick={() => setChoosing({ ...choosing, sub: m.uid })}
+                        >
+                          {face(m.uid, 40)}
+                        </button>
+                      ))}
+                      {!subs.length && <small className="muted">控えがいません</small>}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  disabled={!choosing.out || !choosing.sub}
+                  onClick={() => addSkill({ actor: choosing.actor, slot: choosing.slot, target: choosing.out, swapIn: choosing.sub })}
+                >
+                  交代する
+                </button>
+              </>
+            ) : (
+              <div className="qc-row">
+                {(choosing.before && choosing.actor !== 'mc' ? frontBefore(choosing.actor) : r.front).map((uid) => (
+                  <button key={uid} onClick={() => tapTarget(uid)}>
+                    {face(uid, 40)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {swapped.map(({ target: out }) => {
@@ -1897,66 +1986,6 @@ function TurnView({
           </div>
         )
       })}
-
-      {choosing && (
-        <div className="qc-choose">
-          <div className="qc-row">
-            <small>
-              {skillOf(choosing.actor, choosing.slot)?.name}：{choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
-            </small>
-            <button className="mini" onClick={() => setChoosing(null)}>
-              やめる
-            </button>
-          </div>
-          {choosing.orderChange ? (
-            <>
-              <div className="qc-swap">
-                <div>
-                  <small className="muted">前衛</small>
-                  <div className="qc-row">
-                    {r.front.map((uid) => (
-                      <button key={uid} className={choosing.out === uid ? 'on' : ''} aria-pressed={choosing.out === uid} onClick={() => setChoosing({ ...choosing, out: uid })}>
-                        {face(uid, 40)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <small className="muted">控え</small>
-                  <div className="qc-row">
-                    {subs.map((m) => (
-                      <button
-                        key={m.uid}
-                        className={choosing.sub === m.uid ? 'on' : ''}
-                        aria-pressed={choosing.sub === m.uid}
-                        data-tip={m.spec.name}
-                        onClick={() => setChoosing({ ...choosing, sub: m.uid })}
-                      >
-                        {face(m.uid, 40)}
-                      </button>
-                    ))}
-                    {!subs.length && <small className="muted">控えがいません</small>}
-                  </div>
-                </div>
-              </div>
-              <button
-                disabled={!choosing.out || !choosing.sub}
-                onClick={() => addSkill({ actor: choosing.actor, slot: choosing.slot, target: choosing.out, swapIn: choosing.sub })}
-              >
-                交代する
-              </button>
-            </>
-          ) : (
-            <div className="qc-row">
-              {(choosing.before && choosing.actor !== 'mc' ? frontBefore(choosing.actor) : r.front).map((uid) => (
-                <button key={uid} onClick={() => tapTarget(uid)}>
-                  {face(uid, 40)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {!wide && steps}
 
@@ -2024,14 +2053,20 @@ function TurnView({
                   </div>
                   <b>コマンドコード</b>
                   <input placeholder="名前・効果で絞り込み" value={cardMenu.filter} onChange={(ev) => setCardMenu({ ...cardMenu, filter: ev.target.value })} />
-                  <select size={6} value={st.code ?? ''} onChange={(ev) => put({ code: Number(ev.target.value) || undefined })}>
-                    <option value="">なし</option>
+                  <div className="qc-code-list" role="listbox" aria-label="コマンドコード">
+                    <button role="option" aria-selected={!st.code} className={st.code ? '' : 'on'} onClick={() => put({ code: undefined })}>
+                      なし
+                    </button>
                     {list.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        ★{c.rarity} {c.name}（{c.detail.replace('刻印されたカード', '')}）
-                      </option>
+                      <button key={c.id} role="option" aria-selected={st.code === c.id} className={st.code === c.id ? 'on' : ''} onClick={() => put({ code: c.id })}>
+                        {c.face && <img src={c.face} alt="" width={32} height={32} loading="lazy" />}
+                        <span>
+                          ★{c.rarity} {c.name}
+                          <small className="muted">{c.detail}</small>
+                        </span>
+                      </button>
                     ))}
-                  </select>
+                  </div>
                   {chosen && <small className="muted">{chosen.detail}</small>}
                   <b>カード強化</b>
                   <div className="qc-boosts">
@@ -2059,7 +2094,7 @@ function TurnView({
           <small className="muted">攻撃後の NP：</small>
           {r.front.map((uid) => (
             <span key={uid} className="qc-row">
-              {face(uid, 20)}
+              <Face src={(r.specsAfter[uid] ?? byUid.get(uid)?.spec)?.face} size={20} />
               <small>{pct(r.gaugesAfter[uid])}</small>
             </span>
           ))}

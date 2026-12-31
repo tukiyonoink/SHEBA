@@ -475,7 +475,14 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-card.buster, .qc-step.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
 .qc-card.arts, .qc-step.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
 .qc-card.quick, .qc-step.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
-.qc-choose { border: 1px solid var(--accent); border-radius: 8px; padding: 6px; margin: 4px 0; }
+/* スキルの対象・効果の選択は、騎の画像の上に重ねる */
+.qc-choose { position: absolute; top: 0; left: 0; right: 0; z-index: 20; border: 1px solid var(--accent); border-radius: 8px; padding: 6px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.qc-np-kind { font-size: 0.7em; margin-right: 2px; }
+.qc-step .qc-pick { margin-left: 0; font-size: 0.75rem; }
+.qc-step .qc-pick ~ button { margin-left: auto; }
+.qc-code { border-radius: 4px; }
+.qc-card { position: relative; }
+.qc-code-mini { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 3px; pointer-events: none; }
 /* クエスト計算：乱数の切り替えと、選んだカードの見出しは折り返さない */
 .qc-rate button { white-space: nowrap; padding: 4px 8px; }
 /* クエスト計算の編成：検索結果の表と同じ見た目で、画面の幅に収める */
@@ -484,7 +491,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .result-table.qc-party .mc-cell { min-width: 44px; padding: 2px; }
 .result-table.qc-party .mc-cell small { display: block; font-size: 0.65rem; }
 /* クエスト計算：スキルは前衛 3 騎を横に並べ、騎ごとに S1〜S3 */
-.qc-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.qc-board { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
 .qc-column { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
 .qc-owner { display: flex; align-items: center; gap: 4px; }
 .qc-skills { display: flex; gap: 2px; width: 100%; justify-content: center; }
@@ -753,7 +760,11 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-class-score { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 
 .qc-card.has-code { box-shadow: inset 0 0 0 2px #e2a400; }
-.qc-card-menu select { width: 100%; }
+.qc-code-list { display: flex; flex-direction: column; gap: 2px; width: 300px; max-width: 100%; height: 200px; overflow-y: auto; }
+.qc-code-list button { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 2px 4px; text-align: left; font-size: 0.8rem; }
+.qc-code-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.qc-code-list img { border-radius: 4px; }
+.qc-code-list small { display: block; }
 .qc-card-menu input { width: 100%; box-sizing: border-box; }
 .qc-boosts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .qc-boosts label { display: flex; align-items: center; gap: 4px; }

@@ -953,7 +953,7 @@ export function buildUnit(
     ...(npChoice ? { npId: npChoice.id } : {}),
     ...(Object.keys(npForms).length ? { npForms } : {}),
     ...(alt ? { altNp: toNpSpec(alt, npLevel, build.random) } : {}),
-    ...(svt.transform ? { transform: buildUnit(key, svt.transform, { ...build, npId: undefined, skillIds: undefined }, isSupport, classBoards, face) } : {}),
+    ...(svt.transform ? { transform: buildUnit(key, svt.transform, { ...build, npId: undefined, skillIds: undefined }, isSupport, classBoards, svt.transform.face ?? face) } : {}),
     ...aoeCards(svt),
     ...(usesMagicBullet(svt) ? { magicBullet: true } : {}),
     npLevel,

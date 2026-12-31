@@ -202,6 +202,7 @@ export function slimServant(s: NiceServant): NiceServant {
     cost: s.cost,
     ...aoeCardDetails(s),
     ...(s.transform ? { transform: slimServant(s.transform) } : {}),
+    ...(s.face ? { face: s.face } : {}),
     skills: s.skills.map(withDetail),
     classPassive: s.classPassive.map(withDetail),
     appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: withDetail(a.skill) })),

@@ -86,6 +86,8 @@ export interface NiceServant {
   cardDetails?: Record<string, { attackType?: string; damageRate?: number; attackNpRate?: number; dropStarRate?: number; single?: boolean; overwriteRates?: { condType: string; condValue: number; damageRate?: number }[] }>
   /** 宝具などで変身した後の姿（データ生成時に付ける） */
   transform?: NiceServant
+  /** 変身後の姿の顔画像 */
+  face?: string
   id: number
   collectionNo: number
   name: string

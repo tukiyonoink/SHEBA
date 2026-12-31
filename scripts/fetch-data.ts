@@ -148,7 +148,9 @@ async function attachTransforms(servants: NiceServant[]) {
     const id = f?.svals[0]?.Value
     if (typeof id !== 'number' || id === s.id) continue
     try {
-      s.transform = slimServant(await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}`))
+      const to = await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}`)
+      // 変身後の顔（第 1 再臨）。画面の顔画像を切り替える
+      s.transform = { ...slimServant(to), face: to.extraAssets?.faces?.ascension?.['1'] }
       console.log(`transform: ${s.id} -> ${id}`)
     } catch (e) {
       console.warn(`transform ${id}: ${e}`)
