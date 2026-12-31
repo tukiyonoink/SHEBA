@@ -9,7 +9,7 @@ import { Tips } from '../shared/Tips'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
 import { QuestCalcSettings } from './QuestCalcSettings'
-import { bySlot, normalizeTurns, type Saved, type SavedMember } from './saved'
+import { bySlot, MAX_MEMBERS, normalizeTurns, supportSlotOf, type Saved, type SavedMember } from './saved'
 import { addSkill, findUse, moveStep, withCardSetting } from './turnEdits'
 import { TurnView } from './TurnView'
 import { useQuestCalc } from './useQuestCalc'
@@ -60,12 +60,16 @@ export function QuestCalcTab({
     const preset = state.svtPresets?.find((p) => p.id === id)
     if (!preset || !base.data) return
     const loaded = slotEntries(state, preset, base.data.basics)
-    if (saved.members.some((m) => !m.support) && !window.confirm(`編成「${preset.name}」を読み込みます。今の編成と手順は置き換わります。よろしいですか？`)) return
+    if (saved.members.some((m) => m.slot !== supportSlotOf(saved)) && !window.confirm(`編成「${preset.name}」を読み込みます。今の編成と手順は置き換わります。よろしいですか？`)) return
     setSaved((s) => {
-      const supports = s.members.filter((m) => m.support && !loaded.some((x) => x.slot === m.slot))
+      const from = supportSlotOf(s)
+      const free = [...Array(MAX_MEMBERS).keys()].filter((i) => !loaded.some((x) => x.slot === i))
+      // サポート枠に自分の騎が入るときは、空いている枠へ移す
+      const supportSlot = free.includes(from) ? from : (free[0] ?? -1)
+      const supports = s.members.filter((m) => m.slot === from && supportSlot >= 0).map((m) => ({ ...m, slot: supportSlot }))
       // 登録している内容は写して使う（ここでの変更は登録に影響しない）
-      const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, support: false, ce: null, fromParty: preset.id }))
-      return { ...s, turns: [], members: bySlot([...members, ...supports]) }
+      const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, ce: null, fromParty: preset.id }))
+      return { ...s, turns: [], supportSlot, members: bySlot([...members, ...supports]) }
     })
   }
   const sameWaveOnly = saved.reuse === 'undoSameWave'

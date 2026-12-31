@@ -6,7 +6,7 @@ import { OwnedDiffNotice } from '../servants/OwnedDiffNotice'
 import type { SavedMember } from './saved'
 
 /** 所持の登録との違い（サポートは対象外） */
-export const diffOfMember = (state: AppState, m: SavedMember) => (m.support ? null : diffFromOwned(state.owned, m.entry))
+export const diffOfMember = (state: AppState, m: SavedMember, support: boolean) => (support ? null : diffFromOwned(state.owned, m.entry))
 
 export function MemberDiffNotice({
   member: m,
@@ -21,7 +21,8 @@ export function MemberDiffNotice({
   basics?: Map<number, BasicServant>
   onPatch: (fn: (m: SavedMember) => SavedMember) => void
 }) {
-  const diff = diffOfMember(state, m)
+  // サポートの騎には出さない（呼ぶ側で分ける）
+  const diff = diffFromOwned(state.owned, m.entry)
   if (!diff) return null
   const name = basics?.get(m.entry.svtId)?.name ?? String(m.entry.svtId)
   const kept = m.kept === diff.sig

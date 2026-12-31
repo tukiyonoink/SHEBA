@@ -1,5 +1,6 @@
+import { Fragment } from 'react'
 import { getServant } from '../../data/atlas'
-import { fillDetail } from '../../engine/describe'
+import { npTable, npTip, skillTable, skillTip, type LevelRow } from '../../engine/describe'
 import { latestSkills } from '../../engine/parse/skills'
 import type { NiceNP, NiceServant, NiceSkill } from '../../data/atlasTypes'
 import type { ServantEntry } from '../../state/store'
@@ -22,7 +23,48 @@ function latestNp(nps: NiceNP[]): NiceNP | undefined {
 
 const at = (arr: number[] | undefined, lv: number) => arr?.[Math.min(Math.max(lv, 1), arr.length) - 1]
 
-function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
+/** 説明チップと同じ改行・値の文（1 行目の名前は除く） */
+const body = (tip: string) => tip.split('\n').slice(1).join('\n')
+
+/** レベルごとの効果量。今のレベルの列に色を付ける */
+function LevelTable({ rows, current }: { rows: LevelRow[]; current?: number }) {
+  if (!rows.length) return null
+  const count = rows[0].values.length
+  const on = (i: number) => (current === i + 1 ? 'on' : undefined)
+  return (
+    <table className="info-levels">
+      <thead>
+        <tr>
+          {Array.from({ length: count }, (_, i) => (
+            <th key={i} className={on(i)}>
+              {i === 0 ? 'Lv1' : i + 1}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, k) => (
+          <Fragment key={k}>
+            <tr>
+              <th colSpan={count} className="info-levels-label">
+                {r.label}
+              </th>
+            </tr>
+            <tr>
+              {r.values.map((v, i) => (
+                <td key={i} className={on(i)}>
+                  {v || '-'}
+                </td>
+              ))}
+            </tr>
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function Skill({ s, lv, table }: { s: NiceSkill; lv?: number; table?: boolean }) {
   const ct = lv && lv > 0 ? at(s.coolDown, lv) : undefined
   return (
     <li className="info-skill">
@@ -33,7 +75,8 @@ function Skill({ s, lv }: { s: NiceSkill; lv?: number }) {
           {lv !== undefined && <small className="muted">{lv === 0 ? ' 未開放' : ` Lv${lv}`}</small>}
           {ct !== undefined && <small className="muted"> ・CT {ct}</small>}
         </div>
-        {s.detail && <div className="info-detail">{fillDetail(s.detail, s.functions, lv)}</div>}
+        {s.detail && <div className="info-detail">{body(skillTip(s, lv ?? 1))}</div>}
+        {table && <LevelTable rows={skillTable(s)} current={lv} />}
       </div>
     </li>
   )
@@ -119,14 +162,15 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
               {npGain !== undefined && <small className="muted"> ・NP獲得 {(npGain / 100).toFixed(2)}%</small>}
               {entry && <small className="muted"> ・宝具Lv{entry.npLevel}</small>}
             </div>
-            {np.detail && <div className="info-detail">{np.detail}</div>}
+            {np.detail && <div className="info-detail">{body(npTip(np, entry?.npLevel ?? 1))}</div>}
+            <LevelTable rows={npTable(np)} current={entry?.npLevel} />
           </div>
         )}
         <div className="info-block">
           <h4>スキル</h4>
           <ul>
             {skills.map((k, i) => (
-              <Skill key={k.id} s={k} lv={entry?.skills[i]} />
+              <Skill key={k.id} s={k} lv={entry?.skills[i]} table />
             ))}
           </ul>
         </div>

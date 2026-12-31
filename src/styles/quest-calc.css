@@ -144,8 +144,6 @@
 .qc-step-skill { border-radius: 4px; }
 /* 右の列は、どの騎か分かるように名前を先頭にする（並び替えなどのボタンは育成欄の下） */
 .qc-side .qc-editor { display: flex; flex-direction: column; gap: 4px; }
-.qc-side .qc-editor > .qc-row { order: 1; }
-.qc-side .qc-editor > .svt-info { order: 2; }
 /* スキルは画像だけ。CT は画像に重ねる */
 .qc-skills .qc-skill { position: relative; justify-content: center; min-height: 34px; }
 .qc-skill .qc-ct { position: absolute; inset: auto 0 0 0; font-weight: bold; font-size: 0.65rem; line-height: 1.3; background: rgba(0, 0, 0, 0.65); color: #fff; border-radius: 0 0 4px 4px; }
@@ -225,7 +223,6 @@
 .info-skill .field-icon { width: 28px; height: 28px; margin-top: 2px; }
 .info-skill > div { min-width: 0; }
 /* 情報欄：名前の横のレベルと、礼装の凸数・レベル */
-.svt-card-name .field { margin-left: 8px; font-size: 0.8rem; font-weight: normal; }
 .qc-ce-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.8rem; }
 .qc-detail { display: block; margin: 2px auto 0; font-size: 0.65rem; padding: 0 6px; min-height: 20px; line-height: 18px; }
 /* 情報欄：△▽は枠と同じ幅 */
@@ -233,17 +230,6 @@
 .svt-card-row.with-icons .icon-field .num-step { position: static; }
 .svt-card-row.with-icons .num-step button { left: -1px; right: -1px; width: auto; height: 20px; line-height: 18px; transform: none; font-size: 0.7rem; }
 /* ATK フォウ：重ねると下に 0・1000・2000 と △▽ */
-.fou-input { position: relative; display: inline-flex; }
-.fou-input input { width: 64px; }
-.fou-pop { position: absolute; top: 100%; left: 0; z-index: 5; padding-top: 2px; visibility: hidden; }
-.fou-pop > span { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; }
-.fou-input:hover .fou-pop, .fou-input:focus-within .fou-pop { visibility: visible; }
-.qc-atk { font-size: 0.8rem; white-space: nowrap; }
-/* 情報欄：削除と「その他」は右上に縦に並べる */
-/* 情報欄の名前の行：名前のすぐ右に Lv・削除・その他 */
-.svt-card-name.with-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: normal; }
-.svt-actions { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; }
-.svt-card-name.with-actions .svt-actions .field { margin-left: 0; }
 /* 礼装の行は折り返さない（凸数は星で分かるので文字は出さない） */
 .qc-ce-row { flex-wrap: nowrap; gap: 4px 6px; white-space: nowrap; }
 .qc-ce-row .limit-stars { padding-left: 4px; padding-right: 0; }

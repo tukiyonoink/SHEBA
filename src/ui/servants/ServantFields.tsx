@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../../data/atlasTypes'
 import { getServant } from '../../data/atlas'
 import { formOf } from '../../data/skillForms'
@@ -11,7 +11,9 @@ import { CLASS_LABEL, Face, NumberInput, useAsync } from '../shared/common'
 import { appmediaSearchUrl } from '../shared/links'
 import { RandomSelect } from './RandomSelect'
 import { VariantSelect } from './VariantSelect'
-import { DigitLevel, WheelNumber } from '../shared/WheelNumber'
+import { WheelNumber } from '../shared/WheelNumber'
+import { StepperInput } from '../shared/StepperInput'
+import { ClassIcon } from './ServantGrid'
 
 /** レアリティごとの最終再臨時のレベル上限 */
 const NATURAL_MAX_LEVEL: Record<number, number> = { 5: 90, 4: 80, 3: 70, 2: 65, 1: 60, 0: 65 }
@@ -39,7 +41,8 @@ export function ServantFields({
   icons,
   onFaceClick,
   underFace,
-  belowAppends,
+  toolRow,
+  moreExtra,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -60,8 +63,10 @@ export function ServantFields({
   onFaceClick?: () => void
   /** 顔画像の下に置くもの（概念礼装） */
   underFace?: ReactNode
-  /** アペンドスキルの下に置くもの */
-  belowAppends?: ReactNode
+  /** 「その他」のすぐ上に置くもの（情報欄だけ） */
+  toolRow?: ReactNode
+  /** 「その他」の中の最後に置くもの（情報欄だけ） */
+  moreExtra?: ReactNode
 }) {
   const svt = useAsync(async () => (icons ? getServant(e.svtId) : undefined), [icons, e.svtId])
   const loaded = svt.data?.id === e.svtId ? svt.data : undefined
@@ -70,41 +75,51 @@ export function ServantFields({
   const icon = (s?: NiceSkill) =>
     s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" />
   /** アイコンを出すときは、アイコンと入力欄を 1 組にする */
-  const withIcon = (key: number, s: NiceSkill | undefined, level: number, input: ReactNode) =>
+  const withIcon = (key: number, s: NiceSkill | undefined, level: number, input: ReactNode, onIcon?: () => void) =>
     icons ? (
       <span key={key} className="icon-field">
         <span className="icon-tip" data-tip={s ? skillTip(s, level) : undefined}>
-          {icon(s)}
+          {onIcon && s ? (
+            <button type="button" className="icon-btn" aria-label={`${s.name}のレベルを10と未開放で切り替える`} onClick={onIcon}>
+              {icon(s)}
+            </button>
+          ) : (
+            icon(s)
+          )}
         </span>
         {input}
       </span>
     ) : (
       input
     )
-  // 情報欄（icons）は、レベルを名前の横に置き、霊基・宝具タイプ・絆・グランドを「その他」にまとめる
-  const [more, setMore] = useState(false)
+  // 情報欄（icons）は、クラス・レベル・ATK を 1 行にし、グランド・霊基・宝具タイプ・絆などを「その他」にまとめる
+  const setAppend = (i: number, v: number) => {
+    const appends = [...e.appends] as ServantEntry['appends']
+    appends[i] = v
+    onPatch({ appends })
+  }
   const natural = b === undefined ? undefined : NATURAL_MAX_LEVEL[b.rarity]
   /** いまのレベル・フォウ・グランドでの ATK（礼装は含まない） */
   const baseAtk = loaded?.atkGrowth[Math.min(Math.max(e.level, 1), loaded.atkGrowth.length) - 1]
   const atk = baseAtk === undefined ? undefined : baseAtk + e.fou + (e.grand ? GRAND_ATK : 0)
-  const levelPresets = [...new Set([natural, 100, 110, 120].filter((v): v is number => v !== undefined))]
-  const presetButtons = () =>
-    levelPresets.map((lv) => (
-      <button key={lv} className={`mini ${e.level === lv ? 'active' : ''}`} title={lv === natural ? '最終再臨時の上限' : undefined} onClick={() => onPatch({ level: lv })}>
-        {lv === natural ? '上限' : lv}
-      </button>
-    ))
+  const levelPresets = [...new Set([natural, 100, 110, 120].filter((v): v is number => v !== undefined))].map((lv) => [lv === natural ? '上限' : String(lv), lv] as const)
   const levelInput = (
     <span className="field">
       Lv
       {icons ? (
-        <DigitLevel value={e.level} min={1} max={120} title="レベル" onChange={(v) => onPatch({ level: v })} />
+        <StepperInput value={e.level} min={1} max={120} label="レベル" presets={levelPresets} onChange={(v) => onPatch({ level: v })} />
       ) : (
         <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
       )}
-      {!icons && presetButtons()}
+      {!icons &&
+        levelPresets.map(([text, lv]) => (
+          <button key={lv} className={`mini ${e.level === lv ? 'active' : ''}`} title={lv === natural ? '最終再臨時の上限' : undefined} onClick={() => onPatch({ level: lv })}>
+            {text}
+          </button>
+        ))}
     </span>
   )
+  const face = <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={52} />
   /** 絆レベル（スペース・エレシュキガルだけ）とグランドの指定 */
   const special = (
     <>
@@ -114,12 +129,10 @@ export function ServantFields({
           <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
         </label>
       )}
-      {!icons && (
-        <label title="グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）">
-          <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
-          グランド
-        </label>
-      )}
+      <label title={icons ? 'グランドサーヴァントに指定している（ATK +1000。自分の騎はクラス枠ごとに 1 騎）' : 'グランドサーヴァントに指定している（ATK +1000。同時に 1 騎だけ）'}>
+        <input type="checkbox" checked={!!e.grand} onChange={(ev) => onPatch({ grand: ev.target.checked })} />
+        グランド
+      </label>
     </>
   )
   return (
@@ -127,20 +140,27 @@ export function ServantFields({
       <div className="svt-card-head">
         {onFaceClick || underFace ? (
           <span className="svt-face-col">
-            {onFaceClick ? (
-              <button className="face-btn" aria-label="サーヴァントを入れ替える" data-tip="サーヴァント入れ替え" onClick={onFaceClick}>
-                <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={52} />
-              </button>
-            ) : (
-              <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={52} />
-            )}
+            <span className="face-wrap">
+              {onFaceClick ? (
+                <button className="face-btn" aria-label="サーヴァントを入れ替える" data-tip="サーヴァント入れ替え" onClick={onFaceClick}>
+                  {face}
+                </button>
+              ) : (
+                face
+              )}
+              {icons && (
+                <button type="button" className="face-x" aria-label="編成から外す" data-tip="編成から外す" onClick={onDelete}>
+                  ×
+                </button>
+              )}
+            </span>
             {underFace}
           </span>
         ) : (
           <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={40} />
         )}
         <div className="svt-card-title">
-          <div className={`svt-card-name ${icons ? 'with-actions' : ''}`}>
+          <div className="svt-card-name">
             {b ? (
               <a href={appmediaSearchUrl(b.name)} target="_blank" rel="noopener noreferrer" title="AppMedia で検索（別タブ）">
                 {b.name}
@@ -149,23 +169,19 @@ export function ServantFields({
               e.svtId
             )}
             {label && <small className="muted"> {label}</small>}
-            {icons && (
-              <span className="svt-actions">
-                {levelInput}
-                <button className="danger mini" onClick={onDelete}>
-                  削除
-                </button>
-                <button className={`mini ${more ? 'active' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>
-                  その他
-                </button>
-              </span>
-            )}
           </div>
           <div className="svt-card-sub">
-            <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>
-            {!icons && levelInput}
+            {icons ? (
+              b && (
+                <span className="class-mark" title={CLASS_LABEL[b.className] ?? b.className}>
+                  <ClassIcon className={b.className} size={22} />
+                </span>
+              )
+            ) : (
+              <small className="muted">{b ? `${CLASS_LABEL[b.className] ?? b.className} ★${b.rarity}` : ''}</small>
+            )}
+            {levelInput}
             {icons && atk !== undefined && <span className="qc-atk">ATK {atk.toLocaleString()}</span>}
-            {icons && <span className="field">{presetButtons()}</span>}
           </div>
           {icons && ceRow}
         </div>
@@ -209,19 +225,13 @@ export function ServantFields({
               min={0}
               max={10}
               format={skillText}
-              loopFrom={1}
               title={`アペンド${i + 1}`}
               stepper={icons}
-              onChange={(v) => {
-                const appends = [...e.appends] as ServantEntry['appends']
-                appends[i] = v
-                onPatch({ appends })
-              }}
+              onChange={(v) => setAppend(i, v)}
             />
-          )))}
+          ), () => setAppend(i, lv === 10 ? 0 : 10)))}
         </span>
       </div>
-      {belowAppends}
       {e.grand && otherGrand && <p className="error">グランドはクラス枠ごとに 1 騎です（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
         <span className={`field ${icons ? 'fou-box' : ''}`}>
@@ -249,11 +259,16 @@ export function ServantFields({
           </button>
         )}
       </div>
-      {icons && more && (
+      {icons && (
         <>
-          {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
-          <div className="svt-card-row">{special}</div>
-          {loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}
+          {toolRow}
+          <details className="svt-more">
+            <summary>その他</summary>
+            <div className="svt-card-row">{special}</div>
+            {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
+            {loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}
+            {moreExtra}
+          </details>
         </>
       )}
       {!icons && loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}

@@ -4,13 +4,16 @@ import { ceAtk, ceLevelCaps, ceLimitForLevel, defaultCeLevel } from '../../engin
 import { VIRTUAL_ATK } from '../../search/virtualCe'
 import { NumberInput } from '../shared/common'
 import { LimitStars } from '../shared/LimitStars'
-import { DigitLevel } from '../shared/WheelNumber'
+import { StepperInput } from '../shared/StepperInput'
 import type { SavedCe, VirtualCe } from './saved'
 import { VIRTUAL_LABEL } from './virtualCe'
 
 type Props = { ce: SavedCe | null; equip: EquipSummary | undefined; onChange: (ce: SavedCe) => void }
 
-/** 礼装に重ねると出る「1」「上限」（上限は今の凸数の上限） */
+/** 「1」と今の凸数の上限 */
+const levelPresets = (cap: number) => [['1', 1], [`上限${cap}`, cap]] as const
+
+/** 礼装の画像に重ねると出る「1」「上限」 */
 export function CeLevelPop({ ce, equip: e, onChange }: Props) {
   const caps = e && ceLevelCaps(e)
   if (!e || !caps || !ce) return null
@@ -19,7 +22,7 @@ export function CeLevelPop({ ce, equip: e, onChange }: Props) {
   return (
     <span className="ce-pop">
       <span>
-        {([['1', 1], [`上限${caps[limit]}`, caps[limit]]] as const).map(([l, lv]) => (
+        {levelPresets(caps[limit]).map(([l, lv]) => (
           <button key={l} type="button" className={`mini ${level === lv ? 'active' : ''}`} onClick={() => onChange({ ...ce, level: lv })}>
             {l}
           </button>
@@ -73,8 +76,7 @@ export function CeInputs({ ce, equip: e, onChange }: Props) {
           <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
           <span className="ce-level">
             Lv
-            <DigitLevel value={level} min={1} max={caps[4]} title="概念礼装のレベル" onChange={setLevel} />
-            <CeLevelPop ce={ce} equip={e} onChange={onChange} />
+            <StepperInput value={level} min={1} max={caps[4]} label="概念礼装のレベル" presets={[...levelPresets(caps[limit])]} onChange={setLevel} />
           </span>
         </>
       )}

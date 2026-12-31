@@ -23,6 +23,7 @@ interface Item {
 
 export function SlotPicker({
   slots,
+  supportSlot,
   labels,
   initial,
   owned,
@@ -35,7 +36,9 @@ export function SlotPicker({
   onDefaults,
 }: {
   /** 編成の枠の中身 */
-  slots: ({ svtId: number; support: boolean } | null)[]
+  slots: ({ svtId: number } | null)[]
+  /** サポート枠の番号（無ければ -1） */
+  supportSlot: number
   labels: string[]
   /** 開いたときに選んでいる枠 */
   initial: number
@@ -77,11 +80,13 @@ export function SlotPicker({
       .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
 
-  /** 枠に入れる。次に選ぶ枠は、後ろの空き（無ければ前の空き） */
-  const put = (slot: number, it: Item) => {
+  /** 枠に入れる（サポート候補はサポート枠へ）。次に選ぶ枠は、後ろの空き（無ければ前の空き。サポート枠は最後） */
+  const put = (to: number, it: Item) => {
+    const slot = it.source === 'supports' && supportSlot >= 0 ? supportSlot : to
     onPick(slot, it.b, it.source, it.entry)
-    const free = (i: number) => i !== slot && !slots[i]
-    const next = [...slots.keys()].find((i) => i > slot && free(i)) ?? [...slots.keys()].find(free)
+    const free = (i: number) => i !== slot && i !== supportSlot && !slots[i]
+    const next =
+      [...slots.keys()].find((i) => i > slot && free(i)) ?? [...slots.keys()].find(free) ?? (supportSlot >= 0 && supportSlot !== slot && !slots[supportSlot] ? supportSlot : undefined)
     setActive(next ?? slot)
   }
   /** ドラッグ中の候補（枠からのドラッグは入れ替え） */
@@ -158,7 +163,10 @@ export function SlotPicker({
               const b = m && byId.get(m.svtId)
               return (
                 <div key={i} data-party-slot={i} className={`party-slot ${i === 3 ? 'back-start' : ''} ${active === i ? 'active' : ''} ${drag?.over === i ? 'over' : ''}`}>
-                  <small>{labels[i]}</small>
+                  <small>
+                    {labels[i]}
+                    {i === supportSlot && <b> サポ</b>}
+                  </small>
                   {m ? (
                     <span className="slot-pick">
                       <button
@@ -168,7 +176,6 @@ export function SlotPicker({
                         onClick={() => !moved() && setActive(i)}
                       >
                         <Face src={b?.face} size={52} />
-                        {m.support && <span className="np-badge">サポ</span>}
                       </button>
                       <button
                         className="slot-remove"

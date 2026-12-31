@@ -44,7 +44,6 @@ export interface SavedMember {
   /** 編成の枠（0〜2 = 前衛、3〜5 = 控え）。空きは詰めない */
   slot: number
   entry: ServantEntry
-  support: boolean
   ce: SavedCe | null
   /** 全部のターンに手で足すバフ・デバフ */
   manual?: ManualValues
@@ -60,6 +59,8 @@ export interface Saved {
   /** 手順を作ったクエスト。別のクエストになったら手順だけ作り直す */
   quest: string
   members: SavedMember[]
+  /** サポート枠の番号（中の騎がサポート。-1 = 6 騎とも自分の騎で枠が無い） */
+  supportSlot?: number
   mc: { mcId: number; level: number } | null
   turns: QcTurn[]
   rate: number
@@ -88,6 +89,10 @@ export interface Saved {
 }
 export const MAX_MEMBERS = 6
 export const SLOT_LABEL = ['前衛1', '前衛2', '前衛3', '控え1', '控え2', '控え3']
+const DEFAULT_SUPPORT_SLOT = 2
+export const supportSlotOf = (s: Pick<Saved, 'supportSlot'>) => s.supportSlot ?? DEFAULT_SUPPORT_SLOT
+/** 枠 a と b の中身を入れ替えた後の、サポート枠の番号（枠は中身と一緒に動く） */
+export const swappedSupport = (f: number, a: number, b: number) => (f === a ? b : f === b ? a : f)
 export const bySlot = (list: SavedMember[]) => [...list].sort((a, b) => a.slot - b.slot)
 export const CARD_NAME = { np: '宝具', buster: 'B', arts: 'A', quick: 'Q', extra: 'EX' } as const
 export const emptySaved = (): Saved => ({ quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true })
@@ -99,7 +104,7 @@ export function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
     return own.length ? own.map((t, k) => (t.id ? t : { ...t, id: `w${w}-${k}` })) : [{ id: `w${w}`, wave: w, skills: [], cards: [], target: 0 }]
   }).flat()
 }
-export const TABS_KEY = 'sheba:qcalc:tabs:v1'
+export const TABS_KEY = 'sheba:qcalc:tabs:v2'
 export interface Tabs {
   list: Saved[]
   idx: number

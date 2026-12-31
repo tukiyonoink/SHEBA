@@ -114,7 +114,14 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .info-block h4 { margin: 0 0 2px; font-size: 12px; color: var(--muted); }
 .info-block ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .info-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
-.info-detail { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.info-detail { color: var(--muted); font-size: 12px; line-height: 1.5; white-space: pre-line; }
+/* レベルごとの効果量の表 */
+.info-levels { width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed; font-size: 10px; font-variant-numeric: tabular-nums; }
+.info-levels th, .info-levels td { padding: 1px 0; text-align: center; border: 1px solid var(--line); }
+.info-levels td { white-space: nowrap; letter-spacing: -0.04em; }
+.info-levels thead th { color: var(--muted); font-weight: normal; }
+.info-levels .info-levels-label { padding: 1px 3px; text-align: left; font-weight: normal; }
+.info-levels .on { background: var(--accent-soft); font-weight: 700; }
 .info-deck { display: inline-flex; gap: 2px; }
 .card-chip { display: inline-block; min-width: 16px; padding: 0 3px; border-radius: 3px; color: #fff; font-style: normal; font-size: 11px; line-height: 16px; text-align: center; }
 .card-chip.arts { background: #2b6fd6; }

@@ -16,7 +16,7 @@ import { useSlotDrag, type DragKind } from './dnd'
 import { McPickerModal } from './McPickerModal'
 import { diffOfMember, MemberDiffNotice } from './MemberDiffNotice'
 import { MemberEditor } from './MemberEditor'
-import { bySlot, dropUnit, MAX_MEMBERS, SLOT_LABEL, type Saved, type SavedCe, type SavedMember } from './saved'
+import { bySlot, dropUnit, MAX_MEMBERS, SLOT_LABEL, supportSlotOf, swappedSupport, type Saved, type SavedCe, type SavedMember } from './saved'
 import { VIRTUAL_LABEL } from './virtualCe'
 
 type PartyData = {
@@ -54,6 +54,8 @@ export function Party({
   const [mcPicking, setMcPicking] = useState(false)
   /** 礼装の複製元（複製先の礼装枠をタップする待ち） */
   const [copyFrom, setCopyFrom] = useState<string | null>(null)
+  const supportSlot = supportSlotOf(saved)
+  const isSupport = (m: SavedMember) => m.slot === supportSlot
   /** 礼装枠のタップ：複製待ちなら複製、そうでなければ礼装を選ぶ */
   const ceTap = (m: SavedMember) => {
     const src = copyFrom ? saved.members.find((x) => x.entry.uid === copyFrom) : undefined
@@ -71,12 +73,11 @@ export function Party({
     const uid = `q-${b.id}-${Math.random().toString(36).slice(2, 8)}`
     // 登録している内容は写して使う（ここでの変更は登録に影響しない）
     const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b, state.addDefaults), b.rarity), uid }
-    const support = source === 'supports'
-    const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
+    const supportCe = source === 'supports' && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
     const old = saved.members.find((m) => m.slot === slot)
     setSaved((s) => {
       const prev = s.members.find((m) => m.slot === slot)
-      const member = { slot, entry, support, ce: supportCe ?? prev?.ce ?? null }
+      const member = { slot, entry, ce: supportCe ?? prev?.ce ?? null }
       return {
         ...s,
         turns: prev ? dropUnit(s.turns, prev.entry.uid) : s.turns,
@@ -87,10 +88,19 @@ export function Party({
     if (old && open === old.entry.uid) setOpen(uid)
   }
   /** 選ぶポップアップの中で、枠どうしを入れ替える */
-  const swapSlots = (from: number, to: number) => setSaved((s) => ({ ...s, members: bySlot(s.members.map((m) => (m.slot === from ? { ...m, slot: to } : m.slot === to ? { ...m, slot: from } : m))) }))
+  const swapSlots = (from: number, to: number) =>
+    setSaved((s) => ({ ...s, supportSlot: swappedSupport(supportSlotOf(s), from, to), members: bySlot(s.members.map((m) => (m.slot === from ? { ...m, slot: to } : m.slot === to ? { ...m, slot: from } : m))) }))
   const removeMember = (uid: string) => {
-    setSaved((s) => ({ ...s, turns: dropUnit(s.turns, uid), members: s.members.filter((x) => x.entry.uid !== uid) }))
+    setSaved((s) => {
+      // 6 騎とも自分の騎だったときは、空いた枠をサポート枠にする
+      const slot = s.members.find((x) => x.entry.uid === uid)?.slot
+      return { ...s, supportSlot: supportSlotOf(s) < 0 ? slot : s.supportSlot, turns: dropUnit(s.turns, uid), members: s.members.filter((x) => x.entry.uid !== uid) }
+    })
     setOpen(null)
+  }
+  const removeCe = (uid: string) => {
+    if (copyFrom === uid) setCopyFrom(null)
+    patchMember(uid, (x) => ({ ...x, ce: null }))
   }
   const setCe = (ce: SavedCe | null) => {
     if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
@@ -101,19 +111,21 @@ export function Party({
     setSaved((s) => {
       const a = s.members.find((m) => m.slot === from)
       const b = s.members.find((m) => m.slot === to)
-      if (!a || from === to) return s
+      const f = supportSlotOf(s)
+      // 空のサポート枠も、ほかの枠へ動かせる
+      if (from === to || (!a && (kind === 'ce' || from !== f))) return s
       const members = s.members.map((m) => {
         // Ctrl / Alt / Shift を押したまま礼装をドロップすると、複製（元の礼装は残る）
-        if (kind === 'ce' && copy) return b && m === b ? { ...m, ce: a.ce && { ...a.ce, virtual: a.ce.virtual && { ...a.ce.virtual } } } : m
-        if (kind === 'ce') return b && m === a ? { ...m, ce: b.ce } : b && m === b ? { ...m, ce: a.ce } : m
+        if (kind === 'ce' && copy) return b && m === b ? { ...m, ce: a!.ce && { ...a!.ce, virtual: a!.ce.virtual && { ...a!.ce.virtual } } } : m
+        if (kind === 'ce') return b && m === a ? { ...m, ce: b.ce } : b && m === b ? { ...m, ce: a!.ce } : m
         return m === a ? { ...m, slot: to } : m === b ? { ...m, slot: from } : m
       })
-      return { ...s, members: bySlot(members) }
+      return { ...s, supportSlot: kind === 'svt' ? swappedSupport(f, from, to) : s.supportSlot, members: bySlot(members) }
     })
   const { drag, handlers, moved } = useSlotDrag(drop)
   const current = saved.members.find((m) => m.entry.uid === open)
   const basic = (id: number) => data?.basics.get(id)
-  const diffOf = (m: SavedMember) => diffOfMember(state, m)
+  const diffOf = (m: SavedMember) => diffOfMember(state, m, isSupport(m))
   const patchOf = (m: SavedMember) => (fn: (m: SavedMember) => SavedMember) => patchMember(m.entry.uid, fn)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
@@ -121,7 +133,8 @@ export function Party({
   const editor = (m: SavedMember) => (
     <MemberEditor
       member={m}
-      others={saved.members.filter((x) => x.entry.uid !== m.entry.uid)}
+      support={isSupport(m)}
+      others={saved.members.filter((x) => x.entry.uid !== m.entry.uid && !isSupport(x))}
       state={state}
       update={update}
       basics={data?.basics}
@@ -133,6 +146,7 @@ export function Party({
       onClose={() => setOpen(null)}
       onReselect={() => setPicking(m.slot)}
       onCeTap={() => ceTap(m)}
+      onCeRemove={() => removeCe(m.entry.uid)}
       onRemove={() => removeMember(m.entry.uid)}
     />
   )
@@ -176,7 +190,7 @@ export function Party({
                         >
                           <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face} size={52} />
                         </button>
-                        {m.support && <span className="tag">サポ</span>}
+                        {isSupport(m) && <span className="tag">サポ</span>}
                         {diffOf(m) && <span className="diff-mark" title="所持サーヴァントの登録と一部違います">⚠</span>}
                         <button className="qc-remove" aria-label={`${SLOT_LABEL[i]}を外す`} onClick={() => removeMember(m.entry.uid)}>
                           ×
@@ -190,10 +204,7 @@ export function Party({
                             <button
                               className="qc-remove qc-remove-ce"
                               aria-label={`${SLOT_LABEL[i]}の概念礼装を外す`}
-                              onClick={() => {
-                                if (copyFrom === m.entry.uid) setCopyFrom(null)
-                                patchMember(m.entry.uid, (x) => ({ ...x, ce: null }))
-                              }}
+                              onClick={() => removeCe(m.entry.uid)}
                             >
                               ×
                             </button>
@@ -206,8 +217,13 @@ export function Party({
                         )}
                       </div>
                     ) : (
-                      <button className="qc-empty" aria-label={`${SLOT_LABEL[i]}にサーヴァントを追加`} onClick={() => setPicking(i)}>
-                        ＋
+                      <button
+                        className={`qc-empty ${i === supportSlot ? 'qc-empty-support' : ''}`}
+                        aria-label={`${SLOT_LABEL[i]}に${i === supportSlot ? 'サポート' : 'サーヴァント'}を追加`}
+                        {...(i === supportSlot ? handlers('svt', i) : {})}
+                        onClick={() => !moved() && setPicking(i)}
+                      >
+                        ＋{i === supportSlot && <small>サポ</small>}
                       </button>
                     )}
                   </td>
@@ -259,12 +275,15 @@ export function Party({
             const m = saved.members.find((x) => x.slot === i)
             return (
               <div key={m?.entry.uid ?? label} id={m && `qc-panel-${m.entry.uid}`} className={`qc-panel ${m && open === m.entry.uid ? 'on' : ''}`}>
-                <h5>{label}</h5>
+                <h5>
+                  {label}
+                  {i === supportSlot && '（サポート）'}
+                </h5>
                 {m ? (
                   editor(m)
                 ) : (
                   <button className="qc-add" onClick={() => setPicking(i)}>
-                    ＋ サーヴァントを追加
+                    ＋ {i === supportSlot ? 'サポート' : 'サーヴァント'}を追加
                   </button>
                 )}
               </div>
@@ -278,8 +297,9 @@ export function Party({
           initial={picking}
           slots={SLOT_LABEL.map((_, i) => {
             const m = saved.members.find((x) => x.slot === i)
-            return m ? { svtId: m.entry.svtId, support: m.support } : null
+            return m ? { svtId: m.entry.svtId } : null
           })}
+          supportSlot={supportSlot}
           labels={SLOT_LABEL}
           onRemove={(slot) => {
             const m = saved.members.find((x) => x.slot === slot)

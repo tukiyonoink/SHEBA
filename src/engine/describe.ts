@@ -160,7 +160,8 @@ export function fillDetail(detail: string, functions: NiceFunction[], level = 1)
  */
 export const forPlayer = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'player' : 'enemy')
 
-function lines(detail: string, entries: Entry[]): string[] {
+/** 説明の行ごとに、値を持つ効果を対応させる */
+function matchLines(detail: string, entries: Entry[]): { mark: string; text: string; used?: Entry }[] {
   const rest = entries.filter((e) => forPlayer(e.f) && !e.f.funcquestTvals?.length)
   return splitEffects(detail).map(({ mark, text }) => {
     for (const [word, match] of RULES) {
@@ -175,10 +176,52 @@ function lines(detail: string, entries: Entry[]): string[] {
           used = { f: used.f, levels: used.levels.map((s, j) => s && { ...s, Value: (s.Value ?? 0) + (more.levels[j]?.Value ?? 0) }) }
         }
       }
-      return mark + withAmount(text, amountOf(used, text))
+      return { mark, text, used }
     }
-    return mark + text
+    return { mark, text }
   })
+}
+
+const lines = (detail: string, entries: Entry[]) => matchLines(detail, entries).map(({ mark, text, used }) => mark + (used ? withAmount(text, amountOf(used, text)) : text))
+
+/** レベルで値が変わる効果の表の 1 行 */
+export interface LevelRow {
+  label: string
+  values: string[]
+}
+
+/** entries の levels をレベル順（添字 0 = Lv1）にしたものから、値が変わる行だけを作る */
+function levelRows(detail: string, entries: Entry[], count: number): LevelRow[] {
+  const matched = matchLines(detail, entries)
+  const used = new Set(matched.map((m) => m.used?.f))
+  // 説明の行に対応しなかった効果（1 文に複数の効果があるものなど）は、効果の名前で行を足す
+  const others = entries
+    .filter(({ f }) => !used.has(f) && forPlayer(f) && !f.funcquestTvals?.length && !f.funcType.startsWith('damageNp'))
+    .map((e) => ({ text: e.f.buffs[0]?.name || (/^gainNp/.test(e.f.funcType) ? 'NP増加' : /^gainStar/.test(e.f.funcType) ? 'スター獲得' : /^gainHp/.test(e.f.funcType) ? 'HP回復' : ''), used: e }))
+  const rows = [...matched, ...others].flatMap(({ text, used }) => {
+    if (!used || !text) return []
+    let values = Array.from({ length: count }, (_, i) => amountOf({ f: used.f, levels: [used.levels[i]] }, text))
+    // 「確率」は見出しに回す（100% になるレベルは値が空になるので埋める）
+    const chance = values.some((v) => v.includes('確率'))
+    if (chance) values = values.map((v) => v.replace('確率', '') || '100%')
+    return new Set(values).size > 1 ? [{ label: chance && !text.includes('確率') ? `${text}（確率）` : text, values }] : []
+  })
+  // 対象違いで同じ内容の行は 1 つにする
+  return [...new Map(rows.map((r) => [`${r.label}:${r.values.join()}`, r])).values()]
+}
+
+/** スキルレベルごとの CT と効果量 */
+export function skillTable(skill: NiceSkill): LevelRow[] {
+  const count = Math.max(skill.coolDown.length, ...skill.functions.map((f) => f.svals.length))
+  if (!skill.detail || count < 2) return []
+  const ct = new Set(skill.coolDown).size > 1 ? [{ label: 'CT', values: skill.coolDown.map(String) }] : []
+  return [...ct, ...levelRows(formDetail(skill.detail, skill.id), skill.functions.map((f) => ({ f, levels: f.svals })), count)]
+}
+
+/** 宝具レベルごとの効果量（OC は 1 段階目） */
+export function npTable(np: NiceNP): LevelRow[] {
+  if (!np.detail) return []
+  return levelRows(np.detail, np.functions.map((f) => ({ f, levels: f.svals })), 5)
 }
 
 /** 姿ごとに効果が違うスキル：そのスキル ID が使う段落の見出し */

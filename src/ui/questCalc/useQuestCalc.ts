@@ -10,7 +10,7 @@ import { withExtra } from '../../state/classScore'
 import { classBoardInputs, loadQuest, toBuild } from '../../state/prepare'
 import type { AppState } from '../../state/store'
 import { useAsync } from '../shared/common'
-import { effectiveKs, normalizeTurns, type Saved } from './saved'
+import { effectiveKs, normalizeTurns, type Saved, supportSlotOf } from './saved'
 import { virtualToSpec } from './virtualCe'
 
 export function useQuestCalc(saved: Saved, state: AppState) {
@@ -47,7 +47,7 @@ export function useQuestCalc(saved: Saved, state: AppState) {
     const boards = classBoardInputs({ ...state, ...withExtra(state, d.boards, saved.classExtra ?? []) }, d.boards)
     return saved.members.map((m) => {
       const b = d.basics.get(m.entry.svtId)
-      const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.support, boards, b?.face)
+      const spec = buildUnit(m.entry.uid, svts.data!.get(m.entry.svtId)!, toBuild(m.entry, state, b?.collectionNo), m.slot === supportSlotOf(saved), boards, b?.face)
       const equip = m.ce && !m.ce.virtual ? d.equips.get(m.ce.equipId) : undefined
       const ce = m.ce?.virtual ? virtualToSpec(m.ce.virtual) : equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null
       return { uid: m.entry.uid, spec, ce, front: m.slot < 3, manual: m.manual }
