@@ -1,0 +1,328 @@
+// クエスト計算の編成欄：6 枠の表と、選択中の騎の詳細（育成・礼装）。
+import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import starOn from '../../assets/star-on.png'
+import type { BasicServant } from '../../data/atlasTypes'
+import { formOf } from '../../data/skillForms'
+import type { EquipSummary, MysticCodeSummary } from '../../data/slim'
+import { defaultCeState } from '../../engine/parse/ce'
+import { VIRTUAL_ATK } from '../../search/virtualCe'
+import { defaultNpLevel } from '../../state/seed'
+import { newServantEntry, type AppState, type ServantEntry } from '../../state/store'
+import { CePickerModal } from '../ces/CePickerModal'
+import { SlotPicker, type PickSource } from '../servants/SlotPicker'
+import { Face } from '../shared/common'
+import { useSlotDrag, type DragKind } from './dnd'
+import { McPickerModal } from './McPickerModal'
+import { diffOfMember, MemberDiffNotice } from './MemberDiffNotice'
+import { MemberEditor } from './MemberEditor'
+import { bySlot, dropUnit, MAX_MEMBERS, SLOT_LABEL, type Saved, type SavedCe, type SavedMember } from './saved'
+import { VIRTUAL_LABEL } from './virtualCe'
+
+type PartyData = {
+  basics: Map<number, BasicServant>
+  mcs: MysticCodeSummary[]
+  equips: Map<number, EquipSummary>
+}
+
+export function Party({
+  state,
+  update,
+  saved,
+  setSaved,
+  data,
+  side,
+  beside,
+  cost,
+}: {
+  state: AppState
+  update: (fn: (s: AppState) => AppState) => void
+  saved: Saved
+  setSaved: (fn: (s: Saved) => Saved) => void
+  data?: PartyData
+  /** PC の右の列。ここに選択中の詳細を出す（null = 編成欄の下に出す） */
+  side: HTMLElement | null
+  /** 編成の表の右に置くもの */
+  beside: ReactNode
+  /** 編成コスト（読み込み中は null） */
+  cost: number | null
+}) {
+  const [open, setOpen] = useState<string | null>(null)
+  /** サーヴァントを選ぶポップアップ（開いたときに選んでいる枠の番号） */
+  const [picking, setPicking] = useState<number | null>(null)
+  const [cePicking, setCePicking] = useState<string | null>(null)
+  const [mcPicking, setMcPicking] = useState(false)
+  /** 礼装の複製元（複製先の礼装枠をタップする待ち） */
+  const [copyFrom, setCopyFrom] = useState<string | null>(null)
+  /** 礼装枠のタップ：複製待ちなら複製、そうでなければ礼装を選ぶ */
+  const ceTap = (m: SavedMember) => {
+    const src = copyFrom ? saved.members.find((x) => x.entry.uid === copyFrom) : undefined
+    if (src && src.entry.uid !== m.entry.uid) {
+      patchMember(m.entry.uid, (x) => ({ ...x, ce: src.ce && { ...src.ce, virtual: src.ce.virtual && { ...src.ce.virtual } } }))
+      setCopyFrom(null)
+    } else {
+      setCopyFrom(null)
+      setCePicking(m.entry.uid)
+    }
+  }
+  const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
+
+  const pick = (slot: number, b: BasicServant, source: PickSource, registered?: ServantEntry) => {
+    const uid = `q-${b.id}-${Math.random().toString(36).slice(2, 8)}`
+    // 登録している内容は写して使う（ここでの変更は登録に影響しない）
+    const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b, state.addDefaults), b.rarity), uid }
+    const support = source === 'supports'
+    const supportCe = support && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
+    const old = saved.members.find((m) => m.slot === slot)
+    setSaved((s) => {
+      const prev = s.members.find((m) => m.slot === slot)
+      const member = { slot, entry, support, ce: supportCe ?? prev?.ce ?? null }
+      return {
+        ...s,
+        turns: prev ? dropUnit(s.turns, prev.entry.uid) : s.turns,
+        members: bySlot([...s.members.filter((m) => m.slot !== slot), member]),
+      }
+    })
+    // 詳細を開いている騎を選び直したら、そのまま新しい騎の詳細にする
+    if (old && open === old.entry.uid) setOpen(uid)
+  }
+  /** 選ぶポップアップの中で、枠どうしを入れ替える */
+  const swapSlots = (from: number, to: number) => setSaved((s) => ({ ...s, members: bySlot(s.members.map((m) => (m.slot === from ? { ...m, slot: to } : m.slot === to ? { ...m, slot: from } : m))) }))
+  const removeMember = (uid: string) => {
+    setSaved((s) => ({ ...s, turns: dropUnit(s.turns, uid), members: s.members.filter((x) => x.entry.uid !== uid) }))
+    setOpen(null)
+  }
+  const setCe = (ce: SavedCe | null) => {
+    if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
+    setCePicking(null)
+  }
+  /** ドラッグで入れ替える（from / to は枠の番号）：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
+  const drop = (kind: DragKind, from: number, to: number, copy: boolean) =>
+    setSaved((s) => {
+      const a = s.members.find((m) => m.slot === from)
+      const b = s.members.find((m) => m.slot === to)
+      if (!a || from === to) return s
+      const members = s.members.map((m) => {
+        // Ctrl / Alt / Shift を押したまま礼装をドロップすると、複製（元の礼装は残る）
+        if (kind === 'ce' && copy) return b && m === b ? { ...m, ce: a.ce && { ...a.ce, virtual: a.ce.virtual && { ...a.ce.virtual } } } : m
+        if (kind === 'ce') return b && m === a ? { ...m, ce: b.ce } : b && m === b ? { ...m, ce: a.ce } : m
+        return m === a ? { ...m, slot: to } : m === b ? { ...m, slot: from } : m
+      })
+      return { ...s, members: bySlot(members) }
+    })
+  const { drag, handlers, moved } = useSlotDrag(drop)
+  const current = saved.members.find((m) => m.entry.uid === open)
+  const basic = (id: number) => data?.basics.get(id)
+  const diffOf = (m: SavedMember) => diffOfMember(state, m)
+  const patchOf = (m: SavedMember) => (fn: (m: SavedMember) => SavedMember) => patchMember(m.entry.uid, fn)
+  const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
+  const mc = data?.mcs.find((m) => m.id === saved.mc?.mcId)
+  const maxCost = state.settings.maxCost > 0 ? state.settings.maxCost : Infinity
+  const editor = (m: SavedMember) => (
+    <MemberEditor
+      member={m}
+      others={saved.members.filter((x) => x.entry.uid !== m.entry.uid)}
+      state={state}
+      update={update}
+      basics={data?.basics}
+      equip={equip(m.ce)}
+      wide={!!side}
+      copying={copyFrom === m.entry.uid}
+      onPatch={patchOf(m)}
+      onToggleCopy={() => setCopyFrom((c) => (c === m.entry.uid ? null : m.entry.uid))}
+      onClose={() => setOpen(null)}
+      onReselect={() => setPicking(m.slot)}
+      onCeTap={() => ceTap(m)}
+      onRemove={() => removeMember(m.entry.uid)}
+    />
+  )
+
+  const mcCell = (
+    <td key="mc" className="mc-cell">
+      <button className="qc-mc" data-tip={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(true)}>
+        {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc ? mc.name : 'なし'}</small>}
+      </button>
+      {saved.mc && <small className="muted">Lv{saved.mc.level}</small>}
+    </td>
+  )
+
+  return (
+    <>
+      <div className="qc-party-row">
+      <div className="qc-party-box">
+      <div className="result-scroll">
+        <table className="result-table qc-party">
+          <thead>
+            <tr>
+              {[...SLOT_LABEL, 'マスター'].map((label) => (
+                <th key={label}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {Array.from({ length: MAX_MEMBERS }, (_, i) => {
+                const m = saved.members.find((x) => x.slot === i)
+                const e = equip(m?.ce ?? null)
+                const cell = (
+                  <td key={i} data-slot={i} className={`slot-cell ${drag && drag.over === i && drag.from !== i ? 'qc-over' : ''} ${drag?.from === i ? `qc-src-${drag.kind}` : ''}`}>
+                    {m ? (
+                      <div className={`slot-face ${open === m.entry.uid ? 'on' : ''}`}>
+                        <button
+                          className="qc-face"
+                          data-tip={basic(m.entry.svtId)?.name}
+                          {...handlers('svt', i, formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face)}
+                          onClick={() => !moved() && setPicking(m.slot)}
+                        >
+                          <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face} size={52} />
+                        </button>
+                        {m.support && <span className="tag">サポ</span>}
+                        {diffOf(m) && <span className="diff-mark" title="所持サーヴァントの登録と一部違います">⚠</span>}
+                        <button className="qc-remove" aria-label={`${SLOT_LABEL[i]}を外す`} onClick={() => removeMember(m.entry.uid)}>
+                          ×
+                        </button>
+                        <div className="ce-wrap">
+                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && ceTap(m)}>
+                            {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
+                          </button>
+                          {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
+                          {m.ce && (
+                            <button
+                              className="qc-remove qc-remove-ce"
+                              aria-label={`${SLOT_LABEL[i]}の概念礼装を外す`}
+                              onClick={() => {
+                                if (copyFrom === m.entry.uid) setCopyFrom(null)
+                                patchMember(m.entry.uid, (x) => ({ ...x, ce: null }))
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                        {!side && (
+                          <button className={`mini qc-detail ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
+                            詳細
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button className="qc-empty" aria-label={`${SLOT_LABEL[i]}にサーヴァントを追加`} onClick={() => setPicking(i)}>
+                        ＋
+                      </button>
+                    )}
+                  </td>
+                )
+                return cell
+              })}
+              {mcCell}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {cost !== null && (
+        <small className={`qc-cost ${cost > maxCost ? 'over' : ''}`} title="サポートとその概念礼装は数えません。上限は「設定」で変えられます">
+          コスト {cost}
+          {maxCost !== Infinity && ` / ${maxCost}`}
+        </small>
+      )}
+      </div>
+      {beside}
+      </div>
+      {saved.members
+        .filter((m) => diffOf(m) && m.kept !== diffOf(m)!.sig)
+        .map((m) => (
+          <MemberDiffNotice key={m.entry.uid} member={m} state={state} update={update} basics={data?.basics} onPatch={patchOf(m)} />
+        ))}
+      {saved.members.some((m) => diffOf(m) && m.kept === diffOf(m)!.sig) && (
+        <p className="error small">
+          ⚠ 所持サーヴァントの登録と一部違う値で計算しています（
+          {saved.members
+            .filter((m) => diffOf(m) && m.kept === diffOf(m)!.sig)
+            .map((m) => basic(m.entry.svtId)?.name ?? m.entry.svtId)
+            .join('・')}
+          ）。戻すときは、その騎の詳細を開いてください。
+        </p>
+      )}
+
+      {drag &&
+        createPortal(
+          <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>
+            {drag.image ? <img src={drag.image} alt="" /> : drag.kind === 'ce' ? '礼装' : '騎'}
+          </div>,
+          document.body,
+        )}
+
+      {!side && current && editor(current)}
+      {side &&
+        createPortal(
+          SLOT_LABEL.map((label, i) => {
+            const m = saved.members.find((x) => x.slot === i)
+            return (
+              <div key={m?.entry.uid ?? label} id={m && `qc-panel-${m.entry.uid}`} className={`qc-panel ${m && open === m.entry.uid ? 'on' : ''}`}>
+                <h5>{label}</h5>
+                {m ? (
+                  editor(m)
+                ) : (
+                  <button className="qc-add" onClick={() => setPicking(i)}>
+                    ＋ サーヴァントを追加
+                  </button>
+                )}
+              </div>
+            )
+          }),
+          side,
+        )}
+
+      {picking !== null && (
+        <SlotPicker
+          initial={picking}
+          slots={SLOT_LABEL.map((_, i) => {
+            const m = saved.members.find((x) => x.slot === i)
+            return m ? { svtId: m.entry.svtId, support: m.support } : null
+          })}
+          labels={SLOT_LABEL}
+          onRemove={(slot) => {
+            const m = saved.members.find((x) => x.slot === slot)
+            if (m) removeMember(m.entry.uid)
+          }}
+          onSwap={swapSlots}
+          owned={state.owned}
+          supports={state.supports}
+          onPick={pick}
+          onClose={() => setPicking(null)}
+          defaults={state.addDefaults}
+          onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
+        />
+      )}
+      {cePicking && (
+        <CePickerModal
+          current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
+          favorites={state.favorites?.ces ?? []}
+          owned={state.ces}
+          ownedSvts={new Set(state.owned.map((e) => e.svtId))}
+          onPick={(equipId) => {
+            const e = data?.equips.get(equipId)
+            const d = e && defaultCeState(e, state.addDefaults)
+            setCe(d ? { equipId, mlb: d.limit === 4, limit: d.limit, level: d.level } : { equipId, mlb: true })
+          }}
+          defaults={state.addDefaults}
+          onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
+          onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
+          onNone={() => setCe(null)}
+          onPickVirtual={(kind) => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } })}
+          onClose={() => setCePicking(null)}
+        />
+      )}
+      {mcPicking && (
+        <McPickerModal
+          mcs={data?.mcs ?? []}
+          selected={saved.mc}
+          defaultLevel={(id) => state.mcs.find((x) => x.mcId === id)?.level ?? 10}
+          onSelect={(mc) => setSaved((s) => ({ ...s, mc }))}
+          onClose={() => setMcPicking(false)}
+        />
+      )}
+    </>
+  )
+}
+

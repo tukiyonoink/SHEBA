@@ -1,7 +1,7 @@
 // スターロジック：発生率の式と、クリティカルがスター 50 個以上のターンだけになること。
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import { starDropRate, starsFromRates } from '../formula'
 import type { Effect, QuestSpec, Relations, UnitSpec } from '../types'
 

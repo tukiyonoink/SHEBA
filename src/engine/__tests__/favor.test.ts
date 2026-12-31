@@ -1,7 +1,7 @@
 // マスター好感度（スペース・エレシュキガル）：ゲージのレベル換算（10 ごとに +1、端数は切り捨て）と宝具威力の確認。
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan, SkillUse } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan, SkillUse } from '../battleTypes'
 import type { BuffEffect, Effect, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
 
 const rel: Relations = { classAttackRate: { saber: 1000 }, classRelation: { saber: { saber: 1000 } }, attributeRelation: { earth: { earth: 1000 } } }

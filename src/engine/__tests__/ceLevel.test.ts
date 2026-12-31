@@ -1,7 +1,7 @@
 // 礼装レベルと ATK の確認。
 import { describe, expect, it } from 'vitest'
 import type { EquipSummary } from '../../data/slim'
-import { buildCe, ceAtk, defaultCeLevel } from '../parse'
+import { buildCe, ceAtk, defaultCeLevel } from '../parse/ce'
 
 // ★5 礼装（500 → 2000）の表の一部を模したもの
 const growth = Array.from({ length: 100 }, (_, i) => Math.round(500 + (1500 * i) / 99))

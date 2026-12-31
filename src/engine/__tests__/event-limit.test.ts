@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
-import { buildCe, functionToEffects } from '../parse'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
+import { buildCe } from '../parse/ce'
+import { functionToEffects } from '../parse/effects'
 import type { BuffEffect, Effect, QuestSpec, Relations, UnitSpec } from '../types'
 
 const rel: Relations = { classAttackRate: { saber: 1000 }, classRelation: { saber: { saber: 1000 } }, attributeRelation: { earth: { earth: 1000 } } }

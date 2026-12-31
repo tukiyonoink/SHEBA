@@ -1,6 +1,6 @@
 // 宝具の割り当てを決めるときの「誰が前衛にいるか」の追跡。
 // 自爆（宝具の直後に倒れる）・退避・オーダーチェンジ・控えの自動投入を、戦闘シミュレータ（battle.ts）と同じ規則で数える。
-import { FRONT_SIZE } from './battle'
+import { FRONT_SIZE } from './battleTypes'
 import type { UnitSpec } from './types'
 
 export interface FrontState {

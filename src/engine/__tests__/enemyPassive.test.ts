@@ -1,7 +1,7 @@
 // 敵の常時効果（クラススキル等）の反映を確認する。
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import { calcDamage, DAMAGE_DEFAULTS } from '../formula'
 import { enemyPassives } from '../quest'
 import type { NiceSkill } from '../../data/atlasTypes'

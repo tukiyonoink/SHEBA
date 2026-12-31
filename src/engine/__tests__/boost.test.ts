@@ -1,6 +1,6 @@
 // 宝具威力アップブースト（buffRate）の確認
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
+import { simulate } from '../simulate'
 import type { BuffEffect, Effect, Plan, QuestSpec, Relations, UnitSpec } from '../types'
 
 const rel: Relations = {

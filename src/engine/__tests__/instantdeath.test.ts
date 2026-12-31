@@ -1,9 +1,9 @@
 // 敵への即死：設定 ON のときだけ、確殺（成功率 100% 以上）なら倒す。
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import type { Effect, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
-import { functionToEffects } from '../parse'
+import { functionToEffects } from '../parse/effects'
 import type { NiceFunction } from '../../data/atlasTypes'
 
 const rel: Relations = {

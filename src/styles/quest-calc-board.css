@@ -1,0 +1,127 @@
+/* === クエスト計算：拡張モード・敵・手で足すバフ・サーヴァントの選択 === */
+/* クエスト計算の拡張モード：前衛の列の大きさは変えずに、控えの列を右へ足す（はみ出た分はページの横スクロール） */
+.qc-turn.ext { --col: min(142px, calc((100vw / var(--z) - 58px) / 3)); container-type: normal; min-width: 100%; box-sizing: border-box; }
+/* 幅は列から決める（max-content だと列の合計より狭くなった）。18px は内側の余白と枠線 */
+.qc-turn.ext { width: calc(6 * var(--col) + 5 * 8px + 18px); }
+.qc-turn.ext:has(.qc-mccol) { width: calc(6 * var(--col) + 76px + 6 * 8px + 18px); }
+.qc-turn.ext > :not(.qc-board) { width: 0; min-width: 100%; }
+.qc-turn.ext .qc-board { grid-template-columns: repeat(6, var(--col)); }
+/* マスター礼装の列は幅を決める（auto だと、余りが無いのでつぶれる） */
+.qc-turn.ext .qc-board.with-mc { grid-template-columns: repeat(6, var(--col)) 76px; max-width: none; }
+/* マスター礼装はいちばん右（控えより後ろ）。狭い画面で下の段にする指定は打ち消す */
+.qc-turn.ext .qc-mccol { order: 1; grid-column: auto; flex-direction: column; border-left: 1px dashed var(--line); }
+.qc-turn.ext .qc-mccol .qc-skills { width: auto; }
+.qc-turn.ext .qc-bench { border-left: 1px dashed var(--line); }
+.section.qc-ext { width: max-content; min-width: 100%; box-sizing: border-box; }
+/* 操作の欄や敵の一覧は、広げる前の幅のまま（画面の幅で見える位置に置く） */
+.qc-ext:not(.qc-wide) .qc-head, .qc-ext:not(.qc-wide) p { max-width: calc(100vw / var(--z) - 32px); }
+.qc-ext:not(.qc-wide) .qc-turn.ext > :not(.qc-board) { width: calc(100vw / var(--z) - 50px); min-width: 0; }
+.section.qc-wide.qc-ext { grid-template-columns: max-content 354px; width: max-content; min-width: min(calc(100vw / var(--z) - 32px), 1720px); }
+.qc-wide.qc-ext .qc-head { width: calc(min(100vw / var(--z) - 32px, 1720px) - 400px - var(--foes) - var(--seq)); }
+.qc-wide.qc-ext .qc-turnrow { grid-template-columns: var(--foes) var(--seq) max-content; }
+/* PC の列の幅は、広げる前と同じくらい（マスター礼装があるとその分だけ狭い） */
+.qc-wide .qc-turn.ext { --col: 131px; }
+.qc-wide .qc-turn.ext:has(.qc-mccol) { --col: 108px; }
+.qc-wide.qc-ext .qc-main > p { width: 0; min-width: calc(100% - var(--foes) - var(--seq) - 20px); }
+@media (max-width: 600px) {
+  .qc-turn.ext .qc-board { gap: 4px; }
+  .qc-turn.ext { width: calc(6 * var(--col) + 5 * 4px + 18px); }
+  .qc-turn.ext:has(.qc-mccol) { width: calc(6 * var(--col) + 76px + 6 * 4px + 18px); }
+  .qc-turn.ext .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
+}
+
+/* 並びはゲームと同じく右から、1 体の中は左から。背景はサイトのまま */
+.qc-enemy-area { margin-bottom: 8px; }
+.qc-enemies { display: grid; grid-template-columns: repeat(3, minmax(0, 112px)); justify-content: start; gap: 2px; }
+.qc-enemy { direction: ltr; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-content: start; align-items: start; row-gap: 1px; min-width: 0; padding: 2px 1px; font-size: 0.7rem; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 6px; text-align: left; }
+.qc-enemy:hover:not(:disabled) { border-color: var(--line); }
+.qc-enemy.reserve { border: 1px dashed var(--line); }
+.qc-enemy.down .class-icon, .qc-enemy.down .qc-enemy-body { opacity: 0.55; }
+.qc-enemy > .qc-buffs { grid-column: 1 / -1; }
+.qc-enemy-mark { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
+/* アイコン（26px の菱形）の右の角を、HP バーの縦の真ん中に合わせる：名前 14px + バー 16px の半分 - アイコンの半分 = 9px */
+.qc-enemy-mark > .class-icon, .qc-enemy-mark > .class-text { margin-top: 9px; height: 26px; max-width: none; }
+.qc-enemy-mark > .class-text { font-size: 0.5rem; line-height: 26px; white-space: nowrap; }
+.qc-servant, .qc-target { font-size: 0.45rem; font-weight: 700; white-space: nowrap; color: #fff; }
+.qc-servant { color: #ffd45a; text-shadow: -1px 0 0 #14151a, 1px 0 0 #14151a, 0 -1px 0 #14151a, 0 1px 0 #14151a; }
+.qc-target { color: #d5ecff; text-shadow: 0 0 2px #0b3f8a, 0 0 2px #0b3f8a, 0 0 3px #1d6fd6; }
+.qc-enemy-body { display: flex; flex-direction: column; min-width: 0; }
+.qc-enemy-head { display: flex; min-width: 0; height: 14px; padding-left: 3px; }
+.qc-enemy .qc-name { flex: none; width: 100%; max-width: none; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; transform-origin: left center; font-size: 0.68rem; font-weight: 700; line-height: 14px; color: #fff; text-shadow: -1px -1px 0 #14151a, 1px -1px 0 #14151a, -1px 1px 0 #14151a, 1px 1px 0 #14151a, 0 0 2px #000; }
+.qc-hp { position: relative; display: block; margin-left: -4px; height: 25px; }
+/* 金属色の枠（両端がとがる）＋左の丸。黒い縁は下の層、金属色は 1px 内側の層 */
+.qc-knob { position: absolute; top: 2px; left: -3px; width: 12px; height: 12px; border: 1px solid #1b1613; border-radius: 50%; box-sizing: border-box; background: linear-gradient(#857c6c, #6d6050 45%, #45372a); }
+.qc-enemy .qc-bar { position: absolute; top: 0; left: 0; right: 0; width: auto; height: 16px; margin: 0; border: 0; border-radius: 0; background: #1b1613; clip-path: polygon(6px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 6px 100%, 0 50%); }
+.qc-enemy .qc-bar::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#5d4f43, #94826e 9%, #64594d 17%, #4a3a2d 50%, #40331f 84%, #594a35 92%, #352c1e); clip-path: polygon(5.5px 0, calc(100% - 6.5px) 0, 100% 50%, calc(100% - 6.5px) 100%, 5.5px 100%, 0 50%); }
+.qc-hpfill { position: absolute; inset: 3px 4px; background: #26120d; clip-path: polygon(4px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 4px 100%, 0 50%); }
+.qc-enemy .qc-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
+.qc-enemy .qc-bar i.was { background: #000; }
+.qc-enemy .qc-bar i.now { background: linear-gradient(#a84b58, #bb3c4d 8%, #cb3247 19%, #a9202a 40%, #981b21 48%, #981b21 66%, #ae212f 71%, #c02a3d 80%, #cc2e47 92%, #a93044); }
+/* 数字の縦の真ん中を、バーの下線（上から 16px）に合わせる */
+.qc-enemy .qc-hpnum { position: absolute; top: 8px; left: 4px; width: calc(100% - 6px); box-sizing: border-box; padding: 0 2px; height: 16px; overflow: hidden; white-space: nowrap; text-align: right; line-height: 16px; transform-origin: left center; color: #fff; font-variant-numeric: tabular-nums; text-shadow: -1px -1px 0 #17090b, 1px -1px 0 #17090b, -1px 1px 0 #17090b, 1px 1px 0 #17090b, 0 1px 2px #000; }
+.qc-hpnum b { font-size: 0.8rem; }
+.qc-hpnum small { margin-left: 2px; font-size: 0.55rem; font-weight: 700; }
+.qc-enemy-sub { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.qc-enemy-sub small { font-size: 0.55rem; white-space: nowrap; color: var(--muted); }
+/* 顔は HP バーより少し小さい幅にする */
+.qc-enemy-sub .face { width: calc(100% - 8px) !important; height: auto !important; aspect-ratio: 1; border-radius: 4px; flex: none; }
+/* PC の敵の欄は 1 体ぶんが狭いので、数字を小さめにして詰まりすぎないようにする */
+.qc-foes .qc-hpnum b { font-size: 0.7rem; }
+.qc-foes .qc-hpnum small { font-size: 0.48rem; margin-left: 1px; }
+.qc-foes .qc-enemies { gap: 0; }
+
+/* 情報欄の「その他」：ランダム効果の選択 */
+.random-select { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.random-select select { min-width: 0; max-width: 100%; flex: 1; }
+
+/* 10 の位と 1 の位（レベル・礼装のレベル） */
+/* 10 の位と 1 の位は 1 つの枠に入れる */
+.digit-level { display: inline-flex; vertical-align: middle; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+.digit-level .icon-field { position: relative; display: inline-flex; }
+.digit-level .num-step { position: static; }
+.digit-level input.num-input { width: 2.2ch; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.digit-level .num-step button { left: -1px; right: -1px; width: auto; height: 20px; line-height: 18px; transform: none; font-size: 0.7rem; }
+/* 指の端末は、ホイールを 2 つ並べる */
+.digit-level .wheel { min-width: 2.2ch; }
+.ce-level { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+/* 礼装に重ねると 1・上限 */
+.ce-pop { position: absolute; top: 100%; left: 0; z-index: 6; padding-top: 2px; visibility: hidden; }
+.ce-level .ce-pop { left: auto; right: 0; top: auto; bottom: 100%; padding: 0 0 22px; }
+.ce-pop > span { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; line-height: 1.3; }
+.svt-face-col .ce-wrap { position: relative; }
+.svt-face-col .ce-wrap:hover .ce-pop { visibility: visible; }
+.ce-level:hover > .ce-pop, .ce-level:focus-within > .ce-pop { visibility: visible; }
+.fou-img { display: block; border-radius: 4px; }
+.svt-card-row .field.fou-box { border: 1px solid var(--line); border-radius: 8px; padding: 1px 3px; gap: 2px; }
+.fou-box .fou-input input { border: 0; background: transparent; width: 52px; }
+/* オーダーチェンジの手順は × まで 1 行に収める */
+.qc-step.swap { gap: 1px; padding: 3px 2px; }
+.qc-step.swap img, .qc-step.swap .step-mc { width: 20px; height: 20px; }
+.qc-step.swap .qc-no { min-width: 0.8em; }
+.qc-step.swap button { padding: 0 3px; min-width: 0; min-height: 0; }
+.step-mc-icon { border-radius: 4px; flex: none; object-fit: contain; }
+
+/* 手で足すバフ・デバフ */
+.manual-buffs { display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; }
+.manual-buffs label { display: grid; grid-template-columns: 1fr 72px 1.4em; align-items: center; gap: 4px; }
+.manual-buffs input { width: 100%; box-sizing: border-box; padding: 2px 4px; }
+.manual-all summary { cursor: pointer; font-size: 0.8rem; }
+.manual-all .manual-buffs { margin-top: 4px; }
+.qc-manual-menu { width: 240px; max-height: calc(100vh / var(--z) - 8px); overflow-y: auto; }
+.qc-manual-target { cursor: context-menu; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* 敵の特性。敵の枠は少し小さくする */
+.qc-enemy { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.qc-enemy-sub .face { width: 70% !important; }
+.qc-traits { display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; margin-top: 2px; font-size: 0.55rem; line-height: 1.35; }
+.qc-traits > * { border: 1px solid var(--line); border-radius: 3px; padding: 0 2px; white-space: nowrap; }
+.qc-traits > b { border-color: #c23b3b; color: #c23b3b; white-space: normal; }
+
+/* サーヴァントを選ぶ：上に 6 枠 */
+.modal-head.slot-picker-head { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.slot-picker-title { display: flex; justify-content: space-between; align-items: center; }
+.party-slot.active { border: 2px solid var(--accent); background: var(--accent-soft); }
+.slot-pick { position: relative; display: block; width: 100%; max-width: 56px; }
+.slot-pick .svt-tile { max-width: none; }
+.slot-remove { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; line-height: 15px; border-radius: 50%; }
+.np-filters { gap: 4px 10px; align-items: center; margin-bottom: 6px; }

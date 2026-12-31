@@ -1,42 +1,43 @@
 import { useState } from 'react'
-import { useSeedDefaults } from './seed'
-import { useAppState } from './store'
-import { CalcTab } from './ui/CalcTab'
-import { CeTab } from './ui/CeTab'
-import { ClassScoreTab } from './ui/ClassScore'
-import { EffectTab } from './ui/EffectTab'
-import { MasterTab } from './ui/MasterTab'
-import { QuestTab } from './ui/QuestTab'
-import { SearchTab } from './ui/SearchTab'
-import { OwnedTab } from './ui/OwnedTab'
-import { ServantTab } from './ui/ServantTab'
-import { SettingsTab } from './ui/SettingsTab'
+import { useSeedDefaults } from './state/seed'
+import { useAppState } from './state/store'
+import { CeTab } from './ui/ces/CeTab'
+import { DamageCalc } from './ui/damageCalc/DamageCalc'
+import { ClassScoreTab } from './ui/master/ClassScore'
+import { MasterTab } from './ui/master/MasterTab'
+import { QuestCalc } from './ui/questCalc/QuestCalc'
+import { SearchTab } from './ui/search/SearchTab'
+import { EffectTab } from './ui/servants/EffectTab'
+import { OwnedTab } from './ui/servants/OwnedTab'
+import { ServantTab } from './ui/servants/ServantTab'
+import { SettingsTab } from './ui/settings/SettingsTab'
 
+/** 先頭がホーム画面 */
 const TABS = [
-  ['quest', 'クエスト'],
+  ['quest', 'クエスト計算'],
   ['owned', '所持サーヴァント'],
   ['supports', 'サポート候補'],
   ['ces', '概念礼装'],
   ['master', 'マスター'],
   ['score', 'クラススコア'],
-  ['calc', '手動計算'],
+  ['search', '探索'],
+  ['damage', '手動計算'],
   ['effects', '検索'],
   ['settings', '設定'],
-  ['search', '探索'],
 ] as const
 
 type TabId = (typeof TABS)[number][0]
 
 export default function App() {
   const [state, update, replace] = useAppState()
-  const [tab, setTab] = useState<TabId>('quest')
+  const [tab, setTab] = useState<TabId>(TABS[0][0])
   useSeedDefaults(update)
 
   return (
     <div className="app">
       <header>
         <h1>SHEBA</h1>
-        <span className="muted">FGO 周回編成サーチ</span>
+        <span className="muted">FGO クエスト計算</span>
       </header>
       <nav className="tabs">
         {TABS.map(([id, label]) => (
@@ -47,16 +48,16 @@ export default function App() {
         ))}
       </nav>
       <main>
-        {tab === 'quest' && <QuestTab state={state} update={update} />}
+        {tab === 'quest' && <QuestCalc state={state} update={update} />}
         {tab === 'owned' && <OwnedTab state={state} update={update} />}
         {tab === 'supports' && <ServantTab state={state} update={update} />}
         {tab === 'ces' && <CeTab state={state} update={update} />}
         {tab === 'master' && <MasterTab state={state} update={update} />}
-        {tab === 'calc' && <CalcTab state={state} update={update} />}
         {tab === 'score' && <ClassScoreTab state={state} update={update} />}
+        {tab === 'search' && <SearchTab state={state} update={update} />}
+        {tab === 'damage' && <DamageCalc state={state} />}
         {tab === 'effects' && <EffectTab state={state} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
-        {tab === 'search' && <SearchTab state={state} update={update} />}
       </main>
       <footer className="muted">
         ゲームデータ: <a href="https://atlasacademy.io/">Atlas Academy</a>。非公式ツールです。

@@ -1,7 +1,6 @@
 // クエスト情報を計算用の形に変換する。
-import type { NiceSkill, NiceQuestPhase, QuestEnemy } from '../data/atlasTypes'
-import { functionToEffects } from './parse'
-import type { NiceFunction } from '../data/atlasTypes'
+import type { NiceSkill, NiceQuestPhase, QuestEnemy, NiceFunction } from '../data/atlasTypes'
+import { functionToEffects } from './parse/effects'
 import type { BuffEffect, EnemySpec, QuestSpec } from './types'
 
 /** 敵の常時効果のうち、こちらの与ダメージに影響するもの */

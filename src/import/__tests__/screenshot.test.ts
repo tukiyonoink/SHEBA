@@ -8,8 +8,7 @@ import { describe, expect, it } from 'vitest'
 import ceExpected from './ce-screenshots.expected.json'
 import expected from './screenshots.expected.json'
 import type { FaceRefs } from '../match'
-import { recognize } from '../recognize'
-import type { CardKind } from '../recognize'
+import { recognize, type CardKind } from '../recognize'
 
 const dir = process.env.SHOTS_DIR
 const data = join(import.meta.dirname, '..', '..', '..', 'public', 'data', 'JP')

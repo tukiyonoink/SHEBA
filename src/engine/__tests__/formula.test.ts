@@ -2,8 +2,7 @@
 // 期待値は、実機と照合済みの Chaldea（FGO シミュレータ）のテストケースから移した。
 // サーヴァントのステータスは Atlas Academy（JP）の値。
 import { describe, expect, it } from 'vitest'
-import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits } from '../formula'
-import type { DamageParams, NpGainParams } from '../formula'
+import { calcDamage, calcNpGain, DAMAGE_DEFAULTS, NP_GAIN_DEFAULTS, splitHits, type DamageParams, type NpGainParams } from '../formula'
 
 const dmg = (p: Partial<DamageParams> & Pick<DamageParams, 'attack' | 'card'>) => calcDamage({ ...DAMAGE_DEFAULTS, ...p })
 const gain = (p: Partial<NpGainParams> & Pick<NpGainParams, 'attackerNpCharge' | 'card'>) =>

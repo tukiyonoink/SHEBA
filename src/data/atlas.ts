@@ -14,8 +14,7 @@ import type {
   NiceServant,
   NiceWarQuest,
 } from './atlasTypes'
-import type { EffectRow } from './effectIndex'
-import { buildEffectIndex } from './effectIndex'
+import { type EffectRow, buildEffectIndex } from './effectIndex'
 import {
   isPlayableServant,
   slimBasicServant,
@@ -26,8 +25,13 @@ import {
   slimMysticCode,
   slimServant,
   slimSkill,
+  type CommandCodeSummary,
+  type ClassBoardSummary,
+  type EquipSummary,
+  type EventWar,
+  type FreeQuestWar,
+  type MysticCodeSummary,
 } from './slim'
-import type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 

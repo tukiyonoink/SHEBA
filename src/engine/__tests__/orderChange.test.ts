@@ -1,9 +1,9 @@
 // オーダーチェンジ（前衛 3 騎＋控え、礼装スキルで入れ替え）の確認。
 import { describe, expect, it } from 'vitest'
-import { orderedUses, simulate } from '../battle'
-import type { Plan, SkillUse } from '../battle'
-import { searchParties } from '../search'
-import type { SearchInput, Solution } from '../search'
+import { simulate, orderedUses } from '../simulate'
+import type { Plan, SkillUse } from '../battleTypes'
+import { searchParties } from '../../search/parties'
+import type { Solution, SearchInput } from '../../search/types'
 import type { BuffEffect, Effect, McSpec, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
 
 const rel: Relations = {

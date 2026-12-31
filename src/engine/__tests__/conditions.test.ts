@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { NiceFunction, NiceSkill } from '../../data/atlasTypes'
-import { playerEffects, toSkillSpec } from '../parse'
+import { toSkillSpec } from '../parse/skills'
+import { playerEffects } from '../parse/effects'
 import { matchTraits } from '../types'
 
 const fn = (over: Partial<NiceFunction> = {}, sval: Record<string, number> = {}): NiceFunction => ({

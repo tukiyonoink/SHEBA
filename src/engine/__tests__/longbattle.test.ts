@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import { withFinalWaveTurns } from '../quest'
-import { searchParties } from '../search'
-import type { SearchInput, Solution } from '../search'
+import { searchParties } from '../../search/parties'
+import type { Solution, SearchInput } from '../../search/types'
 import type { BuffEffect, Effect, QuestSpec, Relations, UnitSpec } from '../types'
 
 const rel: Relations = {

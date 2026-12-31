@@ -1,0 +1,291 @@
+/* === クエスト計算 === */
+/* 手動のクエスト計算 */
+.qc-party .slot-cell { text-align: center; }
+.qc-party .slot-face.on { outline: 2px solid var(--accent); border-radius: 6px; }
+.qc-face, .qc-ce { display: block; border: 0; padding: 0; background: none; line-height: 0; border-radius: 0; min-height: 0; }
+.qc-party .ce-star { pointer-events: none; }
+.qc-party .tag { pointer-events: none; }
+.qc-empty { width: 52px; height: 52px; padding: 0; border-style: dashed; color: var(--muted); }
+.qc-mc { padding: 2px; border: 0; background: none; }
+.qc-mc-list { display: flex; flex-direction: column; gap: 6px; }
+.qc-mc-list button { text-align: left; padding: 8px; }
+.qc-mc-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.qc-mc-name { display: flex; align-items: center; gap: 8px; }
+.mc-skills { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.mc-skills li { display: flex; gap: 6px; align-items: flex-start; }
+.mc-skills .info-detail { display: block; }
+/* サーヴァント選択：クラスは 3 行 × 5 列 */
+.picker-classes .chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 320px; margin: 6px 0; }
+.picker-classes .chip { justify-content: center; }
+.svt-tile.picker-tile { border-color: transparent; }
+.qc-editor { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; text-align: left; }
+.qc-turn { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 10px; text-align: left; }
+.qc-turn.skipped { opacity: 0.55; }
+.qc-turn h4 { margin: 0 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.qc-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qc-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
+.qc-bar i { position: absolute; inset: 0 auto 0 0; }
+.qc-bar i.was { background: rgba(194, 59, 59, 0.35); }
+.qc-bar i.now { background: var(--danger); }
+.qc-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.qc-gauge { width: 3.6em; font-size: 0.8rem; color: var(--muted); }
+.qc-gauge.full { color: var(--accent); font-weight: bold; }
+.qc-skill { display: inline-flex; flex-direction: column; align-items: center; padding: 2px; min-width: 42px; font-size: 0.65rem; }
+.qc-skill img { width: 32px; height: 32px; border-radius: 4px; }
+.qc-skill:disabled { opacity: 0.35; }
+.qc-card.buster, .qc-step.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
+.qc-card.arts, .qc-step.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
+.qc-card.quick, .qc-step.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
+/* スキルの対象・効果の選択は、騎の画像の上に重ねる */
+.qc-choose { position: absolute; top: 0; left: 0; right: 0; z-index: 20; border: 1px solid var(--accent); border-radius: 8px; padding: 6px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+.qc-np-kind { font-size: 0.7em; margin-right: 2px; }
+.qc-step .qc-pick { margin-left: 0; font-size: 0.75rem; }
+.qc-step .qc-pick ~ button { margin-left: auto; }
+.qc-code { border-radius: 4px; }
+.qc-card { position: relative; }
+.qc-code-mini { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 3px; pointer-events: none; }
+/* クエスト計算：乱数の切り替えと、選んだカードの見出しは折り返さない */
+.qc-rate button { white-space: nowrap; padding: 4px 8px; }
+/* クエスト計算の編成：検索結果の表と同じ見た目で、画面の幅に収める */
+.result-table.qc-party { min-width: 0; width: auto; }
+.result-table.qc-party th { font-size: 0.7rem; padding: 2px 0; position: static; }
+.result-table.qc-party .mc-cell { min-width: 44px; padding: 2px; }
+.result-table.qc-party .mc-cell small { display: block; font-size: 0.65rem; }
+/* クエスト計算：スキルは前衛 3 騎を横に並べ、騎ごとに S1〜S3 */
+.qc-board { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.qc-column { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.qc-owner { display: flex; align-items: center; gap: 4px; }
+.qc-skills { display: flex; gap: 2px; width: 100%; justify-content: center; }
+.qc-skills .qc-skill { flex: 1; min-width: 0; max-width: 46px; padding: 1px; }
+.qc-skills .qc-skill img { width: 100%; max-width: 32px; height: auto; aspect-ratio: 1; }
+/* 編成欄のドラッグ */
+.qc-face, .qc-ce { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.qc-party .slot-face img { pointer-events: none; }
+.qc-party td.qc-over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.qc-ghost { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -70%); width: calc(52px * var(--z)); min-height: 22px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); font-size: 0.7rem; text-align: center; line-height: 1.6; }
+.qc-ghost img { display: block; width: 100%; border-radius: 4px; }
+.qc-ghost.ce img { height: calc(22px * var(--z)); object-fit: cover; }
+/* オーダーチェンジ：前衛と控えを一度に出す */
+.qc-swap { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 6px; }
+.qc-swap button { padding: 3px; }
+.qc-swap button.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.qc-swap button:disabled { opacity: 0.35; }
+/* クエスト計算：宝具とカードはスキルと同じ幅で騎の下に並べる */
+.qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.qc-mccol .qc-owner { min-height: 36px; }
+.qc-turn { container-type: inline-size; }
+@container (max-width: 620px) {
+  .qc-board, .qc-board.with-mc { gap: 4px; }
+  .qc-skills .qc-card { font-size: 0.75rem; letter-spacing: -0.04em; }
+  .qc-skills .qc-card small { font-size: 0.6rem; }
+  .qc-mccol .step-mc { font-size: 0.6rem; }
+}
+.qc-card { font-weight: bold; min-height: 34px; padding: 2px; }
+.qc-card.np { width: 100%; max-width: 142px; }
+.qc-skills .qc-card { flex: 1; min-width: 0; max-width: 46px; }
+.qc-card small { font-weight: normal; }
+/* 手順：縦に並べる */
+.qc-seq { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; min-width: 0; }
+.qc-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font-size: 0.8rem; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.qc-step img { pointer-events: none; }
+.qc-step button { margin-left: auto; padding: 0 6px; }
+.qc-step.bad { border-color: var(--danger); }
+.qc-step.ex { cursor: default; }
+.qc-step.dim { opacity: 0.4; }
+.qc-stars { color: var(--muted); }
+.qc-wipe { color: var(--danger); font-weight: bold; }
+.qc-next { text-align: center; font-size: 0.75rem; font-weight: bold; color: var(--accent); border-bottom: 1px dashed var(--accent); padding-bottom: 2px; }
+.info-hits { border-collapse: collapse; text-align: center; font-size: 12px; }
+.info-hits th, .info-hits td { border: 1px solid var(--line); padding: 2px 8px; }
+.info-hits th { color: var(--muted); font-weight: normal; }
+.qc-step.qc-over { outline: 2px dashed var(--accent); }
+.qc-no { color: var(--muted); min-width: 1.2em; }
+/* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */
+.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 354px; gap: 12px; align-items: start; width: min(calc(100vw / var(--z) - 32px), 1720px); margin-left: calc((100% - min(calc(100vw / var(--z) - 32px), 1720px)) / 2); box-sizing: border-box; }
+.qc-main { min-width: 0; --foes: 270px; --seq: 140px; }
+.qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
+.qc-wide .qc-top { display: grid; grid-template-columns: calc(var(--foes) + var(--seq) + 10px) minmax(0, 1fr); gap: 10px; align-items: start; }
+.qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
+.qc-field { font-size: 0.75rem; font-weight: normal; }
+.qc-affinity { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; }
+.qc-affinity p { margin: 0; }
+.qc-aff-charts { display: flex; gap: 4px; align-items: flex-start; }
+/* 2 枚の高さがそろうように、幅は画像の縦横比で分ける */
+.qc-aff-charts img { flex: 1.76 1 0; min-width: 0; height: auto; border-radius: 4px; }
+.qc-aff-charts img.attribute { flex-grow: 1.93; }
+.qc-foes .qc-enemies { margin: 4px 0 10px; }
+.qc-side { position: sticky; top: 52px; max-height: calc(100vh / var(--z) - 64px); overflow-y: auto; }
+.qc-side .qc-editor { margin: 6px 0 0; }
+.qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.qc-panel.on { border-color: var(--accent); }
+.qc-panel .qc-editor { border: 0; padding: 0; margin: 0; }
+@media (min-width: 1500px) { .section.qc-wide { grid-template-columns: minmax(0, 1fr) 360px; } .qc-main { --foes: 318px; --seq: 158px; } }
+/* クエスト計算：騎の間隔を詰める（マスターも騎と同じ幅で横並び） */
+.qc-board { grid-template-columns: repeat(3, minmax(0, 132px)); gap: 8px; justify-content: start; }
+.qc-board.with-mc { grid-template-columns: repeat(4, minmax(0, 132px)); }
+.qc-party-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.qc-party-box { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
+.qc-party-box .result-scroll { max-width: 100%; }
+.qc-cost { font-weight: bold; font-variant-numeric: tabular-nums; }
+.qc-cost.over { color: var(--danger); }
+.qc-ignore { font-size: 0.8rem; max-width: 12em; }
+/* 敵はゲームと同じく右から並べる */
+.qc-enemies { direction: rtl; }
+/* ドラッグ中は元の位置に画像を残さない */
+.qc-party td.qc-src-svt .slot-face, .qc-party td.qc-src-ce .ce-wrap { opacity: 0; }
+.qc-step[data-held] { position: relative; z-index: 60; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
+.qc-step[data-held]:not(.card) { background: var(--panel); }
+.qc-step-skill { border-radius: 4px; }
+/* 右の列は、どの騎か分かるように名前を先頭にする（並び替えなどのボタンは育成欄の下） */
+.qc-side .qc-editor { display: flex; flex-direction: column; gap: 4px; }
+.qc-side .qc-editor > .qc-row { order: 1; }
+.qc-side .qc-editor > .svt-info { order: 2; }
+/* スキルは画像だけ。CT は画像に重ねる */
+.qc-skills .qc-skill { position: relative; justify-content: center; min-height: 34px; }
+.qc-skill .qc-ct { position: absolute; inset: auto 0 0 0; font-weight: bold; font-size: 0.65rem; line-height: 1.3; background: rgba(0, 0, 0, 0.65); color: #fff; border-radius: 0 0 4px 4px; }
+/* NP ゲージ */
+.qc-np { position: relative; display: block; width: 100%; max-width: 142px; height: 15px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.qc-np i { position: absolute; inset: 0 auto 0 0; background: #6fa8e8; transition: width 0.3s; }
+.qc-np.oc1 i { background: #f2b01e; }
+.qc-np.oc2 i { background: #f0742a; }
+.qc-np.oc3 i { background: #d9463b; }
+.qc-np b { position: relative; display: block; text-align: center; font-size: 0.65rem; line-height: 15px; color: #111; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+/* カードは 1 枚ずつ横に並べる */
+.qc-board { grid-template-columns: repeat(3, minmax(0, 168px)); }
+.qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 168fr)) minmax(0, 120fr); max-width: 648px; }
+.qc-deck { display: flex; gap: 1px; width: 100%; justify-content: center; }
+.qc-deck .qc-card { flex: 1; min-width: 0; max-width: 28px; width: auto; height: 38px; align-self: center; padding: 0; font-size: 0.8rem; }
+.qc-card.used { opacity: 0.2; }
+@container (max-width: 390px) {
+  /* スマホではマスター礼装を下の段に */
+  .qc-board.with-mc { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+  .qc-mccol { grid-column: 1 / -1; flex-direction: row; }
+  .qc-mccol .qc-owner { min-height: 0; }
+  .qc-mccol .qc-skills { width: 132px; }
+}
+/* 手順の並べ替え：行が滑って隙間ができる */
+.qc-step.qc-shift { transition: transform 0.18s ease; }
+/* 概念礼装はサーヴァントの画像の下 */
+.qc-party .slot-face { height: auto; }
+.qc-party .ce-wrap { position: relative; margin-top: 2px; }
+.qc-party .slot-cell { vertical-align: top; }
+/* 説明のチップ */
+.qc-tip { position: fixed; z-index: 70; width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); font-size: calc(0.9rem * var(--z)); line-height: 1.5; white-space: pre-wrap; pointer-events: none; }
+.qc-options { display: flex; flex-direction: column; gap: 4px; }
+.qc-options .qc-ignore { display: flex; align-items: center; gap: 4px; max-width: none; }
+/* クエスト計算の情報欄：顔の下に礼装、スキル・アペンドの横にアイコン */
+.svt-face-col { display: flex; flex-direction: column; gap: 2px; width: 52px; flex: none; align-self: flex-start; }
+.svt-face-col .ce-wrap { position: relative; left: auto; right: auto; bottom: auto; height: 22px; line-height: 0; }
+.face-btn { display: block; padding: 0; border: 0; background: none; line-height: 0; min-height: 0; }
+.icon-field { display: inline-flex; align-items: center; gap: 2px; }
+.field-icon { border-radius: 4px; flex: none; }
+.svt-card-row.with-icons { align-items: flex-end; flex-wrap: wrap; }
+.svt-card-row.with-icons > .field { flex-wrap: wrap; gap: 2px 4px; }
+.svt-card-row.with-icons > .field:not(.np-field) { flex-wrap: nowrap; gap: 2px 3px; }
+.svt-card-row.with-icons > .field:not(.np-field) .field-label { width: 4em; flex: none; white-space: nowrap; }
+.svt-card-row.with-icons > .field:not(.np-field) { flex: 1 1 0; min-width: 0; }
+.svt-card-row.with-icons .icon-field { gap: 1px; }
+.svt-card-row.with-icons .icon-field input { width: 42px; padding-left: 3px; padding-right: 0; }
+.field-icon { width: 20px; height: 20px; }
+/* 見出しのボタンと星は右に寄せる */
+.qc-head-right { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+/* 礼装なしは薄い灰色の枠 */
+.qc-party .ce-none, .svt-face-col .ce-none { box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; line-height: 20px; }
+/* ターンの枠のスキルは画像だけ（枠なし） */
+.qc-board .qc-skill { border-color: transparent; background: none; }
+/* 押すところの枠は画像の幅に合わせる */
+.qc-board .qc-skills .qc-skill { flex: 0 1 36px; }
+/* 情報欄：枠の中にアイコンと数字。△▽は重ねたときに上下に出す */
+.svt-card-row.with-icons .icon-field, .np-field .icon-field { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; }
+.icon-tip { display: inline-flex; }
+.num-step { position: relative; display: inline-flex; }
+.svt-card-row.with-icons .icon-field input.num-input, .np-field .num-input { width: 2.2ch; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num-step button { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; width: 22px; min-width: 0; min-height: 0; height: 14px; padding: 0; line-height: 12px; font-size: 0.6rem; border-radius: 4px; background: var(--panel); visibility: hidden; }
+.num-step .num-up { bottom: calc(100% + 1px); }
+.num-step .num-down { top: calc(100% + 1px); }
+.icon-field:hover .num-step button, .num-step:focus-within button { visibility: visible; }
+.svt-card-row.with-icons { padding: 4px 0; }
+/* 手順の見出し */
+.qc-seq-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+/* 右の列は枠ごとに見出し */
+.qc-panel h5 { margin: 0 0 4px; font-size: 0.75rem; color: var(--muted); }
+.qc-add { width: 100%; min-height: 56px; border-style: dashed; color: var(--muted); }
+/* 交代で下がった騎のスキル */
+.qc-out { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.qc-out .qc-skills { width: auto; }
+.qc-out .qc-skill { flex: none; width: 36px; border-color: transparent; background: none; }
+/* 詳細欄のスキル画像 */
+.info-skill { display: flex; gap: 6px; align-items: flex-start; }
+.info-skill .field-icon { width: 28px; height: 28px; margin-top: 2px; }
+.info-skill > div { min-width: 0; }
+/* 情報欄：名前の横のレベルと、礼装の凸数・レベル */
+.svt-card-name .field { margin-left: 8px; font-size: 0.8rem; font-weight: normal; }
+.qc-ce-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.8rem; }
+.qc-detail { display: block; margin: 2px auto 0; font-size: 0.65rem; padding: 0 6px; min-height: 20px; line-height: 18px; }
+/* 情報欄：△▽は枠と同じ幅 */
+.svt-card-row.with-icons .icon-field { position: relative; }
+.svt-card-row.with-icons .icon-field .num-step { position: static; }
+.svt-card-row.with-icons .num-step button { left: -1px; right: -1px; width: auto; height: 20px; line-height: 18px; transform: none; font-size: 0.7rem; }
+/* ATK フォウ：重ねると下に 0・1000・2000 と △▽ */
+.fou-input { position: relative; display: inline-flex; }
+.fou-input input { width: 64px; }
+.fou-pop { position: absolute; top: 100%; left: 0; z-index: 5; padding-top: 2px; visibility: hidden; }
+.fou-pop > span { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; }
+.fou-input:hover .fou-pop, .fou-input:focus-within .fou-pop { visibility: visible; }
+.qc-atk { font-size: 0.8rem; white-space: nowrap; }
+/* 情報欄：削除と「その他」は右上に縦に並べる */
+/* 情報欄の名前の行：名前のすぐ右に Lv・削除・その他 */
+.svt-card-name.with-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: normal; }
+.svt-actions { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; }
+.svt-card-name.with-actions .svt-actions .field { margin-left: 0; }
+/* 礼装の行は折り返さない（凸数は星で分かるので文字は出さない） */
+.qc-ce-row { flex-wrap: nowrap; gap: 4px 6px; white-space: nowrap; }
+.qc-ce-row .limit-stars { padding-left: 4px; padding-right: 0; }
+.qc-ce-row .limit-text { display: none; }
+/* 完凸の印 */
+.ce-star { width: 15px; height: 15px; }
+/* 編成の × はマウスを重ねたときだけ */
+.qc-remove { display: none; position: absolute; top: 0; right: 0; z-index: 3; width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; line-height: 15px; border-radius: 50%; }
+/* 顔に重ねると騎の ×、礼装に重ねると礼装の × */
+@media (hover: hover) { .qc-party .qc-face:hover ~ .qc-remove, .qc-party .slot-face > .qc-remove:hover, .qc-party .ce-wrap:hover .qc-remove { display: block; } }
+/* 使用済みのスキル（押すと取り消し） */
+.qc-board .qc-skill.used, .qc-out .qc-skill.used { opacity: 0.45; }
+.qc-board .qc-skill.used:disabled, .qc-out .qc-skill.used:disabled { opacity: 0.3; }
+.qc-setting { display: flex; gap: 8px; align-items: flex-start; }
+.qc-setting span { display: flex; flex-direction: column; gap: 2px; }
+/* 敵：左にクラスアイコン、右に名前と HP、その下に HP バーと顔 */
+/* 付いているバフ・デバフ：付けた騎の顔とスキル画像、その下に名前と値 */
+.qc-buffs { display: flex; flex-direction: column; gap: 3px; width: 100%; font-size: 0.7rem; line-height: 1.3; text-align: left; font-weight: normal; }
+.qc-buff-group { display: flex; align-items: flex-start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.qc-buff-src { display: flex; flex: none; gap: 1px; align-items: center; }
+.qc-buff-src img, .qc-buff-src > * { border-radius: 4px; flex: none; }
+.qc-buff-src img { object-fit: cover; }
+.qc-buff-src .qc-buff-np { display: inline-block; width: 16px; height: 16px; line-height: 14px; font-size: 0.6rem; text-align: center; font-weight: bold; border: 1px solid var(--muted); box-sizing: border-box; }
+.qc-buff-src .step-mc { font-size: 0.6rem; line-height: 16px; }
+.qc-buff-list { display: flex; flex: 1; flex-direction: column; align-items: stretch; min-width: 0; font-size: 0.6rem; line-height: 16px; background: rgba(59, 118, 217, 0.12); border-radius: 3px; overflow: hidden; }
+.qc-buff-list > span { padding: 0 2px; white-space: nowrap; overflow: hidden; transform-origin: left center; }
+.qc-buff-list > span.down { background: rgba(194, 59, 59, 0.14); }
+/* デバフだけの枠と敵の枠は、全体を赤い地にする */
+.qc-buff-list.foe, .qc-buff-list:not(:has(> span:not(.down))) { background: rgba(194, 59, 59, 0.14); }
+/* 敵の枠は狭いので、文字を詰めずに折り返す。1 行目はアイコンの右、2 行目からはアイコンの下も使う */
+/* 敵の枠は狭いので、画像の下に効果を 1 効果 1 行で並べる（幅いっぱいを使う） */
+.qc-enemy .qc-buff-group { flex-direction: column; align-items: stretch; background: rgba(194, 59, 59, 0.14); }
+.qc-enemy .qc-buff-list.foe { background: none; }
+.qc-enemy .qc-buff-list.foe > span { padding: 0; }
+.qc-buff-list:not(:has(> span:not(.down))) > span.down { background: none; }
+.qc-buffs small { color: var(--muted); }
+.qc-buff-more { display: flex; flex-direction: column; }
+.qc-buff-more > summary { list-style: none; cursor: pointer; font-size: 0.6rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.qc-buff-more > summary::-webkit-details-marker { display: none; }
+.qc-buff-more > summary::before { content: '▽ '; }
+.qc-buff-more[open] > summary::before { content: '△ '; }
+.qc-buff-more > .qc-buff-group { margin-top: 3px; }
+/* 小さすぎた文字を底上げする */
+.qc-step { font-size: 0.85rem; }
+.qc-np { height: 17px; }
+.qc-np b { font-size: 0.75rem; line-height: 17px; }
+.qc-skill .qc-ct { font-size: 0.75rem; }
+.result-table.qc-party th { font-size: 0.75rem; }
+.add-defaults { gap: 6px 12px; align-items: center; margin-bottom: 6px; }
+.add-defaults label { display: inline-flex; align-items: center; gap: 4px; }
+.quest-modal { max-width: 900px; }

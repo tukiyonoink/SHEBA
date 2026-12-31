@@ -1,0 +1,25 @@
+/* === PC の拡大と、選ぶポップアップの幅 === */
+/* PC は全体を大きく表示する（ブラウザの拡大に近い）。狭い画面の並びにならない幅でだけ掛ける */
+:root { --z: 1; }
+@media (pointer: fine) and (min-width: 1440px) { :root { --z: 1.12; } }
+@media (pointer: fine) and (min-width: 1600px) { :root { --z: 1.2; } }
+@media (pointer: fine) and (min-width: 1760px) { :root { --z: 1.25; } }
+@media (pointer: fine) and (min-width: 2300px) { :root { --z: 1.5; } }
+@media (pointer: fine) and (min-width: 1440px) {
+  #root { zoom: var(--z); }
+  .app { max-width: 1240px; }
+}
+.svt-card-row.with-icons > .field:not(.np-field) { flex: 0 1 auto; }
+.svt-card-row.with-icons .np-field { margin-left: 6px; }
+.quest-type { margin: 10px 0 0; font-size: 0.95rem; }
+.quest-type + .quest-list { margin-top: 4px; }
+.quest-lv { display: inline-block; min-width: 3.6em; margin-right: 6px; font-weight: bold; font-size: 0.8rem; color: var(--accent); }
+/* クラスの行：サーヴァントはアイコンの右にだけ折り返す */
+.class-row.picker-row { display: flex; align-items: flex-start; gap: 4px; }
+.picker-row .class-cell { flex: none; width: 56px; }
+.picker-row .svt-grid { flex: 1; min-width: 0; }
+@media (max-width: 600px) { .picker-row .class-cell { width: 36px; } }
+/* PC は選ぶポップアップを横に広くする */
+@media (min-width: 900px) {
+  .modal:has(.svt-grid-wrap), .modal:has(.qc-mc-list), .modal.quest-modal { max-width: 1200px; }
+}

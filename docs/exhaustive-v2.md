@@ -1,6 +1,6 @@
 # 全件探索 v2（実装メモ）
 
-Notion の仕様書「SHEBA 探索ロジック（search-logic-v2）」の 3〜9 章に沿った、別の全件探索。既存の簡易探索・全件探索（`search.ts` の `searchParties`）はそのまま残してあり、画面の「全件探索 v2」ボタン（`SearchSettings.exhaustiveV2`）で切り替える。本体は `src/engine/exhaustiveV2.ts`（`searchPartiesV2`）。戦闘シミュレータ（`battle.ts`）と手順の探索（`Planner.solve`）は共有する。
+Notion の仕様書「SHEBA 探索ロジック（search-logic-v2）」の 3〜9 章に沿った、別の全件探索。既存の簡易探索・全件探索（`search/parties.ts` の `searchParties`）はそのまま残してあり、画面の「全件探索 v2」ボタン（`SearchSettings.exhaustiveV2`）で切り替える。本体は `src/search/exhaustiveV2.ts`（`searchPartiesV2`）。戦闘シミュレータ（`battle.ts`）と手順の探索（`Planner.solve`）は共有する。
 
 仕様書の「実装後に見るページ」（10 章・11 章・付録）は、書いた本人が「確認していない・確定情報として実装しないでほしい」としているので、実装の根拠にはしていない。並列と再開は 10 章の考え方（番号の剰余・調べ終えた印）を既存の仕組みに合わせて実装した。
 

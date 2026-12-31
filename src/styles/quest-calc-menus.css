@@ -1,0 +1,23 @@
+/* === クエスト計算：使用予約とカードの右クリックメニュー === */
+/* 後のターンで使うスキル：薄くして「〇W 使用」を重ねる */
+.qc-skill.reserved img { opacity: 0.3; }
+.qc-resv { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 0.7rem; font-weight: bold; line-height: 1.15; pointer-events: none; }
+.qc-setting select { max-width: 100%; margin: 2px 0; }
+
+/* カードの右クリックメニュー */
+.qc-menu-back { position: fixed; inset: 0; z-index: 1000; }
+.qc-card-menu { position: fixed; z-index: 1001; background: var(--panel, #fff); color: inherit; border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 6px; min-width: 210px; }
+.qc-card-menu .qc-row { margin: 0; flex-wrap: nowrap; }
+.qc-card-menu .qc-card { width: 38px; max-width: none; flex: none; }
+.ce-virtual { align-items: center; }
+.qc-class-score { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+
+.qc-card.has-code { box-shadow: inset 0 0 0 2px #e2a400; }
+.qc-code-list { display: flex; flex-direction: column; gap: 2px; width: 300px; max-width: 100%; height: 200px; overflow-y: auto; }
+.qc-code-list button { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 2px 4px; text-align: left; font-size: 0.8rem; }
+.qc-code-list button.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.qc-code-list img { border-radius: 4px; }
+.qc-code-list small { display: block; }
+.qc-card-menu input { width: 100%; box-sizing: border-box; }
+.qc-boosts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.qc-boosts label { display: flex; align-items: center; gap: 4px; }

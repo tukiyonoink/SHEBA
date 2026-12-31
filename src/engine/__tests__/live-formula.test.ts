@@ -2,10 +2,9 @@
 // formula.test.ts と同じ検証値を、parse.ts → battle.ts を通して確かめる。LIVE=1 のときだけ実行する。
 import { describe, expect, it } from 'vitest'
 import { getQuestPhase, getRelations, getServant } from '../../data/atlas'
-import { simulate } from '../battle'
-import { buildUnit } from '../parse'
+import { simulate } from '../simulate'
+import { buildUnit, type ServantBuild } from '../parse/unit'
 import { questFromPhase } from '../quest'
-import type { ServantBuild } from '../parse'
 import type { EnemySpec, UnitSpec } from '../types'
 
 const live = process.env.LIVE === '1'

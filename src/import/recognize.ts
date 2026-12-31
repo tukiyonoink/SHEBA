@@ -1,8 +1,6 @@
 // スクショ 1 枚からサーヴァント（スキル強化画面）または礼装（霊基一覧）と、レベル・スキルレベルを読み取る
-import { detectGrid } from './grid.ts'
-import type { CardBox, Img } from './grid.ts'
-import { cardFeature, distance, faceBox, FEAT_LEN, matchFace, regionFeature } from './match.ts'
-import type { Candidate, FaceRefs } from './match.ts'
+import { detectGrid, type CardBox, type Img } from './grid.ts'
+import { cardFeature, distance, faceBox, FEAT_LEN, matchFace, regionFeature, type Candidate, type FaceRefs } from './match.ts'
 import { grandScore, GRAND_THRESHOLD } from './grand.ts'
 import { BANDS, readCardText, readCeMlb } from './ocr.ts'
 

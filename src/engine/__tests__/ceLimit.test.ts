@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EquipSummary } from '../../data/atlas'
-import { ceLevelCaps, ceLevelNeedsMlb, ceLimitFromCap } from '../parse'
+import { ceLevelNeedsMlb, ceLimitFromCap, ceLevelCaps } from '../parse/ce'
 
 const ce = (rarity: number, lvMax: number) => ({ id: 1, collectionNo: 1, name: '', rarity, atkBase: 0, atkMax: 0, lvMax, skills: [] }) as unknown as EquipSummary
 

@@ -1,0 +1,307 @@
+// クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
+import { useCallback, useState, type MouseEvent } from 'react'
+import type { CardSetting } from '../../calc/cardMod'
+import type { ManualValues, QcMember, QcSkill, QcTurn, QcTurnResult } from '../../calc/questCalc'
+import type { CommandCodeSummary } from '../../data/slim'
+import type { CardType, QuestSpec, SkillSpec } from '../../engine/types'
+import { Face } from '../shared/common'
+import { fieldLabels } from '../shared/traitNames'
+import { BuffList, isDebuff } from './BuffList'
+import { CardDeck } from './CardDeck'
+import { cardInfo } from './cardInfo'
+import { CardMenu, type CardMenuAt } from './CardMenu'
+import { EnemyList } from './EnemyList'
+import { pct, starText } from './format'
+import { ManualMenu } from './ManualMenu'
+import type { SavedMember } from './saved'
+import { SkillChooser, type Choosing } from './SkillChooser'
+import { StepList } from './StepList'
+import { useManualMenu } from './useManualMenu'
+import { useRowAnimation } from './useRowAnimation'
+
+export function TurnView({
+  wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, moveUsed, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
+}: {
+  codes: CommandCodeSummary[]
+  /** 騎の札ごとのコマンドコード・カード強化を変える（null で消す） */
+  onCardSetting: (uid: string, key: string, setting: CardSetting | null) => void
+  /** 手順の行を別のターンへ移す（kind = スキル / カード、index = そのターンでの位置、toId = 移し先のターン） */
+  onMoveStep: (kind: 'skills' | 'cards', index: number, toId: string) => void
+  wide: boolean
+  ignoreNp: boolean
+  /** 控えのスキルも使える */
+  extended: boolean
+  showBuffs: boolean
+  showAoeTotal: boolean
+  autoCrit: boolean
+  hitTip: boolean
+  /** 使ったスキルを押すと、このターンで使い直す */
+  moveUsed: boolean
+  /** 後のターンで使う予定なら、その Wave の番号 */
+  reservedAt: (actor: string | 'mc', slot: number) => number | null
+  onUse: (apply: (t: QcTurn) => QcTurn, actor: string | 'mc', slot: number) => void
+  fresh: boolean
+  onShown: () => void
+  quest: QuestSpec
+  turn: QcTurn
+  no: number
+  count: number
+  result: QcTurnResult
+  members: QcMember[]
+  saved: SavedMember[]
+  mcSkills: SkillSpec[]
+  mcIcon?: string
+  onChange: (fn: (t: QcTurn) => QcTurn) => void
+  onAdd: () => void
+  onRemove: () => void
+  canUndo: (actor: string | 'mc', slot: number) => boolean
+  onUndo: (actor: string | 'mc', slot: number) => void
+}) {
+  const [choosing, setChoosing] = useState<Choosing | null>(null)
+  /** デッキの札の右クリックメニュー */
+  const [cardMenu, setCardMenu] = useState<CardMenuAt | null>(null)
+  const openCardMenu = (ev: MouseEvent, uid: string, card: CardType, k: number) => {
+    ev.preventDefault()
+    setCardMenu({ x: ev.clientX, y: ev.clientY, uid, card, k, filter: '' })
+  }
+  const closeChooser = useCallback(() => setChoosing(null), [])
+  const closeCardMenu = useCallback(() => setCardMenu(null), [])
+  const { manualMenu, setManualMenu, manualHandlers, press } = useManualMenu()
+  const setManual = (key: string, values: ManualValues | undefined) =>
+    onChange((t) => {
+      const next = { ...t.manual }
+      if (values) next[key] = values
+      else delete next[key]
+      return { ...t, manual: Object.keys(next).length ? next : undefined }
+    })
+  const { row, remove } = useRowAnimation(fresh, onShown, onRemove)
+  const enemies = quest.waves[turn.wave]
+  const byUid = new Map(members.map((m) => [m.uid, m]))
+  /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
+  const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
+  const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
+  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
+
+  const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
+    onUse((t) => {
+      const skill = { ...s, enemy: r.target }
+      // 交代で下がった騎のスキルは、その交代より前に入れる
+      const at = before ? t.skills.findIndex((x) => x.swapIn !== undefined && x.target === s.actor) : -1
+      return { ...t, skills: at < 0 ? [...t.skills, skill] : [...t.skills.slice(0, at), skill, ...t.skills.slice(at)] }
+    }, s.actor, s.slot)
+    setChoosing(null)
+  }
+  /** このターンのオーダーチェンジで下がった騎（交代の前に使うスキルをまだ押せるようにする） */
+  const swapped = turn.skills.filter((s, i) => s.swapIn !== undefined && !r.skillErrors[i] && s.target !== undefined && byUid.has(s.target) && !r.front.includes(s.target))
+  /** 交代する前の前衛（下がった騎のスキルの対象） */
+  const frontBefore = (out: string) => r.front.map((u) => (swapped.some((s) => s.target === out && s.swapIn === u) ? out : u))
+  const tapSkill = (actor: string | 'mc', slot: number, before = false) => {
+    const sk = skillOf(actor, slot)
+    if (!sk) return
+    if (sk.choices || sk.orderChange || sk.needsTarget) setChoosing({ actor, slot, orderChange: !!sk.orderChange, choice: !!sk.choices, before })
+    else addSkill({ actor, slot }, before)
+  }
+  const tapTarget = (uid: string) => {
+    if (!choosing) return
+    addSkill({ actor: choosing.actor, slot: choosing.slot, target: uid, pick: choosing.pick }, choosing.before)
+  }
+  const tapChoice = (pick: number) => {
+    if (!choosing) return
+    const { actor, slot, edit, before } = choosing
+    if (edit !== undefined) {
+      onChange((t) => ({ ...t, skills: t.skills.map((x, k) => (k === edit ? { ...x, pick } : x)) }))
+      setChoosing(null)
+    } else if (skillOf(actor, slot)?.needsTarget) setChoosing({ ...choosing, choice: false, pick })
+    else addSkill({ actor, slot, pick }, before)
+  }
+  const subs = members.filter((m) => !r.front.includes(m.uid))
+
+  // CT中（使用済み）のスキルは、このターンで使っていれば取り消し、ほかのターンなら設定に従う
+  const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => {
+    const used = ct > 0 && !locked
+    const move = used && moveUsed && !turn.skills.some((s) => s.actor === actor && s.slot === slot)
+    const undo = used && !move && canUndo(actor, slot)
+    const later = used || locked ? null : reservedAt(actor, slot)
+    return (
+      <button
+        key={slot}
+        className={`qc-skill ${used ? 'used' : ''} ${later ? 'reserved' : ''}`}
+        aria-label={sk.name}
+        data-tip={sk.tip}
+        disabled={locked || r.skipped || (used && !move && !undo)}
+        onClick={() => (used && !move ? onUndo(actor, slot) : tapSkill(actor, slot, before))}
+      >
+        {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
+        {used && <span className="qc-ct">CT{ct}</span>}
+        {later && (
+          <span className="qc-resv">
+            {later}W
+            <br />
+            使用
+          </span>
+        )}
+      </button>
+    )
+  }
+
+  const info = cardInfo({ saved, codes, specOf, result: r, hitTip })
+  const steps = (
+    <StepList
+      turn={turn}
+      result={r}
+      info={info}
+      specOf={specOf}
+      skillOf={skillOf}
+      face={face}
+      mcIcon={mcIcon}
+      autoCrit={autoCrit}
+      showAoeTotal={showAoeTotal}
+      onChange={onChange}
+      onMoveStep={onMoveStep}
+      onEditChoice={(actor, slot, edit) => setChoosing({ actor, slot, orderChange: false, choice: true, edit })}
+      onCardMenu={openCardMenu}
+    />
+  )
+  const enemyList = (
+    <EnemyList enemies={enemies} result={r} showBuffs={showBuffs} face={face} manualHandlers={manualHandlers} press={press} onTarget={(i) => onChange((t) => ({ ...t, target: i }))} />
+  )
+  const buffsOf = (uid: string) => <BuffList list={(r.buffs[uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive))} face={face} />
+
+  return (
+    <div className="qc-turnrow" ref={row}>
+      {wide && (
+        <div className="qc-foes">
+          <small className="muted">
+            Wave {turn.wave + 1}
+            {count > 1 && ` - ${no} ターン目`}
+          </small>
+          {enemyList}
+        </div>
+      )}
+      {wide && steps}
+      <div className={`qc-turn ${r.skipped ? 'skipped' : ''} ${extended ? 'ext' : ''}`}>
+        <h4>
+          Wave {turn.wave + 1}
+          {count > 1 && ` - ${no} ターン目`}
+          {(r.skipped || r.cleared) && <small className="muted">{r.skipped ? '撃破済み' : '全て撃破'}</small>}
+          {/* スキルでフィールドが変わったターンだけ出す */}
+          {fieldLabels(r.field).join() !== fieldLabels(quest.fieldTraits).join() && <small className="qc-field">フィールド：{fieldLabels(r.field).join('・')}</small>}
+          <span className="qc-head-right">
+            <button className="mini" onClick={onAdd}>
+              ＋このWaveにターンを追加
+            </button>
+            {count > 1 && (
+              <button className="mini danger" onClick={remove}>
+                このターンを削除
+              </button>
+            )}
+            <small className="muted">★{starText(r.stars)}</small>
+          </span>
+        </h4>
+
+        <div className={`qc-board ${mcSkills.length ? 'with-mc' : ''}`}>
+          {r.front.map((uid) => {
+            const entry = saved.find((s) => s.entry.uid === uid)?.entry
+            return (
+              <div key={uid} className="qc-column">
+                <span className="qc-owner qc-manual-target" data-tip="右クリックでバフ・デバフを手で追加（このターンのみ）" {...manualHandlers(uid)}>
+                  {face(uid, 36)}
+                </span>
+                <span className={`qc-np oc${Math.min(3, Math.floor(r.gauges[uid] / 10000))}`} role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[uid] / 100)} aria-valuemax={300}>
+                  <i style={{ width: `${Math.min(100, r.gauges[uid] / 100)}%` }} />
+                  <b>NP {pct(r.gauges[uid])}</b>
+                </span>
+                <span className="qc-skills">{specOf(uid)!.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
+                <CardDeck uid={uid} unit={specOf(uid)!} turn={turn} result={r} ignoreNp={ignoreNp} info={info} onChange={onChange} onCardMenu={openCardMenu} />
+                {buffsOf(uid)}
+              </div>
+            )
+          })}
+          {mcSkills.length > 0 && (
+            <div className="qc-column qc-mccol">
+              <span className="qc-owner">
+                <span className="step-mc">マスター</span>
+              </span>
+              <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>
+            </div>
+          )}
+          {extended &&
+            subs.map((m) => {
+              const entry = saved.find((s) => s.entry.uid === m.uid)?.entry
+              const dead = r.dead.includes(m.uid)
+              return (
+                <div key={m.uid} className="qc-column qc-bench">
+                  <span className="qc-owner qc-manual-target" {...manualHandlers(m.uid)}>
+                    {face(m.uid, 36)}
+                    <small className="muted">{dead ? '戦闘不能' : '控え'}</small>
+                  </span>
+                  <span className="qc-np" role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[m.uid] / 100)} aria-valuemax={300}>
+                    <i style={{ width: `${Math.min(100, r.gauges[m.uid] / 100)}%` }} />
+                    <b>NP {pct(r.gauges[m.uid])}</b>
+                  </span>
+                  <span className="qc-skills">{specOf(m.uid)!.skills.map((sk, k) => skillButton(m.uid, k, sk, r.cooldowns[m.uid][k], dead || entry?.skills[k] === 0))}</span>
+                  {buffsOf(m.uid)}
+                </div>
+              )
+            })}
+          {choosing && (
+            <SkillChooser
+              choosing={choosing}
+              skill={skillOf(choosing.actor, choosing.slot)}
+              front={r.front}
+              subs={subs}
+              targets={choosing.before && choosing.actor !== 'mc' ? frontBefore(choosing.actor) : r.front}
+              face={face}
+              onChange={setChoosing}
+              onChoice={tapChoice}
+              onTarget={tapTarget}
+              onUse={(s) => addSkill(s)}
+              onClose={closeChooser}
+            />
+          )}
+        </div>
+
+        {swapped.map(({ target: out }) => {
+          const entry = saved.find((s) => s.entry.uid === out)?.entry
+          return (
+            <div key={out} className="qc-out">
+              <small className="muted">交代前</small>
+              {face(out!, 28)}
+              <span className="qc-skills">{specOf(out!)!.skills.map((sk, k) => skillButton(out!, k, sk, r.cooldowns[out!][k], entry?.skills[k] === 0, true))}</span>
+            </div>
+          )
+        })}
+
+        {!wide && steps}
+
+        {!wide && enemyList}
+
+        {manualMenu && <ManualMenu at={manualMenu} turn={turn} no={no} count={count} enemies={enemies} byUid={byUid} face={face} onSet={setManual} onClose={() => setManualMenu(null)} />}
+
+        {cardMenu && (
+          <CardMenu
+            at={cardMenu}
+            setting={info.settingOf(cardMenu.uid, cardMenu.card, cardMenu.k)}
+            codes={codes}
+            face={face}
+            onSet={onCardSetting}
+            onFilter={(filter) => setCardMenu({ ...cardMenu, filter })}
+            onClose={closeCardMenu}
+          />
+        )}
+
+        {r.attacks.length > 0 && (
+          <div className="qc-row">
+            <small className="muted">攻撃後の NP：</small>
+            {r.front.map((uid) => (
+              <span key={uid} className="qc-row">
+                <Face src={(r.specsAfter[uid] ?? byUid.get(uid)?.spec)?.face} size={20} />
+                <small>{pct(r.gaugesAfter[uid])}</small>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import type { BuffEffect, Effect, QuestSpec, Relations, UnitSpec } from '../types'
 
 const rel: Relations = {

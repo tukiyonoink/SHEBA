@@ -1,7 +1,7 @@
 // 必要な NP が足りないと使えないスキル（U-オルガマリー S3 など。SkillSpec.needGauge）
 import { describe, expect, it } from 'vitest'
-import { simulate } from '../battle'
-import type { Plan } from '../battle'
+import { simulate } from '../simulate'
+import type { Plan } from '../battleTypes'
 import type { QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
 
 const rel: Relations = {

@@ -1,9 +1,10 @@
 // 自爆・退避（宝具の直後に倒れる、ターン終了時に倒れる、控えが自動で出る）の確認。
 import { describe, expect, it } from 'vitest'
-import { orderedUses, simulate } from '../battle'
-import type { Plan, SkillUse } from '../battle'
-import { compareSolutions, searchParties } from '../search'
-import type { SearchInput, Solution } from '../search'
+import { simulate, orderedUses } from '../simulate'
+import type { Plan, SkillUse } from '../battleTypes'
+import { searchParties } from '../../search/parties'
+import { compareSolutions } from '../../search/metrics'
+import type { Solution, SearchInput } from '../../search/types'
 import type { BuffEffect, Effect, McSpec, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
 
 const rel: Relations = {

@@ -1,7 +1,7 @@
 // 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒す（allowCardWave）。
 import { describe, expect, it } from 'vitest'
-import { searchParties } from '../search'
-import type { SearchInput, Solution } from '../search'
+import { searchParties } from '../../search/parties'
+import type { Solution, SearchInput } from '../../search/types'
 import type { Effect, QuestSpec, Relations, UnitSpec } from '../types'
 
 const rel: Relations = {
