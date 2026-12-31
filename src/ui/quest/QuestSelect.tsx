@@ -1,14 +1,15 @@
 // クエスト計算のクエストの枠：章のバナー（無ければクエスト名）を押すと選び直せる。選択欄で近いクエスト（難易度ちがいなど）に切り替え、下にフィールドを出す。
 import { useState } from 'react'
-import { getEventWars, getFreeQuestWars, getGrandWars, getOrdealFaces, getWarQuests } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getQuestInfo, getWarQuests } from '../../data/atlas'
 import type { NiceWarQuest } from '../../data/atlasTypes'
 import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { QuestSpec } from '../../engine/types'
 import type { AppState, QuestRef } from '../../state/store'
 import { useAsync } from '../shared/common'
 import { fieldLabels } from '../shared/traitNames'
+import { QuestDetail } from './QuestDetail'
 import { QuestDropdown } from './QuestDropdown'
-import { levelOrder, ordealGroups, questTitle, withoutRetry, type QuestGroup } from './questList'
+import { levelOrder, levelGroups, questKind, questTitle, withoutRetry, type QuestGroup } from './questList'
 
 /**
  * 選択欄に並べるクエスト（難易度の高い順）。奏章は章の全部の地点。
@@ -30,11 +31,12 @@ async function sameSeries(warId: number, questId: number): Promise<NiceWarQuest[
   } else {
     // メインや幕間のクエストは、フリー・イベントのクエストの中には混ぜない
     const kind = (t: string) => (t === 'event' ? 'free' : t)
-    const same = withoutRetry(all.filter((q) => q.recommendLv && kind(q.type) === kind(current.type)), questId)
+    // フリー・高難易度・オルガマリーは混ぜない（選んでいるクエストの区分だけ）
+    const same = withoutRetry(all.filter((q) => q.recommendLv && kind(q.type) === kind(current.type) && questKind(q.name) === questKind(current.name)), questId)
     const spot = same.filter((q) => q.spotName === current.spotName)
     list = !isOrdealCall(warId) && new Set(spot.map((q) => q.recommendLv)).size > 1 ? spot : same
   }
-  // 奏章は、クエストを選ぶ画面と同じ並び（ordealGroups）にするので、ここでは並べ替えない
+  // 奏章は、難易度ごとに分けて出す（levelGroups が並べる）
   return isOrdealCall(warId) ? list : list.slice().sort((a, b) => levelOrder(a.recommendLv) - levelOrder(b.recommendLv)).reverse()
 }
 
@@ -58,7 +60,7 @@ export function QuestSelect({
     () => (quest?.warId && quest.id ? sameSeries(quest.warId, quest.id) : Promise.resolve([])),
     [quest?.warId, quest?.id],
   )
-  const faces = useAsync(getOrdealFaces, [])
+  const info = useAsync(getQuestInfo, [])
   const [failed, setFailed] = useState<string>()
   const banner = wars.data?.all.find((w) => w.id === quest?.warId)?.banner
   const field = quest ? fieldLabels(quest.fieldTraits) : []
@@ -66,12 +68,12 @@ export function QuestSelect({
   // 難易度の表記は推奨レベルなので、イベントと奏章だけに出す
   const showLevel = !!quest?.warId && (isOrdealCall(quest.warId) || !!wars.data?.events.some((w) => w.id === quest.warId && !isGrandWar(w.name)))
   const ordeal = !!quest?.warId && isOrdealCall(quest.warId)
-  const groups = (ordeal ? ordealGroups(options) : [{ quests: options } as QuestGroup<NiceWarQuest>]).map((g) => ({
+  const groups = (ordeal ? levelGroups(options) : [{ quests: options } as QuestGroup<NiceWarQuest>]).map((g) => ({
     title: g.title,
     quests: g.quests.map((q) => ({
       id: q.id,
-      label: `${showLevel && q.recommendLv ? `${q.recommendLv}　` : ''}${questTitle(q)}`,
-      image: ordeal ? faces.data?.[q.id] : q.image,
+      label: `${showLevel && q.recommendLv ? `${q.recommendLv}　` : ''}${questTitle(q, ordeal)}`,
+      image: ordeal ? info.data?.[q.id]?.face : q.image,
     })),
   }))
 
@@ -102,6 +104,7 @@ export function QuestSelect({
         )}
       </div>
       {field.length > 0 && <span className="qc-field">フィールド：{field.join('・')}</span>}
+      {quest?.id && phase?.questId === quest.id && <QuestDetail questId={phase.questId} phase={phase.phase} />}
     </div>
   )
 }

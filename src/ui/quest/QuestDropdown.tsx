@@ -9,7 +9,7 @@ export interface Option {
   image?: string
 }
 
-export function QuestDropdown({ groups, value, onChange }: { groups: QuestGroup<Option>[]; value: number; onChange: (id: number) => void }) {
+export function QuestDropdown({ groups, value, onChange, label = 'クエスト' }: { groups: QuestGroup<Option>[]; value?: number; onChange: (id: number) => void; label?: string }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -33,9 +33,9 @@ export function QuestDropdown({ groups, value, onChange }: { groups: QuestGroup<
 
   return (
     <div className="qc-drop" ref={root}>
-      <button className="qc-drop-button" aria-label="クエスト" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {withImage && <QuestImage src={current?.image} />}
-        <span>{current?.label}</span>
+      <button className="qc-drop-button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {withImage && current && <QuestImage src={current.image} />}
+        <span>{current?.label ?? '選ぶ…'}</span>
         <i>▼</i>
       </button>
       {open && (

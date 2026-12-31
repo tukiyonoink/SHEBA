@@ -23,6 +23,8 @@ import {
   slimEventWars,
   slimGrandWars,
   type GrandWar,
+  type DropItem,
+  type QuestInfo,
   slimCommandCode,
   slimMysticCode,
   slimServant,
@@ -35,12 +37,12 @@ import {
   type MysticCodeSummary,
 } from './slim'
 
-export type { GrandWar, CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
+export type { DropItem, QuestInfo, GrandWar, CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 36
+const CACHE_VERSION = 37
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -258,9 +260,13 @@ export const getEventWars = (): Promise<EventWar[]> =>
 export const getGrandWars = (): Promise<GrandWar[]> =>
   cached('grand_wars', () => staticOrApi('grand_wars.json', async () => slimGrandWars(await fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`))))
 
-/** 奏章のクエスト ID → 一番 HP の高い敵の顔（同梱データのみ） */
-export const getOrdealFaces = (): Promise<Record<number, string>> =>
-  cached('ordeal_faces', () => staticOrApi('ordeal_faces.json', async (): Promise<Record<number, string>> => ({})))
+/** クエストを選ぶ画面で出す報酬と敵の画像（同梱データのみ） */
+export const getQuestInfo = (): Promise<Record<number, QuestInfo>> =>
+  cached('quest_info', () => staticOrApi('quest_info.json', async (): Promise<Record<number, QuestInfo>> => ({})))
+
+/** ドロップする物の名前と画像（同梱データのみ） */
+export const getDropItems = (): Promise<Record<number, DropItem>> =>
+  cached('items', () => staticOrApi('items.json', async (): Promise<Record<number, DropItem>> => ({})))
 
 export const getWars = () =>
   cached('wars', async () => {
@@ -299,6 +305,13 @@ export const getQuestPhase = (questId: number, phase: number) =>
       warLongName: q.warLongName,
       warId: q.warId,
       recommendLv: q.recommendLv,
+      consumeType: q.consumeType,
+      consume: q.consume,
+      consumeItem: q.consumeItem?.map((c) => ({ item: { id: c.item.id, name: c.item.name, icon: c.item.icon }, amount: c.amount })),
+      bond: q.bond,
+      exp: q.exp,
+      gifts: q.gifts?.map((g) => ({ type: g.type, objectId: g.objectId, num: g.num })),
+      drops: q.drops?.map((d) => ({ type: d.type, objectId: d.objectId, num: d.num, dropExpected: d.dropExpected, runs: d.runs })),
       spotName: q.spotName,
       individuality: q.individuality,
       phaseIndividuality: q.phaseIndividuality,

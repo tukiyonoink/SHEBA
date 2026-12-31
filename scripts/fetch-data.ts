@@ -20,8 +20,15 @@ import {
   slimEventWars,
   slimFreeQuestWars,
   slimGrandWars,
+  isGrandWar,
   isOrdealCall,
   strongestFace,
+  slimItems,
+  mainDrops,
+  type DropItem,
+  type QuestInfo,
+  type FreeQuestWar,
+  type EventWar,
   isPlayableServant,
   slimBasicServant,
   slimClassBoard,
@@ -164,26 +171,36 @@ async function attachTransforms(servants: NiceServant[]) {
   }
 }
 
-/** 奏章のクエストの画像（一番 HP の高い敵の顔）。取れないクエストは飛ばす */
-async function ordealFaces(wars: NiceWarFull[]): Promise<Record<number, string>> {
-  const queue = wars
-    .filter((w) => isOrdealCall(w.id))
-    .flatMap((w) => w.spots.flatMap((s) => s.quests))
-    .filter((q) => (q.type === 'free' || q.type === 'event') && q.phases.length)
-  const out: Record<number, string> = {}
+/** ドロップと画像を調べるイベントの数（新しい順）。古いイベントは選ぶ画面に報酬を出さない */
+const RECENT_EVENTS = 6
+
+/** クエストを選ぶ画面で出す情報（報酬と、奏章の敵の画像）。取れないクエストは飛ばす */
+async function questInfo(wars: NiceWarFull[], free: FreeQuestWar[], events: EventWar[], items: Record<number, DropItem>): Promise<Record<number, QuestInfo>> {
+  const targets = new Map<number, number>()
+  const recent = new Set(events.filter((w) => !isGrandWar(w.name)).slice(0, RECENT_EVENTS).map((w) => w.id))
+  const grand = new Set(slimGrandWars(wars).map((w) => w.id))
+  for (const q of free.flatMap((w) => w.quests)) targets.set(q.id, Math.max(...q.phases))
+  for (const w of wars)
+    if (isOrdealCall(w.id) || recent.has(w.id) || grand.has(w.id))
+      for (const q of w.spots.flatMap((s) => s.quests)) if ((q.type === 'free' || q.type === 'event') && q.phases.length) targets.set(q.id, Math.max(...q.phases))
+  const ordeal = new Set(wars.filter((w) => isOrdealCall(w.id)).flatMap((w) => w.spots.flatMap((s) => s.quests.map((q) => q.id))))
+  const queue = [...targets]
+  const out: Record<number, QuestInfo> = {}
   const worker = async () => {
-    for (let q = queue.pop(); q; q = queue.pop()) {
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      const [id, phaseNo] = next
       try {
-        const phase = await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${q.id}/${Math.max(...q.phases)}`)
-        const face = strongestFace(phase.stages)
-        if (face) out[q.id] = face
+        const phase = await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${id}/${phaseNo}`)
+        const face = ordeal.has(id) ? strongestFace(phase.stages) : undefined
+        const drops = mainDrops(phase.drops ?? [], items)
+        if (face || drops.length) out[id] = { ...(face ? { face } : {}), ...(drops.length ? { drops } : {}) }
       } catch (e) {
-        console.warn(`ordeal face ${q.id}: ${e}`)
+        console.warn(`quest ${id}: ${e}`)
       }
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker))
-  console.log(`ordeal faces: ${Object.keys(out).length}`)
+  await Promise.all(Array.from({ length: 8 }, worker))
+  console.log(`quest info: ${Object.keys(out).length} / ${targets.size}`)
   return out
 }
 
@@ -281,11 +298,21 @@ async function main() {
 
   console.log('free quests…')
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
-  total += await save('free_quest_wars.json', slimFreeQuestWars(wars))
-  total += await save('ordeal_faces.json', await ordealFaces(wars))
+  const freeWars = slimFreeQuestWars(wars)
+  total += await save('free_quest_wars.json', freeWars)
   total += await save('grand_wars.json', slimGrandWars(wars))
   const events = await fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`)
-  total += await save('event_wars.json', slimEventWars(wars, events))
+  const eventWars = slimEventWars(wars, events)
+  total += await save('event_wars.json', eventWars)
+
+  console.log('drops…')
+  const [niceItems, svts] = await Promise.all([
+    fetchJson<Parameters<typeof slimItems>[0]>(`/export/${REGION}/nice_item.json`),
+    fetchJson<Parameters<typeof slimItems>[1]>(`/export/${REGION}/basic_svt.json`),
+  ])
+  const items = slimItems(niceItems, svts)
+  total += await save('items.json', items)
+  total += await save('quest_info.json', await questInfo(wars, freeWars, eventWars, items))
 
   const meta = {
     region: REGION,

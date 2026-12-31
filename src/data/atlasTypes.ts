@@ -196,6 +196,15 @@ export interface NiceQuestPhase {
   phase: number
   warLongName: string
   warId?: number
+  consumeType?: string
+  consume?: number
+  consumeItem?: { item: { id: number; name: string; icon: string }; amount: number }[]
+  bond?: number
+  exp?: number
+  /** 初回クリア報酬 */
+  gifts?: { type: string; objectId: number; num: number }[]
+  /** 集計されたドロップ（runs 回の周回で dropCount 個） */
+  drops?: { type: string; objectId: number; num: number; dropExpected: number; runs: number }[]
   /** 難易度の表記（"90++" など） */
   recommendLv?: string
   spotName: string

@@ -406,6 +406,43 @@ export function strongestFace(stages: { enemies: { deck: string; hp: number; svt
   return enemies.sort((a, b) => b.hp - a.hp)[0]?.svt.face
 }
 
+/** ドロップに出るもの。id はアイテムかサーヴァント（種火・フォウ・礼装）の ID */
+export interface DropItem {
+  name: string
+  icon: string
+  /** 種火のレアリティ */
+  ember?: number
+  qp?: boolean
+}
+
+/** クエストを選ぶ画面で出すもの：一番 HP の高い敵の顔（奏章だけ）と、ドロップする物の ID（多い順） */
+export interface QuestInfo {
+  face?: string
+  drops?: number[]
+}
+
+export function slimItems(
+  items: { id: number; name: string; type: string; icon: string }[],
+  svts: { id: number; name: string; type: string; rarity: number; face: string }[],
+): Record<number, DropItem> {
+  const out: Record<number, DropItem> = {}
+  for (const i of items) out[i.id] = { name: i.name, icon: i.icon, ...(i.type === 'qp' || i.type === 'questRewardQp' ? { qp: true } : {}) }
+  for (const s of svts)
+    if (['combineMaterial', 'statusUp', 'servantEquip'].includes(s.type))
+      out[s.id] = { name: s.name, icon: s.face, ...(s.type === 'combineMaterial' ? { ember: s.rarity } : {}) }
+  return out
+}
+
+/** 選ぶ画面の報酬の記載：QP と星 3 以下の種火は出さない。同じ物はまとめて、落ちる数の多い順 */
+export function mainDrops(drops: { objectId: number; dropExpected: number }[], items: Record<number, DropItem>): number[] {
+  const sum = new Map<number, number>()
+  for (const d of drops) sum.set(d.objectId, (sum.get(d.objectId) ?? 0) + d.dropExpected)
+  return [...sum]
+    .filter(([id]) => items[id] && !items[id].qp && !(items[id].ember && items[id].ember! <= 3))
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => id)
+}
+
 /** 冠位戴冠戦・冠位名代戦の章（名前で見分ける）。クエストの無いまとめ用の章は除く */
 export const isGrandWar = (longName: string) => /冠位(戴冠|名代)戦/.test(longName)
 

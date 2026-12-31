@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { getEventWars, getFreeQuestWars, getGrandWars, getOrdealFaces, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getDropItems, getQuestInfo, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
 import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { NiceWarQuest } from '../../data/atlasTypes'
 import { questFromPhase } from '../../engine/quest'
 import type { BuffEffect, EnemySpec } from '../../engine/types'
 import type { AppState } from '../../state/store'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, Face, NumberInput, Section, useAsync } from '../shared/common'
+import { QuestDropdown } from './QuestDropdown'
 import { QuestImage } from './QuestImage'
-import { ordealGroups, questTitle, withoutRetry, type ListedQuest, type QuestGroup } from './questList'
+import { levelGroups, questKind, questTitle, withoutRetry, type ListedQuest } from './questList'
 
 const QUEST_TYPE_LABEL: Record<string, string> = {
   free: 'フリー',
@@ -255,39 +256,51 @@ function WarSection({
   )
 }
 
-/** クエストの行：地点の画像・難易度（出すときだけ）・名前・進行度。groups は見出しで分ける */
+/** クエストの行：地点の画像・難易度（出すときだけ）・名前・報酬・進行度。cards は並べて全部出す（奏章） */
 function QuestList({
   state,
   setQuest,
   quests,
   showLevel = false,
   hideRetry,
-  images,
+  faces = false,
+  cards = false,
 }: {
   state: AppState
   setQuest: (questId: number, phase: number) => void
   quests: ListedQuest[]
   showLevel?: boolean
   hideRetry: boolean
-  /** 地点の画像の代わりに出す画像（クエスト ID ごと） */
-  images?: Record<number, string>
+  /** 地点の画像の代わりに、一番 HP の高い敵を出す */
+  faces?: boolean
+  cards?: boolean
 }) {
+  const info = useAsync(getQuestInfo, [])
+  const items = useAsync(getDropItems, [])
   const shown = hideRetry ? withoutRetry(quests, state.quest?.questId) : quests
-  const image = (q: ListedQuest) => (images ? images[q.id] : q.image)
+  const image = (q: ListedQuest) => (faces ? info.data?.[q.id]?.face : q.image)
   /** 画像が 1 つも無い一覧（カルデアゲート・曜日クエストなど）は、画像の欄ごと出さない */
   const withImage = shown.some(image)
   return (
-    <ul className="quest-list">
+    <ul className={`quest-list ${cards ? 'cards' : ''}`}>
       {shown.map((q) => {
         const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
         const last = Math.max(...phases)
         const selected = state.quest?.questId === q.id
+        const drops = info.data?.[q.id]?.drops ?? []
         return (
           <li key={q.id} className={selected ? 'selected' : ''}>
             <button className="quest-main" onClick={() => setQuest(q.id, last)}>
               {withImage && <QuestImage src={image(q)} />}
               {showLevel && q.recommendLv && <span className="quest-lv">Lv{q.recommendLv}</span>}
-              {questTitle(q)}
+              <span className="quest-text">
+                {questTitle(q, faces)}
+                {drops.length > 0 && (
+                  <span className="quest-drops">
+                    {drops.map((id) => items.data?.[id] && <img key={id} src={items.data[id].icon} alt={items.data[id].name} title={items.data[id].name} loading="lazy" />)}
+                  </span>
+                )}
+              </span>
             </button>
             {phases.length > 1 && (
               <span className="phases" title="進行度（既定は最後）">
@@ -319,23 +332,59 @@ function WarQuestList({
   showLevel: boolean
   hideRetry: boolean
 }) {
-  const ordeal = isOrdealCall(warId)
   const quests = useAsync(() => getWarQuests(warId), [warId])
-  const faces = useAsync(getOrdealFaces, [])
   if (quests.loading) return <p className="muted">読み込み中…</p>
   if (quests.error) return <p className="error">{quests.error}</p>
   if (!quests.data?.length) return <p className="muted">クエストがありません。</p>
   const list = hideRetry ? withoutRetry(quests.data, state.quest?.questId) : quests.data
-  // 奏章はフリー（周回）のクエストだけ。メイン・幕間は「章の名前から選ぶ」でも出さない
-  const groups: QuestGroup<NiceWarQuest>[] = ordeal
-    ? ordealGroups(list.filter((q) => q.type === 'free' || q.type === 'event'))
-    : groupByType(list).map(([, title, quests]) => ({ title, quests }))
-  return groups.map((g) => (
-    <div key={g.title ?? ''}>
-      {g.title && <h3 className="quest-type">{g.title}</h3>}
-      <QuestList state={state} setQuest={setQuest} quests={g.quests} showLevel={showLevel || ordeal} hideRetry={false} images={ordeal ? (faces.data ?? {}) : undefined} />
+  if (isOrdealCall(warId)) return <OrdealQuestList quests={list} state={state} setQuest={setQuest} />
+  return groupByType(list).map(([type, title, quests]) => (
+    <div key={type}>
+      <h3 className="quest-type">{title}</h3>
+      <QuestList state={state} setQuest={setQuest} quests={quests} showLevel={showLevel} hideRetry={false} />
     </div>
   ))
+}
+
+/** 奏章：フリークエストは全部並べ、高難易度とオルガマリークエストは下の選択欄（1 行ずつ）から選ぶ */
+function OrdealQuestList({ quests, state, setQuest }: { quests: NiceWarQuest[]; state: AppState; setQuest: (questId: number, phase: number) => void }) {
+  const info = useAsync(getQuestInfo, [])
+  // メイン・幕間は出さない
+  const playable = quests.filter((q) => q.type === 'free' || q.type === 'event')
+  const pick = (id: number) => {
+    const q = playable.find((x) => x.id === id)!
+    setQuest(id, Math.max(...(q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases)))
+  }
+  return (
+    <>
+      {levelGroups(playable.filter((q) => questKind(q.name) === 'free')).map((g) => (
+        <div key={g.title ?? ''}>
+          {g.title && <h3 className="quest-type">{g.title}</h3>}
+          <QuestList state={state} setQuest={setQuest} quests={g.quests} hideRetry={false} faces cards />
+        </div>
+      ))}
+      {(
+        [
+          ['high', '高難易度'],
+          ['olga', 'オルガマリークエスト'],
+        ] as const
+      ).map(([kind, title]) => {
+        const groups = levelGroups(playable.filter((q) => questKind(q.name) === kind))
+        if (!groups.length) return null
+        return (
+          <div key={kind} className="quest-pick-row">
+            <span>{title}</span>
+            <QuestDropdown
+              label={title}
+              value={state.quest?.questId}
+              onChange={pick}
+              groups={groups.map((g) => ({ title: g.title, quests: g.quests.map((q) => ({ id: q.id, label: questTitle(q, true), image: info.data?.[q.id]?.face })) }))}
+            />
+          </div>
+        )
+      })}
+    </>
+  )
 }
 
 /** 章のバナー（画像が無い・読めない場合は章の名前を表示） */
