@@ -142,6 +142,8 @@ async function attachRankUps(source: NiceServant[], servants: NiceServant[]) {
 }
 
 /** 変身するサーヴァント（ジキル＆ハイド・蒼崎青子）に、変身後の姿を付ける */
+const TRANSFORM_FACE: Record<number, string> = { 2501500: '3' }
+
 async function attachTransforms(servants: NiceServant[]) {
   for (const s of servants) {
     const f = [...s.skills, ...s.noblePhantasms].flatMap((x) => x.functions).find((x) => x.funcType === 'transformServant')
@@ -149,8 +151,8 @@ async function attachTransforms(servants: NiceServant[]) {
     if (typeof id !== 'number' || id === s.id) continue
     try {
       const to = await fetchJson<NiceServant>(`/nice/${REGION}/servant/${id}`)
-      // 変身後の顔（第 1 再臨）。画面の顔画像を切り替える
-      s.transform = { ...slimServant(to), face: to.extraAssets?.faces?.ascension?.['1'] }
+      // 変身後の顔（第 1 再臨。青子は第 1 再臨の絵が変身前と同じなので第 3）。画面の顔画像を切り替える
+      s.transform = { ...slimServant(to), face: to.extraAssets?.faces?.ascension?.[TRANSFORM_FACE[to.id] ?? '1'] }
       console.log(`transform: ${s.id} -> ${id}`)
     } catch (e) {
       console.warn(`transform ${id}: ${e}`)

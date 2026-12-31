@@ -1,6 +1,6 @@
 // Atlas のデータ（スキル・宝具・礼装など）を計算エンジン用の Effect に変換する。
 import { forPlayer, npTip, skillTip } from './describe'
-import { SKILL_FORMS } from '../data/skillForms'
+import { formIndex, formOf, SKILL_FORMS } from '../data/skillForms'
 export { SKILL_FORMS } from '../data/skillForms'
 import { DEFAULT_ADD } from '../store'
 import type { AddDefaults } from '../store'
@@ -842,8 +842,18 @@ export function buildUnit(
   isSupport: boolean,
   classBoards: ClassBoardInput[],
   face?: string,
+  /** 戦闘中の変化先を作っているとき（さらに先は作らない） */
+  shifted = false,
 ): UnitSpec {
-  const npChoice = chosenNp(svt, build.npId)
+  const form = formOf(svt.id, build.skillIds)
+  // 段階で宝具が変わる騎は、姿で宝具が決まる
+  const npChoice = chosenNp(svt, form?.np ?? build.npId)
+  // その姿のスキルに変身があれば、もう一方の姿に変われる（プトレマイオス・メリュジーヌ）
+  const forms = SKILL_FORMS[svt.id]
+  const other =
+    !shifted && forms?.[0].np !== undefined && latestSkills(svt.skills, svt.id, build.skillIds).some((s) => s.functions.some((f) => f.funcType === 'transformServant'))
+      ? forms[1 - formIndex(svt.id, build.skillIds)]
+      : undefined
   const npLevel = Math.min(Math.max(build.npLevel, 1), 5)
   const np = toNpSpec(npChoice, npLevel, build.random)
   const effectsByOc = np.effectsByOc
@@ -938,7 +948,7 @@ export function buildUnit(
     key,
     svtId: svt.id,
     name: svt.name,
-    face,
+    face: form?.face ?? face,
     className: svt.className,
     attribute: svt.attribute,
     traits: svt.traits.map((t) => t.id),
@@ -954,6 +964,7 @@ export function buildUnit(
     ...(Object.keys(npForms).length ? { npForms } : {}),
     ...(alt ? { altNp: toNpSpec(alt, npLevel, build.random) } : {}),
     ...(svt.transform ? { transform: buildUnit(key, svt.transform, { ...build, npId: undefined, skillIds: undefined }, isSupport, classBoards, svt.transform.face ?? face) } : {}),
+    ...(other ? { transform: buildUnit(key, svt, { ...build, npId: undefined, skillIds: other.skills }, isSupport, classBoards, face, true) } : {}),
     ...aoeCards(svt),
     ...(usesMagicBullet(svt) ? { magicBullet: true } : {}),
     npLevel,

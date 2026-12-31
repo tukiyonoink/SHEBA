@@ -1,5 +1,6 @@
 import { getServant } from '../data/atlas'
-import { npVariants, SKILL_FORMS } from '../engine/parse'
+import { formIndex, SKILL_FORMS } from '../data/skillForms'
+import { npVariants } from '../engine/parse'
 import type { ServantEntry } from '../store'
 import { useAsync } from './common'
 
@@ -11,11 +12,11 @@ import { useAsync } from './common'
 export function VariantSelect({ entry: e, onPatch }: { entry: ServantEntry; onPatch: (p: Partial<ServantEntry>) => void }) {
   const { data: svt } = useAsync(() => getServant(e.svtId), [e.svtId])
   if (!svt) return null
-  const nps = npVariants(svt)
   const forms = SKILL_FORMS[e.svtId]
+  // 段階で宝具が決まる騎は、姿だけを選ぶ
+  const nps = forms?.[0].np ? null : npVariants(svt)
   if (!nps && !forms) return null
-  // 保存しているのはスキル ID なので、スキル 1 が一致する霊基を選択中にする
-  const form = Math.max(0, forms?.findIndex((f) => f.skills[1] === e.skillIds?.[1]) ?? 0)
+  const form = formIndex(e.svtId, e.skillIds)
   return (
     <div className="svt-card-row variant-row">
       {nps && (

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../data/atlasTypes'
 import { getServant } from '../data/atlas'
+import { formOf } from '../data/skillForms'
 import { latestSkills } from '../engine/parse'
 import { skillTip } from '../engine/describe'
 import { GRAND_ATK, SPACE_ERESH_ID, type ServantEntry } from '../store'
@@ -128,15 +129,15 @@ export function ServantFields({
           <span className="svt-face-col">
             {onFaceClick ? (
               <button className="face-btn" aria-label="サーヴァントを入れ替える" data-tip="サーヴァント入れ替え" onClick={onFaceClick}>
-                <Face src={b?.face} size={52} />
+                <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={52} />
               </button>
             ) : (
-              <Face src={b?.face} size={52} />
+              <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={52} />
             )}
             {underFace}
           </span>
         ) : (
-          <Face src={b?.face} size={40} />
+          <Face src={formOf(e.svtId, e.skillIds)?.face ?? b?.face} size={40} />
         )}
         <div className="svt-card-title">
           <div className={`svt-card-name ${icons ? 'with-actions' : ''}`}>

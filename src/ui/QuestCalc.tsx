@@ -6,6 +6,7 @@ import { getCommandCodes, getBasicServants, getClassBoards, getEquips, getMystic
 import type { BasicServant } from '../data/atlasTypes'
 import type { CommandCodeSummary } from '../data/slim'
 import { cardModOf } from '../cardMod'
+import { formOf } from '../data/skillForms'
 import type { CardSetting } from '../cardMod'
 import type { CardType } from '../engine/types'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
@@ -955,10 +956,10 @@ function Party({
                         <button
                           className="qc-face"
                           data-tip={basic(m.entry.svtId)?.name}
-                          {...handlers('svt', i, basic(m.entry.svtId)?.face)}
+                          {...handlers('svt', i, formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face)}
                           onClick={() => !moved() && setPicking(m.slot)}
                         >
-                          <Face src={basic(m.entry.svtId)?.face} size={52} />
+                          <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face} size={52} />
                         </button>
                         {m.support && <span className="tag">サポ</span>}
                         {diffOf(m) && <span className="diff-mark" title="所持サーヴァントの登録と一部違います">⚠</span>}

@@ -382,4 +382,37 @@ describe.skipIf(!live)('実データの効果：選択式・宝具の切り替�
     const np = run([member('a', 100100)], [turn([], [C('buster'), C('np')])], q)
     expect(np[0].attacks.map((x) => !!x.skipped)).toEqual([false, true])
   })
+
+  it('プトレマイオス・メリュジーヌ：段階の姿で始まり、スキル 3 で宝具と顔が変わる', () => {
+    const p = member('a', 205000)
+    expect(p.spec.np.name).toContain('月は知らず')
+    const r = run([p], [turn([S(2)], [C('np')])], quest(3))
+    expect(r[0].specs.a.np.name).toBe('王の書庫')
+    expect(r[0].specs.a.face).toContain('f_2050002')
+    expect(r[0].attacks[0].targets).toHaveLength(3)
+    // 第三段階から始めると、スキル 3 で第一段階に戻る
+    const svt = load<NiceServant>('servants/205000.json')
+    const third = buildUnit('a', svt, { level: 90, npLevel: 1, skillLevels: [10, 10, 10], appendLevels: [0, 0, 0, 0, 0], fouAtk: 1000, skillIds: { 3: 2281675 } }, false, [])
+    expect(third.np.name).toBe('王の書庫')
+    const back = run([{ uid: 'a', spec: third, ce: null }], [turn([S(2)], [])])
+    expect(back[0].specs.a.np.name).toContain('月は知らず')
+    // 一度変わって、CT 後にもう一度使うと元の姿に戻る
+    const twice = run([p], [turn([S(2)], []), ...Array.from({ length: 6 }, () => turn([], [])), turn([S(2)], [])])
+    expect(twice[7].skillErrors).toEqual([null])
+    expect(twice[7].specs.a.np.name).toContain('月は知らず')
+
+    const m = member('a', 304800)
+    expect(m.spec.np.name).toContain('今は知らず')
+    const mr = run([m], [turn([S(2)], [])])
+    expect(mr[0].specs.a.np.name).toContain('誰も知らぬ')
+    expect(mr[0].specs.a.face).toContain('f_3048002')
+    expect(mr[0].specs.a.skills[2].tip).not.toContain('姿の時')
+  })
+
+  it('蒼崎青子・U-オルガマリーの顔は、姿に合わせる', () => {
+    const a = member('a', 2501400)
+    const r = run([a], [turn([], [C('np')]), turn([], [])])
+    expect(r[1].specs.a.face).toContain('f_25015002')
+    expect(member('a', 4000100).spec.face).toContain('f_40001002')
+  })
 })
