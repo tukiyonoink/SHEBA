@@ -25,7 +25,7 @@ export function cardModOf(st: CardSetting | undefined, codes: CommandCodeSummary
       )
   const onAttack = code?.onAttack ? { before: effects('before'), after: effects('after') } : undefined
   const cooldown = Number(/再使用に(\d+)ターン/.exec(code?.detail ?? '')?.[1] ?? 0)
-  return buffs.length || code?.pierce || onAttack ? { buffs, pierce: code?.pierce, onAttack, icon: code?.face, cooldown, key } : undefined
+  return buffs.length || code?.pierce || onAttack ? { buffs, coded: code?.buffs, pierce: code?.pierce, onAttack, icon: code?.face, cooldown, key } : undefined
 }
 
 function isRandom(sval: object | undefined): boolean {

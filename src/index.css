@@ -533,7 +533,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-step.dim { opacity: 0.4; }
 .qc-stars { color: var(--muted); }
 .qc-wipe { color: var(--danger); font-weight: bold; }
-.qc-next { text-align: center; font-size: 0.75rem; font-weight: bold; color: var(--accent); border-top: 1px dashed var(--accent); padding-top: 2px; }
+.qc-next { text-align: center; font-size: 0.75rem; font-weight: bold; color: var(--accent); border-bottom: 1px dashed var(--accent); padding-bottom: 2px; }
 .info-hits { border-collapse: collapse; text-align: center; font-size: 12px; }
 .info-hits th, .info-hits td { border: 1px solid var(--line); padding: 2px 8px; }
 .info-hits th { color: var(--muted); font-weight: normal; }
@@ -707,10 +707,10 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 /* デバフだけの枠と敵の枠は、全体を赤い地にする */
 .qc-buff-list.foe, .qc-buff-list:not(:has(> span:not(.down))) { background: rgba(194, 59, 59, 0.14); }
 /* 敵の枠は狭いので、文字を詰めずに折り返す。1 行目はアイコンの右、2 行目からはアイコンの下も使う */
-.qc-enemy .qc-buff-group { display: flow-root; background: rgba(194, 59, 59, 0.14); }
-.qc-enemy .qc-buff-src { float: left; margin-right: 2px; }
-.qc-enemy .qc-buff-list.foe { display: block; overflow: visible; background: none; }
-.qc-enemy .qc-buff-list.foe > span { display: block; padding: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; line-break: anywhere; }
+/* 敵の枠は狭いので、画像の下に効果を 1 効果 1 行で並べる（幅いっぱいを使う） */
+.qc-enemy .qc-buff-group { flex-direction: column; align-items: stretch; background: rgba(194, 59, 59, 0.14); }
+.qc-enemy .qc-buff-list.foe { background: none; }
+.qc-enemy .qc-buff-list.foe > span { padding: 0; }
 .qc-buff-list:not(:has(> span:not(.down))) > span.down { background: none; }
 .qc-buffs small { color: var(--muted); }
 .qc-buff-more { display: flex; flex-direction: column; }

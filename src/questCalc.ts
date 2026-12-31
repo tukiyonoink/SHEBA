@@ -289,6 +289,9 @@ export function runQuestCalc(
       picks.push({ actor: i, card: c.card, crit, mod: c.card === 'np' ? undefined : c.mod })
       return null
     })
+    // カードを出す前からあるもの（攻撃で付くデバフ・コマンドコードのバフを、後で足して出すため）
+    const unitBuffs = battle.units.map((u) => u.buffs.map((b) => ({ ...b })))
+    const foes = all.map((e) => ({ seen: new Set(e.buffs), list: e.buffs.map((b) => ({ ...b })) }))
     const attacks = battle.commandChain(picks).map((r) => ({
       card: r.card,
       actor: uid(r.actor),
@@ -299,6 +302,15 @@ export function runQuestCalc(
       skipped: r.skipped,
       targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage })),
     }))
+    // 攻撃で敵に付いた状態（毒・呪いなど）と、コマンドコードで味方に付いた状態も、このターンの欄に出す
+    all.forEach((e, i) => {
+      const added = e.buffs.filter((b) => !foes[i].seen.has(b))
+      if (added.length) enemyBuffs[i] = snapshot([...foes[i].list, ...added])
+    })
+    members.forEach((m, i) => {
+      const added = battle.codeGranted.filter((g) => g.unit === battle.units[i]).map((g) => g.buff)
+      if (added.length) buffs[m.uid] = snapshot([...unitBuffs[i], ...added], i)
+    })
     const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))
     const cleared = all.every((e) => e.hp <= 0)
     const specsAfter = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].spec]))

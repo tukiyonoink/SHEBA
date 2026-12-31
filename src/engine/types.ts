@@ -436,6 +436,8 @@ export interface CardBuff {
 }
 export interface CardMod {
   buffs: CardBuff[]
+  /** buffs のうちコマンドコードの分（カード強化は含まない） */
+  coded?: CardBuff[]
   /** 防御無視 */
   pierce?: boolean
   /** 攻撃時に発動する効果（カードの前・後） */

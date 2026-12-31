@@ -181,6 +181,32 @@ function lines(detail: string, entries: Entry[]): string[] {
   })
 }
 
+/** 姿ごとに効果が違うスキル：そのスキル ID が使う段落の見出し */
+const FORM_SECTION: Record<number, string> = {
+  // U-オルガマリー
+  2512650: '第三',
+  2513450: '第三',
+  2514650: '第三',
+  2516650: '第一',
+  2517450: '第一',
+  2518650: '第一',
+  // プトレマイオス
+  2281650: '第1・第2',
+  2281675: '第3段階',
+  // ジキル＆ハイド
+  2694801: 'ジキル',
+  2694851: 'ハイド',
+}
+
+/** 説明文から、今の姿の段落だけを残す（姿の見出しより前の注意書きは残す） */
+export function formDetail(detail: string, id: number): string {
+  const word = FORM_SECTION[id]
+  if (!word) return detail
+  const parts = detail.split(/(【[^】]*(?:姿の時|ジキル時|ハイド時)】)/)
+  const at = parts.findIndex((p, i) => i % 2 === 1 && p.includes(word))
+  return at < 0 ? detail : `${parts[0]}${parts[at + 1]}`.trim()
+}
+
 /** スキルの説明チップ。値と CT は設定しているレベルのもの（0 = 未開放はレベル 1 の値） */
 export function skillTip(skill: NiceSkill, level: number): string {
   const lv = Math.max(level, 1)
@@ -190,7 +216,7 @@ export function skillTip(skill: NiceSkill, level: number): string {
   if (!skill.detail) return head
   // 穴を埋める説明（アペンド）は、値が文の中に入る
   if (skill.detail.includes('{{')) return [head, fillDetail(skill.detail, skill.functions, lv)].join('\n')
-  return [head, ...lines(skill.detail, skill.functions.map((f) => ({ f, levels: [at(f.svals)] })))].join('\n')
+  return [head, ...lines(formDetail(skill.detail, skill.id), skill.functions.map((f) => ({ f, levels: [at(f.svals)] })))].join('\n')
 }
 
 /** 宝具の説明チップ。値は設定している宝具レベルのもの。OC で変わる値は OC1〜5 を並べる */

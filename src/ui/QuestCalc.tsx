@@ -1804,10 +1804,8 @@ function TurnView({
                       {left && <small>（{left}）</small>}
                     </>
                   )
-                  return enemy ? (
-                    <span key={i}>{body}</span>
-                  ) : (
-                    <FitLine key={i} className={isDebuff(b) ? 'down' : ''}>
+                  return (
+                    <FitLine key={i} className={!enemy && isDebuff(b) ? 'down' : ''}>
                       {body}
                     </FitLine>
                   )

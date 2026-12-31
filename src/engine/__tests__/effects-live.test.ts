@@ -358,4 +358,28 @@ describe.skipIf(!live)('実データの効果：選択式・宝具の切り替�
     const no = run([m], [turn([], [C('buster'), C('np')])])
     expect(up[0].attacks[1].targets[0].damage).toBeGreaterThan(no[0].attacks[1].targets[0].damage)
   })
+
+  it('コマンドコードの呪い・バフは、使ったターンの欄に出る。説明チップは今の再臨の分だけ', () => {
+    const codes = load<CommandCodeSummary[]>('command_codes.json')
+    const card = (name: string): QcCard => ({ actor: 'a', card: 'buster', mod: cardModOf({ code: codes.find((c) => c.name === name)!.id }, codes, 'a:buster0') })
+    const m = member('a', 100100)
+    const curse = run([m], [turn([], [card('森域の魔獣')])])
+    expect(curse[0].enemyBuffs[0].some((b) => b.type === 'reduceHp')).toBe(true)
+    const up = run([m], [turn([], [card('ダ・ヴィンチちゃん')])])
+    expect(up[0].buffs.a.some((b) => b.type === 'upNpdamage')).toBe(true)
+    const crit = run([m], [turn([], [card('天の女主人')])])
+    expect(crit[0].buffs.a.some((b) => b.type === 'upCriticaldamage')).toBe(true)
+    const olga = member('a', 4000100).spec.skills
+    for (const s of olga) expect(s.tip).not.toMatch(/姿の時/)
+    expect(olga[0].tip).toContain('攻撃力をアップ')
+    expect(olga[0].tip).not.toContain('カードを配り直す')
+  })
+
+  it('全滅していたら、カードを出す騎が変わるときと宝具の前で止まる', () => {
+    const q = quest(1, { hp: 1 })
+    const r = run([member('a', 100100), member('b', 100200)], [turn([], [C('buster'), C('buster'), C('buster', 'b')])], q)
+    expect(r[0].attacks.map((x) => !!x.skipped)).toEqual([false, false, true])
+    const np = run([member('a', 100100)], [turn([], [C('buster'), C('np')])], q)
+    expect(np[0].attacks.map((x) => !!x.skipped)).toEqual([false, true])
+  })
 })

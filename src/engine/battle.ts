@@ -96,6 +96,20 @@ export interface BuffSource {
   /** スキル番号（0〜2） */
   slot?: number
   np?: boolean
+  /** コマンドコードで付いたもの */
+  code?: boolean
+}
+
+/** コマンドコードの効果（付くバフの欄に出す名前） */
+const CODE_LABEL: Record<string, string> = {
+  upDamage: '威力アップ',
+  upDamageIndividuality: '特攻威力アップ',
+  upDamageIndividualityActiveonly: '特攻威力アップ',
+  addDamage: '与ダメージプラス',
+  upCriticaldamage: 'クリティカル威力アップ',
+  upDropstar: 'スター発生アップ',
+  upDropnp: 'NP獲得量アップ',
+  pierceDefence: '防御無視',
 }
 
 interface UnitState {
@@ -464,6 +478,8 @@ export class Battle {
   private starTally = 0
   /** 再使用に時間がかかるコマンドコード：札のキー → 次に発動できるターン */
   private codeReady = new Map<string, number>()
+  /** 直前の commandChain で、コマンドコードから味方に付いたバフ（付いた時点の写し） */
+  codeGranted: { unit: UnitState; buff: ActiveBuff }[] = []
 
   /** 手動で狙う敵。undefined = 自動（HP が最も多い敵）。倒したら先頭の生きている敵に移る */
   aim?: EnemyState | null
@@ -690,14 +706,35 @@ export class Battle {
   /** コマンドコードの「攻撃時」の効果。敵への効果は当たる敵ごと */
   private runCode(i: number, list: Effect[], targets: EnemyState[], icon?: string) {
     const source = this.source
-    this.source = { actor: i, icon }
+    this.source = { actor: i, icon, code: true }
+    const before = new Set(this.units.flatMap((u) => u.buffs))
     const done = new Set<number>()
     for (const e of list) {
       if (!this.triggered(e, done)) continue
       const each = e.kind === 'buff' || e.kind === 'remove' ? e.target === 'enemy' : false
       for (const en of each ? targets : [targets[0]]) if (this.attackEffect(e, i, en) && e.fn) done.add(e.fn)
     }
+    // この攻撃で使い切るバフもあるので、付いた時点で控える
+    for (const unit of this.units) for (const b of unit.buffs) if (!before.has(b)) this.codeGranted.push({ unit, buff: { ...b } })
     this.source = source
+  }
+
+  /** コマンドコードのいつもの効果（そのカードの攻撃にだけ付く）も、欄に出せるように控える。条件に合わないものは出さない */
+  private noteCode(i: number, mod: CardMod, card: AttackCard, targets: EnemyState[]) {
+    if (!mod.key || (!mod.icon && !mod.coded)) return
+    const unit = this.units[i]
+    const t = this.ctx.turn
+    const note = (buffType: string, value: number) => {
+      const label = CODE_LABEL[buffType]
+      const same = this.codeGranted.some((g) => g.unit === unit && g.buff.label === label && g.buff.value === value && g.buff.source?.icon === mod.icon)
+      if (label && !same) this.codeGranted.push({ unit, buff: { buffType, label, value, until: Infinity, count: -1, source: { actor: i, icon: mod.icon, code: true }, cond: { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false } } })
+    }
+    for (const b of mod.coded ?? []) {
+      if (b.self.length && !b.self.includes(CARD_TRAIT[card])) continue
+      if (b.op.length && !targets.some((en) => b.op.some((x) => effTraits(en.traits, en.buffs, t).has(x)))) continue
+      note(b.buffType, b.value)
+    }
+    if (mod.pierce) note('pierceDefence', 0)
   }
 
   /** いま使っているスキル・宝具（付くバフに覚えておく） */
@@ -1297,6 +1334,7 @@ export class Battle {
    */
   commandChain(picks: CommandPick[]): CommandRecord[] {
     const out: CommandRecord[] = []
+    this.codeGranted = []
     if (!picks.length) return out
     const typeOf = (p: CommandPick): CardType => (p.card === 'np' ? this.npOf(this.units[p.actor]).card : (this.cardTypeOf(this.units[p.actor]) ?? p.card))
     const color = typeOf
@@ -1325,6 +1363,7 @@ export class Battle {
       const code = mod?.onAttack && (this.codeReady.get(mod.key ?? '') ?? 0) <= this.ctx.turn ? mod.onAttack : undefined
       if (code && mod?.cooldown) this.codeReady.set(mod.key ?? '', this.ctx.turn + mod.cooldown)
       const targets = u.spec.aoeCards?.[p.card] && this.aliveEnemies().length ? this.aliveEnemies() : [en]
+      if (mod) this.noteCode(actor, mod, p.card, targets)
       if (code) this.runCode(actor, code.before, targets, mod?.icon)
       const r = this.strike(u, en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: !!mod?.pierce, firstCard, npFirstCard })
       if (code) this.runCode(actor, code.after, targets, mod?.icon)
@@ -1338,7 +1377,7 @@ export class Battle {
     let nps = 0
     let wiped = false
     let halted = false
-    // 全体攻撃の前と宝具の後に生死を確かめ、場に敵がいなければ残りのカードは出ない
+    // 全体攻撃・宝具の前、宝具の後、カードを出す騎が変わるときに生死を確かめ、場に敵がいなければ残りのカードは出ない
     const halt = () => (halted ||= !this.aliveEnemies().length)
     const isAoe = (actor: number, card: AttackCard) => !!this.units[actor].spec.aoeCards?.[card] || (card === 'extra' && this.units[actor].buffs.some((b) => b.buffType === 'overwriteSvtCardType' && b.value === 104 && b.until >= this.ctx.turn && b.count !== 0))
     const run = (rec: Omit<CommandRecord, 'stars' | 'targets'>, attack: () => { targets: CommandRecord['targets']; oc?: number }) => {
@@ -1356,7 +1395,7 @@ export class Battle {
     picks.forEach((p, i) => {
       const u = this.units[p.actor]
       if (p.card === 'np') {
-        if (this.npOf(u).aoe) halt()
+        halt()
         run({ card: 'np', actor: p.actor, crit: false }, () => {
           const before = [...this.enemies, ...this.reserve].map((e) => ({ e, hp: e.hp }))
           const rec = this.fireNp(p.actor, nps++)
@@ -1366,7 +1405,7 @@ export class Battle {
         return
       }
       const card = typeOf(p)
-      if (isAoe(p.actor, card)) halt()
+      if (isAoe(p.actor, card) || (i > 0 && picks[i - 1].actor !== p.actor)) halt()
       run({ card, actor: p.actor, crit: !!p.crit }, () => {
         this.addBp(u, 3)
         return { targets: hit(p.actor, { card, position: i, crit: !!p.crit, flatAdd: flat(u, card) }, p.mod) }
