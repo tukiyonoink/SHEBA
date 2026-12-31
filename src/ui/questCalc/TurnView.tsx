@@ -1,7 +1,7 @@
 // クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
 import { useCallback, useState, type MouseEvent } from 'react'
 import type { CardSetting } from '../../calc/cardMod'
-import type { ManualValues, QcMember, QcSkill, QcTurn, QcTurnResult } from '../../calc/questCalc'
+import { MAX_SEALS, SEAL_SLOT, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CommandCodeSummary } from '../../data/slim'
 import type { CardType, QuestSpec, SkillSpec } from '../../engine/types'
 import { Face } from '../shared/common'
@@ -18,6 +18,9 @@ import { SkillChooser, type Choosing } from './SkillChooser'
 import { StepList } from './StepList'
 import { useManualMenu } from './useManualMenu'
 import { useRowAnimation } from './useRowAnimation'
+
+/** 令呪（NP 100%）。スキルと同じ流れで対象を選ぶ */
+const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
   wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, moveUsed, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
@@ -80,7 +83,7 @@ export function TurnView({
   /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
-  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
+  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? (slot === SEAL_SLOT ? SEAL : mcSkills[slot]) : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
     onUse((t) => {
@@ -156,28 +159,29 @@ export function TurnView({
       mcIcon={mcIcon}
       autoCrit={autoCrit}
       showAoeTotal={showAoeTotal}
+      wide={wide}
+      enemyCount={enemies.length}
+      enemyArea={
+        <>
+          {wide && (
+            <small className="muted">
+              Wave {turn.wave + 1}
+              {count > 1 && ` - ${no} ターン目`}
+            </small>
+          )}
+          <EnemyList enemies={enemies} result={r} showBuffs={showBuffs} face={face} manualHandlers={manualHandlers} press={press} onTarget={(i) => onChange((t) => ({ ...t, target: i }))} />
+        </>
+      }
       onChange={onChange}
       onMoveStep={onMoveStep}
       onEditChoice={(actor, slot, edit) => setChoosing({ actor, slot, orderChange: false, choice: true, edit })}
       onCardMenu={openCardMenu}
     />
   )
-  const enemyList = (
-    <EnemyList enemies={enemies} result={r} showBuffs={showBuffs} face={face} manualHandlers={manualHandlers} press={press} onTarget={(i) => onChange((t) => ({ ...t, target: i }))} />
-  )
   const buffsOf = (uid: string) => <BuffList list={(r.buffs[uid] ?? []).filter((b) => showBuffs || (isDebuff(b) && !b.passive))} face={face} />
 
   return (
     <div className="qc-turnrow" ref={row}>
-      {wide && (
-        <div className="qc-foes">
-          <small className="muted">
-            Wave {turn.wave + 1}
-            {count > 1 && ` - ${no} ターン目`}
-          </small>
-          {enemyList}
-        </div>
-      )}
       {wide && steps}
       <div className={`qc-turn ${r.skipped ? 'skipped' : ''} ${extended ? 'ext' : ''}`}>
         <h4>
@@ -199,7 +203,7 @@ export function TurnView({
           </span>
         </h4>
 
-        <div className={`qc-board ${mcSkills.length ? 'with-mc' : ''}`}>
+        <div className="qc-board with-mc">
           {r.front.map((uid) => {
             const entry = saved.find((s) => s.entry.uid === uid)?.entry
             return (
@@ -217,14 +221,15 @@ export function TurnView({
               </div>
             )
           })}
-          {mcSkills.length > 0 && (
-            <div className="qc-column qc-mccol">
-              <span className="qc-owner">
-                <span className="step-mc">マスター</span>
-              </span>
-              <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>
-            </div>
-          )}
+          <div className="qc-column qc-mccol">
+            <span className="qc-owner">
+              <span className="step-mc">マスター</span>
+            </span>
+            {mcSkills.length > 0 && <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>}
+            <button className="qc-seal-btn" data-tip={SEAL.tip} disabled={r.skipped || r.seals <= 0} onClick={() => tapSkill('mc', SEAL_SLOT)}>
+              令呪 <small>{r.seals}</small>
+            </button>
+          </div>
           {extended &&
             subs.map((m) => {
               const entry = saved.find((s) => s.entry.uid === m.uid)?.entry
@@ -273,8 +278,6 @@ export function TurnView({
         })}
 
         {!wide && steps}
-
-        {!wide && enemyList}
 
         {manualMenu && <ManualMenu at={manualMenu} turn={turn} no={no} count={count} enemies={enemies} byUid={byUid} face={face} onSet={setManual} onClose={() => setManualMenu(null)} />}
 

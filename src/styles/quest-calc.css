@@ -39,8 +39,7 @@
 /* スキルの対象・効果の選択は、騎の画像の上に重ねる */
 .qc-choose { position: absolute; top: 0; left: 0; right: 0; z-index: 20; border: 1px solid var(--accent); border-radius: 8px; padding: 6px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
 .qc-np-kind { font-size: 0.7em; margin-right: 2px; }
-.qc-step .qc-pick { margin-left: 0; font-size: 0.75rem; }
-.qc-step .qc-pick ~ button { margin-left: auto; }
+.qc-step .qc-pick { font-size: 0.75rem; }
 .qc-code { border-radius: 4px; }
 .qc-card { position: relative; }
 .qc-code-mini { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 3px; pointer-events: none; }
@@ -86,9 +85,10 @@
 .qc-card small { font-weight: normal; }
 /* 手順：縦に並べる */
 .qc-seq { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; min-width: 0; }
-.qc-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font-size: 0.8rem; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.qc-step { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font-size: 0.8rem; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .qc-step img { pointer-events: none; }
-.qc-step button { margin-left: auto; padding: 0 6px; }
+.qc-step button { padding: 0 6px; }
+.qc-step .qc-x { flex: none; padding: 0 4px; min-width: 0; }
 .qc-step.bad { border-color: var(--danger); }
 .qc-step.ex { cursor: default; }
 .qc-step.dim { opacity: 0.4; }
@@ -101,8 +101,8 @@
 .qc-step.qc-over { outline: 2px dashed var(--accent); }
 .qc-no { color: var(--muted); min-width: 1.2em; }
 /* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */
-.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 354px; gap: 12px; align-items: start; width: min(calc(100vw / var(--z) - 32px), 1720px); margin-left: calc((100% - min(calc(100vw / var(--z) - 32px), 1720px)) / 2); box-sizing: border-box; }
-.qc-main { min-width: 0; --foes: 270px; --seq: 140px; }
+.section.qc-wide { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; width: min(calc(100vw / var(--z) - 32px), 1720px); margin-left: calc((100% - min(calc(100vw / var(--z) - 32px), 1720px)) / 2); box-sizing: border-box; }
+.qc-main { min-width: 0; --foes: 270px; --seq: 180px; }
 .qc-wide .qc-turnrow { display: grid; grid-template-columns: var(--foes) var(--seq) minmax(0, 1fr); gap: 10px; align-items: start; }
 .qc-wide .qc-top { display: grid; grid-template-columns: calc(var(--foes) + var(--seq) + 10px) minmax(0, 1fr); gap: 10px; align-items: start; }
 .qc-wide .qc-main > p { margin-left: calc(var(--foes) + var(--seq) + 20px); }
@@ -125,7 +125,7 @@
 .qc-panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
 .qc-panel.on { border-color: var(--accent); }
 .qc-panel .qc-editor { border: 0; padding: 0; margin: 0; }
-@media (min-width: 1500px) { .section.qc-wide { grid-template-columns: minmax(0, 1fr) 360px; } .qc-main { --foes: 318px; --seq: 158px; } }
+@media (min-width: 1500px) { .section.qc-wide { grid-template-columns: minmax(0, 1fr) 310px; } .qc-main { --foes: 318px; --seq: 188px; } }
 /* クエスト計算：騎の間隔を詰める（マスターも騎と同じ幅で横並び） */
 .qc-board { grid-template-columns: repeat(3, minmax(0, 132px)); gap: 8px; justify-content: start; }
 .qc-board.with-mc { grid-template-columns: repeat(4, minmax(0, 132px)); }

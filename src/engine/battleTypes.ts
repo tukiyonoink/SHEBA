@@ -187,6 +187,8 @@ export interface CommandPick {
   crit?: boolean
   /** 通常カードに刻印したコマンドコード・カード強化（そのカードの攻撃のあいだだけ付く） */
   mod?: CardMod
+  /** 並びには残すが、攻撃しない（手順で目を閉じたカード） */
+  off?: boolean
 }
 export interface CommandRecord {
   /** 'extra' は Extra Attack */
@@ -194,7 +196,8 @@ export interface CommandRecord {
   actor: number
   crit: boolean
   oc?: number
-  targets: { enemy: EnemyState; hp: number; damage: number }[]
+  /** stars・np は、その敵への攻撃で出たスターと、増えた NP（10000 = 100%） */
+  targets: { enemy: EnemyState; hp: number; damage: number; stars?: number; np?: number }[]
   /** このカードで出たスター（次のターンに配られる） */
   stars: number
   /** このカードで wave の敵が全員倒れた */

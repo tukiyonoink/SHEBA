@@ -14,6 +14,10 @@ import {
   type UnitSpec,
 } from '../engine/types'
 
+/** 令呪（NP 100%）を表す手順の slot（actor は 'mc'） */
+export const SEAL_SLOT = 9
+export const MAX_SEALS = 3
+
 /** 騎は uid で指す（編成を並べ替えても手順が壊れないように） */
 export interface QcSkill {
   actor: string | 'mc'
@@ -34,6 +38,8 @@ export interface QcCard {
   crit?: boolean
   /** 同じ色の何枚目の札か（画面で押した札を使用済みにするため） */
   k?: number
+  /** 並びには残すが、攻撃しない（手順の目のボタン） */
+  off?: boolean
   /** 刻印したコマンドコード・カード強化（画面側で、騎の札ごとの設定から入れる） */
   mod?: CardMod
 }
@@ -159,12 +165,14 @@ export interface QcTurnResult {
   field: number[]
   /** wave の敵（並びはクエストの順）。出ている敵だけ active */
   enemies: { hp: number; hpAfter: number; active: boolean }[]
+  /** 残りの令呪（このターンの分を使った後） */
+  seals: number
   /** 実際に狙う敵の番号（指定した敵が倒れていれば先頭の敵） */
   target: number
   /** skills / cards と同じ並び。実行できなければ理由 */
   skillErrors: (string | null)[]
   cardErrors: (string | null)[]
-  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; stars: number; cleared?: boolean; skipped?: boolean; targets: { index: number; hp: number; damage: number }[] }[]
+  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; stars: number; cleared?: boolean; skipped?: boolean; targets: { index: number; hp: number; damage: number; stars: number; np: number }[] }[]
   cleared: boolean
 }
 
@@ -199,6 +207,7 @@ export function runQuestCalc(
   let wave = -1
   let all: EnemyState[] = []
   let turn = 0
+  let seals = 0
   return turns.map((tn) => {
     if (tn.wave !== wave) {
       wave = tn.wave
@@ -230,6 +239,12 @@ export function runQuestCalc(
       const swapIn = s.swapIn === undefined ? undefined : index.get(s.swapIn)
       if (actor === undefined || (s.target !== undefined && target === undefined) || (s.swapIn !== undefined && swapIn === undefined))
         return '編成にいない'
+      if (actor === 'mc' && s.slot === SEAL_SLOT) {
+        if (seals >= MAX_SEALS) return `令呪は ${MAX_SEALS} 画まで`
+        if (target === undefined || !battle.commandSpell(target)) return '前衛にいない'
+        seals++
+        return null
+      }
       const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose, pick: s.pick }
       if (battle.blockedByGauge(use)) return 'NP 不足'
       if (battle.blockedByStars(use)) return 'スター不足'
@@ -289,13 +304,13 @@ export function runQuestCalc(
       const u = battle.units[i]
       if (u.stunUntil >= battle.ctx.turn) return '行動不能'
       if (c.card === 'np') {
-        if (!ignoreNp && u.gauge < 10000) return 'NP 不足'
-        if (picks.some((p) => p.actor === i && p.card === 'np')) return '宝具は 1 ターン 1 回'
+        if (!ignoreNp && !c.off && u.gauge < 10000) return 'NP 不足'
+        if (!c.off && picks.some((p) => p.actor === i && p.card === 'np' && !p.off)) return '宝具は 1 ターン 1 回'
       } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
         return 'デッキの枚数を超えている'
       }
-      const crit = c.card === 'np' ? false : (c.crit ?? (autoCrit && battle.stars >= STAR_CRIT))
-      picks.push({ actor: i, card: c.card, crit, mod: c.card === 'np' ? undefined : c.mod })
+      const crit = c.card === 'np' || c.off ? false : (c.crit ?? (autoCrit && battle.stars >= STAR_CRIT))
+      picks.push({ actor: i, card: c.card, crit, mod: c.card === 'np' ? undefined : c.mod, off: c.off })
       return null
     })
     // カードを出す前からあるもの（攻撃で付くデバフ・コマンドコードのバフを、後で足して出すため）
@@ -309,7 +324,7 @@ export function runQuestCalc(
       stars: r.stars,
       cleared: r.cleared,
       skipped: r.skipped,
-      targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage })),
+      targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage, stars: Math.round((t.stars ?? 0) * 1000) / 1000, np: t.np ?? 0 })),
     }))
     // 攻撃で敵に付いた状態（毒・呪いなど）と、コマンドコードで味方に付いた状態も、このターンの欄に出す
     all.forEach((e, i) => {
@@ -345,6 +360,7 @@ export function runQuestCalc(
       mcCooldowns,
       stunned,
       stars,
+      seals: MAX_SEALS - seals,
       field,
       enemies,
       target,

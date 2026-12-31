@@ -25,6 +25,8 @@ const CONFUSION_TRAIT = 3052
 export class Battle {
   /** 今の攻撃で出たスター（commandChain がカードごとに数える） */
   private starTally = 0
+  /** 今の攻撃の、敵ごとのスターと NP（commandChain のあいだだけ数える） */
+  private gains?: Map<EnemyState, { stars: number; np: number }>
   /** 再使用に時間がかかるコマンドコード：札のキー → 次に発動できるターン */
   private codeReady = new Map<string, number>()
   /** 直前の commandChain で、コマンドコードから味方に付いたバフ（付いた時点の写し） */
@@ -757,6 +759,7 @@ export class Battle {
         const hpBefore = en.hp
         let dealt = 0
         const overkills: boolean[] = []
+        const gained = { refund: rec.refund, stars: this.starTally }
         for (const hitDmg of splitHits(atk.damage, np.hits)) {
           dealt += hitDmg
           // ゲームでは hit 後の HP が 0 未満ならオーバーキル。既定では、とどめの hit は数えない（保守的）
@@ -769,6 +772,7 @@ export class Battle {
         // Buster 宝具なら、当たった敵 1 体ごとに「Buster 攻撃時の NP 獲得」が入る
         if (np.card === 'buster')
           for (const b of u.buffs) if (b.buffType === 'attackAfterNpBuster' && b.until >= t) rec.refund += b.value
+        this.gain(en, this.starTally - gained.stars, rec.refund - gained.refund)
         rec.targets.push({ name: en.spec.name, hp: hpBefore, damage: dealt, killed: en.hp <= 0 })
       }
       this.runTriggers(actor, 'after', attack, targets)
@@ -813,6 +817,7 @@ export class Battle {
       const hpBefore = target.hp
       let dealt = 0
       const overkills: boolean[] = []
+      const gained = { refund, stars: this.starTally }
       for (const hitDmg of splitHits(atk.damage, hits)) {
         dealt += hitDmg
         const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
@@ -820,6 +825,7 @@ export class Battle {
         refund += atk.gain(u.spec.cardNpGain, overkill)
       }
       this.addStars(u, target, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills, aoe?.star)
+      this.gain(target, this.starTally - gained.stars, refund - gained.refund)
       target.hp = hpBefore - dealt
       return { enemy: target, hp: hpBefore, damage: dealt }
     })
@@ -866,6 +872,11 @@ export class Battle {
     this.starTally += n
     // 小数（期待値）の足し算の誤差は丸める
     this.starsNext = Math.min(99, Math.round((this.starsNext + n) * 1000) / 1000)
+  }
+
+  private gain(en: EnemyState, stars: number, np: number) {
+    const g = this.gains?.get(en) ?? { stars: 0, np: 0 }
+    this.gains?.set(en, { stars: g.stars + stars, np: g.np + np })
   }
 
   private focusList(): EnemyState[] {
@@ -936,14 +947,22 @@ export class Battle {
         return
       }
       this.starTally = 0
+      this.gains = new Map()
       const stars = this.stars
       const r = attack()
+      r.targets = r.targets.map((x) => ({ ...x, ...this.gains!.get(x.enemy) }))
+      this.gains = undefined
       const cleared = !wiped && [...this.enemies, ...this.reserve].every((e) => e.hp <= 0)
       wiped ||= cleared
       out.push({ ...rec, ...r, stars: Math.round((this.starTally + this.stars - stars) * 1000) / 1000, ...(cleared ? { cleared } : {}) })
     }
     picks.forEach((p, i) => {
       const u = this.units[p.actor]
+      // 目を閉じたカード：並び（位置・チェイン）はそのままで、攻撃も宝具の発動もしない
+      if (p.off) {
+        out.push({ card: p.card === 'np' ? 'np' : typeOf(p), actor: p.actor, crit: false, targets: [], stars: 0 })
+        return
+      }
       if (p.card === 'np') {
         halt()
         run({ card: 'np', actor: p.actor, crit: false }, () => {
@@ -1135,6 +1154,14 @@ export class Battle {
       if (p.damage < en.hp) return { ok: false, records, progress: totalHp ? dealtSum / totalHp : 0 }
     }
     return { ok: true, records, progress: 1 }
+  }
+
+  /** 令呪 1 画：前衛の 1 騎の NP を 100% 増やす */
+  commandSpell(i: number): boolean {
+    if (!this.front.includes(i)) return false
+    const u = this.units[i]
+    u.gauge = clamp(u.gauge + GAUGE_FULL, 0, gaugeMax(u))
+    return true
   }
 
   endTurn() {

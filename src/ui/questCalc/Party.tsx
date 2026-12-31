@@ -140,7 +140,15 @@ export function Party({
       <button className="qc-mc" data-tip={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(true)}>
         {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc ? mc.name : 'なし'}</small>}
       </button>
-      {saved.mc && <small className="muted">Lv{saved.mc.level}</small>}
+      {saved.mc && (
+        <select className="mc-level" aria-label="マスター礼装のレベル" value={saved.mc.level} onChange={(ev) => setSaved((s) => ({ ...s, mc: s.mc && { ...s.mc, level: Number(ev.target.value) } }))}>
+          {Array.from({ length: 10 }, (_, i) => (
+            <option key={i} value={i + 1}>
+              Lv{i + 1}
+            </option>
+          ))}
+        </select>
+      )}
     </td>
   )
 

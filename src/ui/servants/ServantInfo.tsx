@@ -29,34 +29,27 @@ const body = (tip: string) => tip.split('\n').slice(1).join('\n')
 /** レベルごとの効果量。今のレベルの列に色を付ける */
 function LevelTable({ rows, current }: { rows: LevelRow[]; current?: number }) {
   if (!rows.length) return null
-  const count = rows[0].values.length
+  // 値は 1 行に 5 つ（スキルは Lv1〜5 と Lv6〜10 の 2 行、宝具は 1 行）
   const on = (i: number) => (current === i + 1 ? 'on' : undefined)
   return (
     <table className="info-levels">
-      <thead>
-        <tr>
-          {Array.from({ length: count }, (_, i) => (
-            <th key={i} className={on(i)}>
-              {i === 0 ? 'Lv1' : i + 1}
-            </th>
-          ))}
-        </tr>
-      </thead>
       <tbody>
         {rows.map((r, k) => (
           <Fragment key={k}>
             <tr>
-              <th colSpan={count} className="info-levels-label">
+              <th colSpan={5} className="info-levels-label">
                 {r.label}
               </th>
             </tr>
-            <tr>
-              {r.values.map((v, i) => (
-                <td key={i} className={on(i)}>
-                  {v || '-'}
-                </td>
-              ))}
-            </tr>
+            {Array.from({ length: Math.ceil(r.values.length / 5) }, (_, line) => (
+              <tr key={line}>
+                {r.values.slice(line * 5, line * 5 + 5).map((v, i) => (
+                  <td key={i} className={on(line * 5 + i)} title={`Lv${line * 5 + i + 1}`}>
+                    {v || '-'}
+                  </td>
+                ))}
+              </tr>
+            ))}
           </Fragment>
         ))}
       </tbody>
