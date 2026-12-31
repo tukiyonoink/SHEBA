@@ -120,8 +120,8 @@ export function ServantFields({
   /** 絆レベル（スペース・エレシュキガルだけ）とグランドの指定 */
   const special = (
     <>
-      {e.svtId === SPACE_ERESH_ID && (
-        <label title="絆レベル。5 以上で、戦闘開始時のマスター好感度が +5 される（宝具の威力に効く。スターティングメンバーなら更に +5）">
+      {(e.svtId === SPACE_ERESH_ID || loaded?.extraPassive?.some((p) => p.extraPassive.some((x) => x.condFriendshipRank))) && (
+        <label title={e.svtId === SPACE_ERESH_ID ? '絆レベル。5 以上で、戦闘開始時のマスター好感度が +5 される（宝具の威力に効く。スターティングメンバーなら更に +5）' : '絆レベル。絆が条件のイベント特攻（絆の力・流星の絆）の段階が決まる'}>
           絆
           <NumberInput value={e.bond ?? 0} min={0} max={15} width={44} onChange={(v) => onPatch({ bond: v })} />
         </label>

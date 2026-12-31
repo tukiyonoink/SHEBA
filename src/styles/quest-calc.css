@@ -311,9 +311,12 @@
 .quest-pick-row .qc-drop-button { width: 100%; justify-content: space-between; }
 /* クエストの枠の下の詳細 */
 .qc-quest-detail { align-self: stretch; display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; max-width: 420px; }
-.qc-quest-detail dl { display: grid; grid-template-columns: 3em 1fr; gap: 1px 6px; margin: 0; }
-.qc-quest-detail dt { color: var(--muted); }
-.qc-quest-detail dd { margin: 0; font-variant-numeric: tabular-nums; }
+.qc-quest-head { display: flex; align-items: center; gap: 8px; }
+.qc-quest-line { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.qc-quest-head button { flex: none; }
+/* ドロップは 1 行だけ。入りきらない分は「詳細」で見る */
+.qc-drop-line .qc-drop-items { height: 52px; overflow: hidden; align-content: flex-start; }
+.qc-quest-detail.in-modal { max-width: none; font-size: 0.85rem; }
 .qc-drop-items { display: flex; flex-wrap: wrap; gap: 4px; }
 .qc-drop-item { display: inline-flex; flex-direction: column; align-items: center; min-width: 36px; }
 .qc-drop-item img { width: 32px; height: 35px; object-fit: contain; }

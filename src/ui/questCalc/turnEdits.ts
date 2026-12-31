@@ -5,10 +5,10 @@ import type { Saved } from './saved'
 type Actor = string | 'mc'
 
 /** turn ターン目以前で、そのスキルを最後に使った手順（取り消せなければ null） */
-export function findUse(turns: QcTurn[], turn: number, actor: Actor, slot: number, sameWaveOnly: boolean): { turn: number; skill: number } | null {
+export function findUse(turns: QcTurn[], turn: number, actor: Actor, slot: number): { turn: number; skill: number } | null {
   for (let k = turn; k >= 0; k--) {
     const skill = turns[k].skills.findLastIndex((s) => s.actor === actor && s.slot === slot)
-    if (skill >= 0) return sameWaveOnly && turns[k].wave !== turns[turn].wave ? null : { turn: k, skill }
+    if (skill >= 0) return { turn: k, skill }
   }
   return null
 }

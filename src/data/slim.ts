@@ -208,6 +208,7 @@ export function slimServant(s: NiceServant): NiceServant {
     ...(s.face ? { face: s.face } : {}),
     skills: s.skills.map(withDetail),
     classPassive: s.classPassive.map(withDetail),
+    extraPassive: eventPassives(s.extraPassive),
     appendPassive: s.appendPassive.map((a) => ({ num: a.num, skill: withDetail(a.skill) })),
     noblePhantasms: s.noblePhantasms.filter(isRealNp).map((np) => ({
       id: np.id,
@@ -222,6 +223,16 @@ export function slimServant(s: NiceServant): NiceServant {
       effectFlags: np.effectFlags,
     })),
   }
+}
+
+/** イベント特攻：追加パッシブのうち、クエストの条件つきで戦闘に関係する効果があるもの */
+function eventPassives(list: NiceServant['extraPassive']): NiceServant['extraPassive'] {
+  return (list ?? []).flatMap((p) => {
+    const functions = p.functions.filter((f) => f.funcquestTvals?.length && !NON_BATTLE_FUNC.test(f.funcType))
+    if (!functions.length) return []
+    const extraPassive = p.extraPassive.map((x) => ({ num: x.num, priority: x.priority, ...(x.condFriendshipRank ? { condFriendshipRank: x.condFriendshipRank } : {}), ...(x.eventId ? { eventId: x.eventId } : {}) }))
+    return [{ ...withDetail({ ...p, functions }), extraPassive }]
+  })
 }
 
 /**

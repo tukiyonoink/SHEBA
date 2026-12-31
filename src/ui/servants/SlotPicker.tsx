@@ -24,6 +24,8 @@ export function SlotPicker({
   supportSlot,
   labels,
   initial,
+  mode,
+  onMode,
   owned,
   supports,
   onPick,
@@ -40,6 +42,9 @@ export function SlotPicker({
   labels: string[]
   /** 開いたときに選んでいる枠 */
   initial: number
+  /** one = 1 騎選んだら閉じる、all = 続けて次の枠を選ぶ */
+  mode: 'one' | 'all'
+  onMode: (m: 'one' | 'all') => void
   defaults?: AddDefaults
   /** 渡すと、選んだときの宝具レベルの既定を変えられる */
   onDefaults?: (d: AddDefaults) => void
@@ -80,13 +85,14 @@ export function SlotPicker({
       .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
 
-  /** 枠に入れる（サポート候補はサポート枠へ）。次に選ぶ枠は、後ろの空き（無ければ前の空き。サポート枠は最後） */
+  /** 枠に入れる（サポート候補はサポート枠へ）。一括のときは、次に後ろの空き枠（無ければ前の空き枠）へ進む */
   const put = (to: number, it: Item) => {
     const slot = it.source === 'supports' && supportSlot >= 0 ? supportSlot : to
     onPick(slot, it.b, it.source, it.entry)
-    const free = (i: number) => i !== slot && i !== supportSlot && !slots[i]
-    const next =
-      [...slots.keys()].find((i) => i > slot && free(i)) ?? [...slots.keys()].find(free) ?? (supportSlot >= 0 && supportSlot !== slot && !slots[supportSlot] ? supportSlot : undefined)
+    if (mode === 'one') return onClose()
+    const free = (i: number) => i !== slot && !slots[i]
+    // サポート候補を別の枠を選んだまま入れたときは、選んでいた枠に戻る
+    const next = slot !== to && free(to) ? to : ([...slots.keys()].find((i) => i > slot && free(i)) ?? [...slots.keys()].find(free))
     setActive(next ?? slot)
   }
   /** ドラッグ中の候補（枠からのドラッグは入れ替え） */
@@ -157,6 +163,14 @@ export function SlotPicker({
         <div className="modal-head sticky slot-picker-head">
           <div className="slot-picker-title">
             <strong>サーヴァントを選ぶ</strong>
+            <span className="slot-mode" role="radiogroup" aria-label="選び方">
+              {([['one', '個別編成'], ['all', '一括編成']] as const).map(([v, l]) => (
+                <label key={v}>
+                  <input type="radio" name="slot-mode" checked={mode === v} onChange={() => onMode(v)} />
+                  {l}
+                </label>
+              ))}
+            </span>
             <button onClick={onClose}>完了</button>
           </div>
           <div className="party-slots">

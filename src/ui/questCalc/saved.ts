@@ -66,24 +66,10 @@ export interface Saved {
   rate: number
   /** NP が足りなくても宝具を撃てる */
   ignoreNp: boolean
-  /** 味方のバフをカードの下に出す（既定 ON。デバフは常に出す） */
-  showBuffs?: boolean
-  /** 説明のチップ：すぐ（既定）・少し遅れて・出さない */
-  tip?: 'now' | 'slow' | 'off'
-  /** 後のターンで使うスキルを、前のターンに「〇W 使用」と出す（既定 ON） */
-  reserve?: boolean
   /** 拡張モード：控えも含めた 6 騎のスキルを使える（既定 OFF） */
   extended?: boolean
-  /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
-  reuse?: 'move' | 'undo' | 'undoSameWave'
   /** スター発生の数え方（既定は期待値） */
   starMode?: 'sure' | 'expected' | 'max'
-  /** スターが 50 個以上なら手順の通常カードをクリティカルにする（既定 ON） */
-  autoCrit?: boolean
-  /** カードの説明チップにヒット数を出す（既定 ON） */
-  hitTip?: boolean
-  /** 手順の全体宝具に、敵全体の合計ダメージも出す（既定 ON） */
-  showAoeTotal?: boolean
   /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
   classExtra?: number[]
 }

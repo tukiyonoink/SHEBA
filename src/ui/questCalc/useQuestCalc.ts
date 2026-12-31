@@ -1,7 +1,7 @@
 // クエストと編成のデータを読み込み、手順を計算する。
 import { useMemo } from 'react'
 import { cardModOf } from '../../calc/cardMod'
-import { runQuestCalc, type QcMember, type QcTurn } from '../../calc/questCalc'
+import { runQuestCalc, type AutoCrit, type QcMember, type QcTurn } from '../../calc/questCalc'
 import { getBasicServants, getClassBoards, getCommandCodes, getEquips, getMysticCodes, getRelations, getServant } from '../../data/atlas'
 import { buildCe, buildMc } from '../../engine/parse/ce'
 import { buildUnit } from '../../engine/parse/unit'
@@ -13,7 +13,7 @@ import { useAsync } from '../shared/common'
 import { effectiveKs, normalizeTurns, type Saved, supportSlotOf } from './saved'
 import { virtualToSpec } from './virtualCe'
 
-export function useQuestCalc(saved: Saved, state: AppState) {
+export function useQuestCalc(saved: Saved, state: AppState, autoCrit: AutoCrit) {
   const questKey = state.customWaves?.length ? `custom:${JSON.stringify(state.customWaves)}` : state.quest ? `${state.quest.questId}:${state.quest.phase}` : ''
   const quest = useAsync(async () => ({ key: questKey, quest: await loadQuest(state) }), [questKey])
   const q: QuestSpec | null = quest.data?.key === questKey ? quest.data.quest : null
@@ -76,13 +76,13 @@ export function useQuestCalc(saved: Saved, state: AppState) {
   /** 手順を 1 通り計算する（クエストと編成のデータが揃うまでは null） */
   const run =
     q && members && base.data
-      ? (list: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, saved.autoCrit !== false)
+      ? (list: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, autoCrit)
       : null
 
   const results = useMemo(() => {
     return members?.length && run ? run(turns) : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, saved.autoCrit])
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, autoCrit])
 
   return { questKey, q, base, codeList, members, mc, turns, run, results, error: quest.error ?? base.error ?? svts.error }
 }

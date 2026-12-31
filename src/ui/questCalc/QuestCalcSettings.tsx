@@ -1,9 +1,10 @@
-// クエスト計算の設定（スキルの使い直し・表示・このタブだけのクラススコア）。
+// クエスト計算の設定（全体設定と、このタブだけの設定）。
 import type { getClassBoards } from '../../data/atlas'
 import { openSquares, squareKey } from '../../state/classScore'
 import type { AppState } from '../../state/store'
 import { ClassScoreBoards } from '../master/ClassScore'
 import { Modal } from '../shared/Modal'
+import type { GlobalSettings } from './global'
 import type { Saved } from './saved'
 
 export function QuestCalcSettings({
@@ -11,8 +12,12 @@ export function QuestCalcSettings({
   setSaved,
   state,
   boards,
+  global,
+  setGlobal,
   onClose,
 }: {
+  global: GlobalSettings
+  setGlobal: (p: Partial<GlobalSettings>) => void
   saved: Saved
   setSaved: (fn: (s: Saved) => Saved) => void
   state: AppState
@@ -21,29 +26,35 @@ export function QuestCalcSettings({
 }) {
   return (
     <Modal title="クエスト計算設定" onClose={onClose}>
-      <label className="qc-setting">
-        <span>
-          <b>ほかのターンで使ったスキルを押したとき</b>
-          <select value={saved.reuse ?? 'move'} onChange={(ev) => setSaved((s) => ({ ...s, reuse: ev.target.value as Saved['reuse'] }))}>
-            <option value="move">このターンで使う（前の使用は手順から自動で削除）</option>
-            <option value="undo">前の使用を取り消す</option>
-            <option value="undoSameWave">前の使用を取り消す（使ったWaveの枠でだけ）</option>
-          </select>
-          <small className="muted">後のターンで使う予定（薄い表示）のスキルを押したときも、「このターンで使う」なら CT が足りない方の使用を削除します。</small>
-        </span>
-      </label>
+      <h3 className="qc-setting-head">全体設定</h3>
       <label className="qc-check">
-        <input type="checkbox" checked={saved.showAoeTotal !== false} onChange={(ev) => setSaved((s) => ({ ...s, showAoeTotal: ev.target.checked }))} />
+        <input type="checkbox" checked={global.showAoeTotal} onChange={(ev) => setGlobal({ showAoeTotal: ev.target.checked })} />
         全体宝具の全体ダメージも表示する
       </label>
       <label className="qc-check">
-        <input type="checkbox" checked={saved.autoCrit !== false} onChange={(ev) => setSaved((s) => ({ ...s, autoCrit: ev.target.checked }))} />
-        星の数が 50 以上（端数切捨て）のとき、手順のクリ殴りにチェックを入れる
-      </label>
-      <label className="qc-check">
-        <input type="checkbox" checked={saved.hitTip !== false} onChange={(ev) => setSaved((s) => ({ ...s, hitTip: ev.target.checked }))} />
+        <input type="checkbox" checked={global.hitTip} onChange={(ev) => setGlobal({ hitTip: ev.target.checked })} />
         カードの説明チップにヒット数を記載
       </label>
+      <label className="qc-check">
+        <input type="checkbox" checked={global.confirmTabDelete} onChange={(ev) => setGlobal({ confirmTabDelete: ev.target.checked })} />
+        タブ削除時に警告を出す
+      </label>
+      <fieldset className="qc-radios">
+        <legend>手順のクリ殴りのチェック</legend>
+        {(
+          [
+            ['star', '星の数が 50 以上のとき、手順のクリ殴りに自動でチェックを入れる'],
+            ['always', '自動でクリ殴りにチェックをつける'],
+            ['off', 'オフ'],
+          ] as const
+        ).map(([v, l]) => (
+          <label key={v} className="qc-check">
+            <input type="radio" name="qc-auto-crit" checked={global.autoCrit === v} onChange={() => setGlobal({ autoCrit: v })} />
+            {l}
+          </label>
+        ))}
+      </fieldset>
+      <h3 className="qc-setting-head">このタブの設定</h3>
       <div className="qc-class-score">
         <b>クラススコア（このタブだけ追加）</b>
         <small className="muted">「クラススコア」タブで登録したマスは最初から反映されています。一時的に伸ばしたいマスを押してください。</small>

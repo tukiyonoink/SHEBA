@@ -1,4 +1,4 @@
-// クエスト計算・手動計算のタブの並び：タブ・追加（＋）・その他（▽ = 複製）と、別の枠の削除（×）
+// クエスト計算・手動計算のタブの並び：タブ・追加（＋）・その他（▽ = 複製）。削除の × はタブに重ねたときに右端に出す
 import { useEffect, useState, type ReactNode } from 'react'
 
 export function TabBar({
@@ -15,7 +15,7 @@ export function TabBar({
   onAdd: () => void
   onDuplicate: () => void
   /** 無ければ削除ボタンを出さない（タブが 1 つのとき） */
-  onRemove?: () => void
+  onRemove?: (i: number) => void
 }) {
   const [menu, setMenu] = useState(false)
   useEffect(() => {
@@ -29,9 +29,16 @@ export function TabBar({
       <div className="calc-tabwrap">
         <nav className="calc-tabbar">
           {labels.map((label, i) => (
-            <button key={i} className={idx === i ? 'on' : ''} onClick={() => onSelect(i)}>
-              {label}
-            </button>
+            <span key={i} className={`calc-tab ${idx === i ? 'on' : ''}`}>
+              <button className={idx === i ? 'on' : ''} onClick={() => onSelect(i)}>
+                {label}
+              </button>
+              {onRemove && (
+                <button className="calc-tab-del" aria-label={`タブ${i + 1}を削除`} title="このタブを削除" onClick={() => onRemove(i)}>
+                  ×
+                </button>
+              )}
+            </span>
           ))}
           <button className="calc-tab-add" aria-label="タブを追加" title="タブを追加" onClick={onAdd}>
             ＋
@@ -57,11 +64,6 @@ export function TabBar({
           </>
         )}
       </div>
-      {onRemove && (
-        <button className="calc-tab-del" aria-label="このタブを削除" title="このタブを削除" onClick={onRemove}>
-          ×
-        </button>
-      )}
     </div>
   )
 }

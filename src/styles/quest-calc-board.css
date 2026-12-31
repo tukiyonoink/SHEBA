@@ -202,3 +202,24 @@
 .qc-card-body .qc-wipe { flex-basis: 100%; font-size: 0.68rem; white-space: nowrap; }
 /* マスター列は令呪の幅に合わせて画像が縮まないようにする */
 .qc-mccol .qc-skills { min-width: 92px; }
+
+/* 令呪と手動バフのボタン */
+.qc-cs { display: inline-block; flex: none; background-size: 200% 200%; background-repeat: no-repeat; vertical-align: middle; }
+.qc-seal-btn { display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.2; }
+.qc-buff-btn { min-width: 0; min-height: 0; padding: 2px 4px; font-size: 0.7rem; white-space: nowrap; }
+.qc-targets { flex-wrap: wrap; gap: 3px; }
+.qc-targets button { position: relative; padding: 2px; line-height: 1; min-height: 34px; }
+.qc-targets i { position: absolute; top: -3px; right: -2px; font-style: normal; font-size: 0.6rem; color: var(--accent); }
+
+/* 設定の区切り */
+.qc-setting-head { margin: 10px 0 4px; font-size: 0.9rem; border-bottom: 1px solid var(--line); }
+.qc-radios { border: 1px solid var(--line); border-radius: 8px; margin: 4px 0; padding: 4px 8px; font-size: 0.85rem; }
+.qc-radios legend { color: var(--muted); }
+.qc-radios label { display: flex; gap: 4px; align-items: flex-start; }
+
+/* 一括編成のボタンと、選び方の切り替え */
+.qc-party-row > .qc-bulk { align-self: center; min-width: 0; padding: 8px 6px; font-size: 0.75rem; line-height: 1.3; }
+.qc-party-row { flex-wrap: wrap; column-gap: 6px; }
+.slot-mode { display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: 0.85rem; margin-left: auto; margin-right: 8px; }
+.qc-manual-menu .qc-targets { display: flex; flex-wrap: wrap; }
+.qc-targets button { min-width: 34px; white-space: nowrap; font-size: 0.7rem; }

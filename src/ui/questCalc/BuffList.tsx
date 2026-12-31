@@ -25,6 +25,7 @@ export function BuffList({ list, enemy = false, face }: { list: QcBuff[]; enemy?
         {first.passive === 'ce' && !first.icon && <span className="qc-buff-np">礼</span>}
         {first.passive === 'append' && <span className="qc-buff-np">ア</span>}
         {first.passive === 'score' && <span className="qc-buff-np">ス</span>}
+        {first.passive === 'event' && <span className="qc-buff-np" title="イベント特攻">特</span>}
         {first.actor === 'mc' ? <span className="step-mc">マ</span> : first.actor && face(first.actor, 16)}
         {first.np ? <span className="qc-buff-np">宝</span> : first.icon && <img src={first.icon} alt="" width={16} height={16} />}
       </span>

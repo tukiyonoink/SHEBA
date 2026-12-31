@@ -50,6 +50,16 @@ export function Party({
   const [open, setOpen] = useState<string | null>(null)
   /** サーヴァントを選ぶポップアップ（開いたときに選んでいる枠の番号） */
   const [picking, setPicking] = useState<number | null>(null)
+  /** 選び方：one = 1 騎選んだら閉じる、all = 続けて次の枠を選ぶ */
+  const [pickMode, setPickMode] = useState<'one' | 'all'>('one')
+  const pickOne = (slot: number) => {
+    setPickMode('one')
+    setPicking(slot)
+  }
+  const pickAll = () => {
+    setPickMode('all')
+    setPicking([...SLOT_LABEL.keys()].find((i) => !saved.members.some((m) => m.slot === i)) ?? 0)
+  }
   const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
   const supportSlot = supportSlotOf(saved)
@@ -128,7 +138,7 @@ export function Party({
       wide={!!side}
       onPatch={patchOf(m)}
       onClose={() => setOpen(null)}
-      onReselect={() => setPicking(m.slot)}
+      onReselect={() => pickOne(m.slot)}
       onCeTap={() => setCePicking(m.entry.uid)}
       onCeRemove={() => removeCe(m.entry.uid)}
       onRemove={() => removeMember(m.entry.uid)}
@@ -155,6 +165,11 @@ export function Party({
   return (
     <>
       <div className="qc-party-row">
+      <button className="qc-bulk" onClick={pickAll}>
+        一括
+        <br />
+        編成
+      </button>
       <div className="qc-party-box">
       <div className="result-scroll">
         <table className="result-table qc-party">
@@ -178,7 +193,7 @@ export function Party({
                           className="qc-face"
                           data-tip={basic(m.entry.svtId)?.name}
                           {...handlers('svt', i, formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face)}
-                          onClick={() => !moved() && setPicking(m.slot)}
+                          onClick={() => !moved() && pickOne(m.slot)}
                         >
                           <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? basic(m.entry.svtId)?.face} size={52} />
                         </button>
@@ -213,7 +228,7 @@ export function Party({
                         className={`qc-empty ${i === supportSlot ? 'qc-empty-support' : ''}`}
                         aria-label={`${SLOT_LABEL[i]}に${i === supportSlot ? 'サポート' : 'サーヴァント'}を追加`}
                         {...(i === supportSlot ? handlers('svt', i) : {})}
-                        onClick={() => !moved() && setPicking(i)}
+                        onClick={() => !moved() && pickOne(i)}
                       >
                         ＋{i === supportSlot && <small>サポ</small>}
                       </button>
@@ -258,7 +273,7 @@ export function Party({
                 {m ? (
                   editor(m)
                 ) : (
-                  <button className="qc-add" onClick={() => setPicking(i)}>
+                  <button className="qc-add" onClick={() => pickOne(i)}>
                     ＋ {i === supportSlot ? 'サポート' : 'サーヴァント'}を追加
                   </button>
                 )}
@@ -271,6 +286,8 @@ export function Party({
       {picking !== null && (
         <SlotPicker
           initial={picking}
+          mode={pickMode}
+          onMode={setPickMode}
           slots={SLOT_LABEL.map((_, i) => {
             const m = saved.members.find((x) => x.slot === i)
             return m ? { svtId: m.entry.svtId } : null

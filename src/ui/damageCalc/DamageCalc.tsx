@@ -219,10 +219,10 @@ export function DamageCalc({ state }: { state: AppState }) {
         }}
         onRemove={
           calcs.length > 1
-            ? () => {
-                if (!window.confirm(`タブ${idx + 1}を削除しますか？`)) return
-                setCalcs((l) => l.filter((_, i) => i !== idx))
-                setIdx((i) => Math.max(0, Math.min(i, calcs.length - 2)))
+            ? (at) => {
+                if (!window.confirm(`タブ${at + 1}を削除しますか？`)) return
+                setCalcs((l) => l.filter((_, i) => i !== at))
+                setIdx((i) => Math.max(0, Math.min(at < i ? i - 1 : i, calcs.length - 2)))
               }
             : undefined
         }

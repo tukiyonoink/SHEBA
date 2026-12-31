@@ -1,8 +1,9 @@
 // 手順：このターンで使うスキルと、出すカードを順に並べる。ドラッグで並べ替え、別のターンへも移せる。
 import { Fragment, type MouseEvent, type ReactNode } from 'react'
-import { SEAL_SLOT, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
+import { autoCritOn, SEAL_SLOT, type AutoCrit, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CardType, SkillSpec, UnitSpec } from '../../engine/types'
 import { tip, type CardInfo } from './cardInfo'
+import { CommandSeal } from './CommandSeal'
 import { moveItem, useListDrag } from './dnd'
 import { npKind, starText } from './format'
 import { CARD_NAME, effectiveKs } from './saved'
@@ -32,7 +33,7 @@ export function StepList({
   skillOf: (actor: string | 'mc', slot: number) => SkillSpec | undefined
   face: (uid: string, size?: number) => ReactNode
   mcIcon?: string
-  autoCrit: boolean
+  autoCrit: AutoCrit
   showAoeTotal: boolean
   /** PC：敵の欄を左の列に、手順を右の列に並べる（狭い画面は敵の下に手順） */
   wide: boolean
@@ -55,7 +56,7 @@ export function StepList({
     attack: r.cardErrors[i] || r.skipped ? undefined : r.attacks[r.cardErrors.slice(0, i).filter((e) => !e).length],
   }))
   const extra = r.attacks.find((a) => a.card === 'extra')
-  const autoOn = autoCrit && r.stars >= 50
+  const autoOn = autoCritOn(autoCrit, r.stars)
   /** ここから先のカードは出ない（敵がいない） */
   const stop = picked.findIndex((p) => p.attack?.skipped)
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
@@ -133,7 +134,9 @@ export function StepList({
           <Sortable key={`s${i}`} row={i + 2} item={sortSkills.item(i, `qc-step ${s.swapIn !== undefined ? 'swap' : ''} ${r.skillErrors[i] ? 'bad' : ''}`)} tip={sk?.tip}>
             <span className="qc-no">{i + 1}</span>
             {s.actor === 'mc' && s.slot === SEAL_SLOT ? (
-              <span className="qc-seal">令呪</span>
+              <span className="qc-seal" title="令呪">
+                <CommandSeal left={3} size={28} />
+              </span>
             ) : (
               <>
                 {s.actor !== 'mc' ? face(s.actor, 28) : mcIcon ? <img className="step-mc-icon" src={mcIcon} alt="マスター礼装" width={28} height={28} /> : <span className="step-mc">マスター</span>}

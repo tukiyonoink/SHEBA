@@ -22,7 +22,6 @@
 .calc-tabwrap { position: relative; flex: 1; min-width: 0; }
 .calc-tabrow .calc-tabbar { margin-bottom: 0; height: 100%; box-sizing: border-box; }
 .calc-tabbar button.calc-tab-add + button.calc-tab-add { border-left: 1px solid var(--line); }
-.calc-tab-del { flex: 0 0 40px; border: 1px solid var(--line); border-radius: 8px; color: var(--danger); }
 .calc-menu-back { position: fixed; inset: 0; z-index: 20; }
 .calc-menu { position: absolute; top: 100%; right: 0; z-index: 21; margin-top: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; }
 .calc-svt { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
@@ -62,3 +61,9 @@
 .order-turn { display: inline-flex; align-items: center; gap: 2px; }
 .order-sep { color: var(--muted, #888); font-size: 12px; padding: 0 2px; }
 .order-punch { font-size: 12px; color: #b3402e; margin-left: 1px; }
+/* タブの削除：重ねたときだけ右端に × を出す（重ねられない端末は、開いているタブに出す） */
+.calc-tabbar .calc-tab { position: relative; display: flex; flex: 1; min-width: 0; }
+.calc-tabbar .calc-tab > button:first-child { flex: 1; min-width: 0; }
+.calc-tabbar .calc-tab > .calc-tab-del { display: none; position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; line-height: 18px; flex: none; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--text); }
+@media (hover: hover) { .calc-tabbar .calc-tab:hover > .calc-tab-del { display: block; } }
+@media (hover: none) { .calc-tabbar .calc-tab.on > .calc-tab-del { display: block; } }

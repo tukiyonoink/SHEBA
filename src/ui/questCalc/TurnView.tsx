@@ -1,7 +1,7 @@
 // クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
 import { useCallback, useState, type MouseEvent } from 'react'
 import type { CardSetting } from '../../calc/cardMod'
-import { MAX_SEALS, SEAL_SLOT, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
+import { MAX_SEALS, SEAL_SLOT, type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CommandCodeSummary } from '../../data/slim'
 import type { CardType, QuestSpec, SkillSpec } from '../../engine/types'
 import { Face } from '../shared/common'
@@ -14,6 +14,7 @@ import { EnemyList } from './EnemyList'
 import { pct, starText } from './format'
 import { ManualMenu } from './ManualMenu'
 import type { SavedMember } from './saved'
+import { CommandSeal } from './CommandSeal'
 import { SkillChooser, type Choosing } from './SkillChooser'
 import { StepList } from './StepList'
 import { useManualMenu } from './useManualMenu'
@@ -23,7 +24,7 @@ import { useRowAnimation } from './useRowAnimation'
 const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
-  wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, moveUsed, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
+  wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
 }: {
   codes: CommandCodeSummary[]
   /** 騎の札ごとのコマンドコード・カード強化を変える（null で消す） */
@@ -36,10 +37,8 @@ export function TurnView({
   extended: boolean
   showBuffs: boolean
   showAoeTotal: boolean
-  autoCrit: boolean
+  autoCrit: AutoCrit
   hitTip: boolean
-  /** 使ったスキルを押すと、このターンで使い直す */
-  moveUsed: boolean
   /** 後のターンで使う予定なら、その Wave の番号 */
   reservedAt: (actor: string | 'mc', slot: number) => number | null
   onUse: (apply: (t: QcTurn) => QcTurn, actor: string | 'mc', slot: number) => void
@@ -122,7 +121,7 @@ export function TurnView({
   // CT中（使用済み）のスキルは、このターンで使っていれば取り消し、ほかのターンなら設定に従う
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => {
     const used = ct > 0 && !locked
-    const move = used && moveUsed && !turn.skills.some((s) => s.actor === actor && s.slot === slot)
+    const move = used && !turn.skills.some((s) => s.actor === actor && s.slot === slot)
     const undo = used && !move && canUndo(actor, slot)
     const later = used || locked ? null : reservedAt(actor, slot)
     return (
@@ -227,7 +226,18 @@ export function TurnView({
             </span>
             {mcSkills.length > 0 && <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>}
             <button className="qc-seal-btn" data-tip={SEAL.tip} disabled={r.skipped || r.seals <= 0} onClick={() => tapSkill('mc', SEAL_SLOT)}>
-              令呪 <small>{r.seals}</small>
+              <CommandSeal left={r.seals} />
+              <span>
+                令呪 <small>{r.seals}</small>
+              </span>
+            </button>
+            <button
+              className="qc-buff-btn"
+              data-tip="このターンだけのバフ・デバフを手で追加"
+              onClick={(ev) => setManualMenu({ x: ev.clientX, y: ev.clientY, key: 'all' })}
+            >
+              ＋バフ
+              {turn.manual && <small>（{Object.keys(turn.manual).length}）</small>}
             </button>
           </div>
           {extended &&
@@ -279,7 +289,7 @@ export function TurnView({
 
         {!wide && steps}
 
-        {manualMenu && <ManualMenu at={manualMenu} turn={turn} no={no} count={count} enemies={enemies} byUid={byUid} face={face} onSet={setManual} onClose={() => setManualMenu(null)} />}
+        {manualMenu && <ManualMenu at={manualMenu} turn={turn} no={no} count={count} enemies={enemies} byUid={byUid} front={r.front} face={face} onSelect={(key) => setManualMenu({ ...manualMenu, key })} onSet={setManual} onClose={() => setManualMenu(null)} />}
 
         {cardMenu && (
           <CardMenu

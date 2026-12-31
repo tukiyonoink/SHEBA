@@ -75,7 +75,7 @@ export interface RelationOverride {
 }
 
 export interface PassiveSource {
-  kind: 'class' | 'ce' | 'append' | 'score'
+  kind: 'class' | 'ce' | 'append' | 'score' | 'event'
   /** スキル画像・礼装の画像 */
   icon?: string
 }

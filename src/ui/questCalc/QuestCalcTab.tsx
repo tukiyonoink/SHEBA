@@ -6,6 +6,7 @@ import type { AppState } from '../../state/store'
 import { QuestModal } from '../quest/QuestModal'
 import { QuestSelect } from '../quest/QuestSelect'
 import { Tips } from '../shared/Tips'
+import type { GlobalSettings } from './global'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
 import { QuestCalcSettings } from './QuestCalcSettings'
@@ -16,8 +17,10 @@ import { useQuestCalc } from './useQuestCalc'
 import { useWide } from './useWide'
 
 export function QuestCalcTab({
-  saved, setSaved, state, update,
+  saved, setSaved, global, setGlobal, state, update,
 }: {
+  global: GlobalSettings
+  setGlobal: (p: Partial<GlobalSettings>) => void
   saved: Saved
   setSaved: (fn: (s: Saved) => Saved) => void
   state: AppState
@@ -33,7 +36,7 @@ export function QuestCalcTab({
       const next = fn(withQuest(state, tab))
       return { ...tab, questRef: next.quest, customWaves: next.customWaves }
     })
-  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc(saved, view)
+  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc(saved, view, global.autoCrit)
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -72,8 +75,6 @@ export function QuestCalcTab({
       return { ...s, turns: [], supportSlot, members: bySlot([...members, ...supports]) }
     })
   }
-  const sameWaveOnly = saved.reuse === 'undoSameWave'
-  const moveUsed = (saved.reuse ?? 'move') === 'move'
 
   return (
     <section className={`section ${wide ? 'qc-wide' : ''} ${saved.extended ? 'qc-ext' : ''}`}>
@@ -135,7 +136,7 @@ export function QuestCalcTab({
             <Party state={state} update={update} saved={saved} setSaved={setSaved} data={base.data}
               cost={members && planCost({ units: members.map((m) => m.spec), ces: members.map((m) => m.ce) })}
               side={wide ? side : null}
-              beside={<QuestCalcOptions saved={saved} setSaved={setSaved} />} />
+              beside={<QuestCalcOptions saved={saved} setSaved={setSaved} global={global} setGlobal={setGlobal} />} />
 
             {!saved.members.length && <p className="muted">「＋」をタップしてサーヴァントを編成すると、手順を組めます。</p>}
           </div>
@@ -149,17 +150,16 @@ export function QuestCalcTab({
               wide={wide}
               ignoreNp={saved.ignoreNp}
               extended={!!saved.extended}
-              showBuffs={saved.showBuffs !== false}
-              showAoeTotal={saved.showAoeTotal !== false}
-              autoCrit={saved.autoCrit !== false}
-              hitTip={saved.hitTip !== false}
-              moveUsed={moveUsed}
+              showBuffs={global.showBuffs}
+              showAoeTotal={global.showAoeTotal}
+              autoCrit={global.autoCrit}
+              hitTip={global.hitTip}
               reservedAt={(actor, slot) => {
-                if (saved.reserve === false) return null
+                if (!global.reserve) return null
                 const later = turns.slice(i + 1).find((t) => t.skills.some((s) => s.actor === actor && s.slot === slot))
                 return later ? later.wave + 1 : null
               } }
-              onUse={(apply, actor, slot) => setTurns(() => addSkill(turns, i, apply, actor, slot, moveUsed ? run : null))}
+              onUse={(apply, actor, slot) => setTurns(() => addSkill(turns, i, apply, actor, slot, run))}
               fresh={added === turns[i].id}
               onShown={() => setAdded(null)}
               quest={q}
@@ -178,12 +178,12 @@ export function QuestCalcTab({
                 setTurns((list) => [...list.slice(0, i + 1), { id, wave: turns[i].wave, skills: [], cards: [], target: r.target }, ...list.slice(i + 1)])
               } }
               onRemove={() => setTurns((list) => list.filter((_, k) => k !== i))}
-              canUndo={(actor, slot) => findUse(turns, i, actor, slot, sameWaveOnly) !== null}
+              canUndo={(actor, slot) => findUse(turns, i, actor, slot) !== null}
               codes={codeList}
               onCardSetting={(uid, key, setting) => setSaved((sv) => withCardSetting(sv, uid, key, setting))}
               onMoveStep={(kind, index, toId) => setTurns((list) => moveStep(list, i, kind, index, toId))}
               onUndo={(actor, slot) => {
-                const at = findUse(turns, i, actor, slot, sameWaveOnly)
+                const at = findUse(turns, i, actor, slot)
                 if (at) setTurns((list) => list.map((t, k) => (k === at.turn ? { ...t, skills: t.skills.filter((_, j) => j !== at.skill) } : t)))
               } } />
           ))}
@@ -193,8 +193,8 @@ export function QuestCalcTab({
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}
       {questModal}
-      {saved.tip !== 'off' && <Tips delay={saved.tip === 'slow' ? 600 : 0} />}
-      {settingsOpen && <QuestCalcSettings saved={saved} setSaved={setSaved} state={state} boards={base.data?.boards} onClose={() => setSettingsOpen(false)} />}
+      {global.tip !== 'off' && <Tips delay={global.tip === 'slow' ? 600 : 0} />}
+      {settingsOpen && <QuestCalcSettings saved={saved} setSaved={setSaved} state={state} boards={base.data?.boards} global={global} setGlobal={setGlobal} onClose={() => setSettingsOpen(false)} />}
     </section>
   )
 }

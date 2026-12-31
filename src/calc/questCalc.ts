@@ -96,7 +96,7 @@ function manualBuffs(values: ManualValues | undefined, items: ManualItem[], side
 }
 
 export interface QcTurn {
-  /** このターンにだけ手で足すバフ・デバフ（キーは騎の uid、敵は `e番号`） */
+  /** このターンにだけ手で足すバフ・デバフ（キーは騎の uid、敵は `e番号`。`all` = 味方全体、`foes` = 敵全体） */
   manual?: Record<string, ManualValues>
   /** 画面でターンを見分ける番号（追加・削除のアニメーション用） */
   id?: string
@@ -129,8 +129,8 @@ export interface QcBuff {
   np?: boolean
   /** 手で足したもの */
   manual?: boolean
-  /** 常時効果（クラススキル・礼装・アペンド・クラススコア。icon はその画像。actor は他の騎から付いたときだけ） */
-  passive?: 'class' | 'ce' | 'append' | 'score'
+  /** 常時効果（クラススキル・礼装・アペンド・クラススコア・イベント特攻。icon はその画像。actor は他の騎から付いたときだけ） */
+  passive?: 'class' | 'ce' | 'append' | 'score' | 'event'
   /** 残りターン（このターンを含む。永続は undefined）と回数（無制限は undefined） */
   turns?: number
   count?: number
@@ -176,6 +176,13 @@ export interface QcTurnResult {
   cleared: boolean
 }
 
+/** イベントのクエストの特性は、この番号から（94000196 など） */
+const EVENT_TRAIT = 94000000
+
+/** star = スターが 50 個以上（端数切り捨て）のターンだけ、always = いつも */
+export type AutoCrit = 'star' | 'always' | 'off'
+export const autoCritOn = (mode: AutoCrit, stars: number) => mode === 'always' || (mode === 'star' && stars >= STAR_CRIT)
+
 export function runQuestCalc(
   members: QcMember[],
   mc: McSpec | null,
@@ -185,8 +192,8 @@ export function runQuestCalc(
   turns: QcTurn[],
   /** NP ゲージが足りなくても宝具を撃てる（OC は足りないぶん 1 段階目から） */
   ignoreNp = false,
-  /** スターが 50 個以上（端数切り捨て）のターンは、指定の無い通常カードをクリティカルにする */
-  autoCrit = false,
+  /** 指定の無い通常カードをクリティカルにする条件 */
+  autoCrit: AutoCrit = 'off',
 ): QcTurnResult[] {
   const battle = new Battle(
     {
@@ -227,9 +234,13 @@ export function runQuestCalc(
     }
     members.forEach((m, i) => {
       attach(battle.units[i], manualBuffs(m.manual, MANUAL_ALLY, 'ally'))
+      attach(battle.units[i], manualBuffs(tn.manual?.all, MANUAL_ALLY, 'ally'))
       attach(battle.units[i], manualBuffs(tn.manual?.[m.uid], MANUAL_ALLY, 'ally'))
     })
-    all.forEach((e, i) => attach(e, manualBuffs(tn.manual?.[`e${i}`], MANUAL_ENEMY, 'enemy')))
+    all.forEach((e, i) => {
+      attach(e, manualBuffs(tn.manual?.foes, MANUAL_ENEMY, 'enemy'))
+      attach(e, manualBuffs(tn.manual?.[`e${i}`], MANUAL_ENEMY, 'enemy'))
+    })
 
     const skillErrors = tn.skills.map((s): string | null => {
       if (skipped) return null
@@ -255,6 +266,9 @@ export function runQuestCalc(
       const out: QcBuff[] = []
       for (const b of list) {
         if (!b.label || b.until < battle.ctx.turn || b.count === 0) continue
+        // このクエストでは働かない常時効果（別のイベントの特攻・礼装のイベント効果）は出さない
+        const events = b.cond.holder.filter((t) => t >= EVENT_TRAIT)
+        if (b.passive && events.length && !events.some((t) => battle.ctx.field.has(t))) continue
         const turns = Number.isFinite(b.until) ? b.until - battle.ctx.turn + 1 : undefined
         const count = b.count > 0 ? b.count : undefined
         const by = b.source?.actor
@@ -309,7 +323,7 @@ export function runQuestCalc(
       } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
         return 'デッキの枚数を超えている'
       }
-      const crit = c.card === 'np' || c.off ? false : (c.crit ?? (autoCrit && battle.stars >= STAR_CRIT))
+      const crit = c.card === 'np' || c.off ? false : (c.crit ?? autoCritOn(autoCrit, battle.stars))
       picks.push({ actor: i, card: c.card, crit, mod: c.card === 'np' ? undefined : c.mod, off: c.off })
       return null
     })

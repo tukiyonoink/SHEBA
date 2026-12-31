@@ -102,6 +102,22 @@ function usesMagicBullet(svt: NiceServant): boolean {
   return svt.classPassive.some((s) => s.functions.some((f) => (f.buffs[0]?.script as { INDIVIDUALITIE?: { id?: number } } | undefined)?.INDIVIDUALITIE?.id === MAGIC_BULLET))
 }
 
+/**
+ * イベント特攻のスキル。同じ枠（num）・同じクエスト条件で段階があるものは、いちばん上だけ
+ *（絆レベルが条件の段階は、入力した絆レベルで届くものまで）
+ */
+export function eventSkills(svt: NiceServant, bond: number) {
+  const best = new Map<string, { priority: number; skill: NonNullable<NiceServant['extraPassive']>[number] }>()
+  for (const skill of svt.extraPassive ?? []) {
+    const quests = skill.functions.flatMap((f) => (f.funcquestTvals ?? []).map((t) => t.id)).join(',')
+    for (const x of skill.extraPassive) {
+      if ((x.condFriendshipRank ?? 0) > bond) continue
+      const key = `${x.num}:${quests}`
+      if (x.priority > (best.get(key)?.priority ?? -Infinity)) best.set(key, { priority: x.priority, skill })
+    }
+  }
+  return [...new Set([...best.values()].map((x) => x.skill))]
+}
 export function buildUnit(
   key: string,
   svt: NiceServant,
@@ -173,6 +189,7 @@ export function buildUnit(
   // 常時効果は、計算に関係するものだけ画面に出せるように出どころの印を付ける
   const shown = (effects: Effect[], passive: PassiveSource) => effects.map((e): Effect => (e.kind === 'buff' && isRelevantEffect(e) ? { ...e, passive } : e))
   for (const p of svt.classPassive) passives.push(...shown(skillEffects(p, 1), { kind: 'class', icon: p.icon }))
+  for (const p of eventSkills(svt, build.bond ?? 0)) passives.push(...shown(skillEffects(p, 1), { kind: 'event', icon: p.icon }))
   const appends = [...svt.appendPassive].sort((a, b) => a.num - b.num)
   appends.forEach((a, i) => {
     const lv = build.appendLevels[i] ?? 0

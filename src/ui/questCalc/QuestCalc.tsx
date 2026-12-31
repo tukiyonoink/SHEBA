@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { AppState } from '../../state/store'
 import { TabBar } from '../shared/TabBar'
+import { GLOBAL_KEY, loadGlobal, type GlobalSettings } from './global'
 import { QuestCalcTab } from './QuestCalcTab'
 import { emptySaved, loadTabs, TABS_KEY, type Saved, type Tabs } from './saved'
 
@@ -9,6 +10,9 @@ import { emptySaved, loadTabs, TABS_KEY, type Saved, type Tabs } from './saved'
 export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const [tabs, setTabs] = useState<Tabs>(loadTabs)
   useEffect(() => localStorage.setItem(TABS_KEY, JSON.stringify(tabs)), [tabs])
+  const [global, setGlobalState] = useState(loadGlobal)
+  useEffect(() => localStorage.setItem(GLOBAL_KEY, JSON.stringify(global)), [global])
+  const setGlobal = (p: Partial<GlobalSettings>) => setGlobalState((g) => ({ ...g, ...p }))
   const idx = Math.min(tabs.idx, tabs.list.length - 1)
   const setSaved = (fn: (s: Saved) => Saved) =>
     setTabs((t) => {
@@ -32,11 +36,13 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
         onDuplicate={() => setTabs((t) => ({ list: [...t.list.slice(0, idx + 1), structuredClone(t.list[idx]), ...t.list.slice(idx + 1)], idx: idx + 1 }))}
         onRemove={
           tabs.list.length > 1
-            ? () => window.confirm(`タブ${idx + 1}（編成と手順）を削除しますか？`) && setTabs((t) => ({ list: t.list.filter((_, k) => k !== idx), idx: Math.max(0, Math.min(idx, t.list.length - 2)) }))
+            ? (i) =>
+                (!global.confirmTabDelete || window.confirm(`タブ${i + 1}（編成と手順）を削除しますか？`)) &&
+                setTabs((t) => ({ list: t.list.filter((_, k) => k !== i), idx: Math.max(0, Math.min(i < idx ? idx - 1 : idx, t.list.length - 2)) }))
             : undefined
         }
       />
-      <QuestCalcTab key={idx} saved={tabs.list[idx]} setSaved={setSaved} state={state} update={update} />
+      <QuestCalcTab key={idx} saved={tabs.list[idx]} setSaved={setSaved} global={global} setGlobal={setGlobal} state={state} update={update} />
     </div>
   )
 }

@@ -109,6 +109,8 @@ export interface NiceServant {
   cost: number
   skills: NiceSkill[]
   classPassive: NiceSkill[]
+  /** 追加パッシブ（イベント特攻など）。同梱データは、クエストの条件があって戦闘に関係するものだけ */
+  extraPassive?: (NiceSkill & { extraPassive: { num: number; priority: number; condFriendshipRank?: number; eventId?: number }[] })[]
   appendPassive: { num: number; skill: NiceSkill }[]
   noblePhantasms: NiceNP[]
   extraAssets?: { faces?: { ascension?: Record<string, string>; costume?: Record<string, string> } }
