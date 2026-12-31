@@ -1113,13 +1113,7 @@ export class Battle {
     if (sk.ranks) rank = sk.rankLoop ? rank % (sk.ranks.length + 1) : Math.min(rank, sk.ranks.length)
     const effects = rank > 0 ? sk.ranks![rank - 1] : sk.effects
     if (rank > 0 && !sk.rankLoop && !sk.rankKeep) u.buffs = u.buffs.filter((b) => !ups.includes(b))
-    const done = new Set<number>()
-    for (const e of effects) {
-      if (e.pick !== undefined && e.pick !== pick) continue
-      if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
-    }
-    this.source = undefined
-    this.choosing = false
+    // CT は効果の前に入れる（自身や全体のスキルチャージ短縮は、使ったスキル自身にも掛かる）
     u.cdReady[use.slot] = t + Math.max(sk.cooldown, 1)
     // アペンド 5（スキル再装填）：各スキル 1 回だけ、合計はレベルで決まる回数まで
     const reload = sk.reload ? u.buffs.find((b) => b.buffType === 'shortenSkillAfterUseSkill' && b.count !== 0) : undefined
@@ -1128,6 +1122,13 @@ export class Battle {
       u.reloaded = [...(u.reloaded ?? []), use.slot]
       if (reload.count > 0) reload.count--
     }
+    const done = new Set<number>()
+    for (const e of effects) {
+      if (e.pick !== undefined && e.pick !== pick) continue
+      if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
+    }
+    this.source = undefined
+    this.choosing = false
     // 好感度：スキル使用 +3、そのターンの最初のスキルなら +2
     this.addBp(u, 3 + (this.lastSkillTurn !== t ? 2 : 0))
     this.lastSkillTurn = t

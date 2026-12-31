@@ -244,6 +244,18 @@ describe.skipIf(!live)('実データの効果：選択式・宝具の切り替�
     expect(max.cooldowns.a.slice(0, 2)).toEqual([base - 1, plain - 1])
   })
 
+  it('自身・全体のスキルチャージ短縮は、使ったスキル自身にも掛かる', () => {
+    // 2 ターン目の残り CT。Lv10 の CT は coolDown の値で、1 ターン経過と短縮の分だけ減る
+    const cd = (id: number, slot: number, target?: string) => {
+      const m = get(id)
+      const r = run([m], [turn([S(slot, 'a', target)], []), turn([], [])])[1]
+      return m.spec.skills[slot].cooldown - 1 - r.cooldowns.a[slot]
+    }
+    expect(cd(444, 0)).toBe(2) // U-オルガマリー S1（自身）
+    expect(cd(104, 2, 'a')).toBe(1) // ジェロニモ S3（味方単体を自分に）
+    expect(cd(444, 1)).toBe(0)
+  })
+
   it('選択式のスキルは、選んだ効果だけが付く', () => {
     const m = get(259) // シャルロット：Arts・クリ威力・宝具威力
     expect(labels(m, 2)).toEqual(['Artsアップ', 'クリティカル威力アップ', '宝具威力アップ'])
