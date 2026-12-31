@@ -28,6 +28,9 @@ const TABS = [
 
 type TabId = (typeof TABS)[number][0]
 
+/** タブの並びに出さないタブ（機能は残してある。戻すときはここから外す） */
+const HIDDEN_TABS: ReadonlySet<TabId> = new Set(['search'])
+
 export default function App() {
   const [state, update, replace] = useAppState()
   const [tab, setTab] = useState<TabId>(TABS[0][0])
@@ -40,7 +43,7 @@ export default function App() {
         <span className="muted">FGO クエスト計算</span>
       </header>
       <nav className="tabs">
-        {TABS.map(([id, label]) => (
+        {TABS.filter(([id]) => !HIDDEN_TABS.has(id)).map(([id, label]) => (
           <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
             {label}
             {id === 'owned' && state.owned.length > 0 && <span className="badge">{state.owned.length}</span>}

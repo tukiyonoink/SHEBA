@@ -1,4 +1,4 @@
-// クエスト計算の左上（PC）：フィールドの特性と、クラス相性・天地人の相性図。
+// フィールドの特性と、クラス相性・天地人の相性図。今は画面に出していない（また使うかもしれないので残す）。
 import classChart from '../../assets/affinity-class.webp'
 import attributeChart from '../../assets/affinity-attribute.webp'
 
