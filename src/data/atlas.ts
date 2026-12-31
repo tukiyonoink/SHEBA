@@ -258,6 +258,10 @@ export const getEventWars = (): Promise<EventWar[]> =>
 export const getGrandWars = (): Promise<GrandWar[]> =>
   cached('grand_wars', () => staticOrApi('grand_wars.json', async () => slimGrandWars(await fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`))))
 
+/** 奏章のクエスト ID → 一番 HP の高い敵の顔（同梱データのみ） */
+export const getOrdealFaces = (): Promise<Record<number, string>> =>
+  cached('ordeal_faces', () => staticOrApi('ordeal_faces.json', async (): Promise<Record<number, string>> => ({})))
+
 export const getWars = () =>
   cached('wars', async () => {
     const all = await fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`)

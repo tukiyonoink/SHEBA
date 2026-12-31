@@ -1,22 +1,20 @@
 // クエスト計算のクエストの枠：章のバナー（無ければクエスト名）を押すと選び直せる。選択欄で近いクエスト（難易度ちがいなど）に切り替え、下にフィールドを出す。
 import { useState } from 'react'
-import { getEventWars, getFreeQuestWars, getGrandWars, getWarQuests } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getOrdealFaces, getWarQuests } from '../../data/atlas'
 import type { NiceWarQuest } from '../../data/atlasTypes'
 import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { QuestSpec } from '../../engine/types'
 import type { AppState, QuestRef } from '../../state/store'
 import { useAsync } from '../shared/common'
 import { fieldLabels } from '../shared/traitNames'
-import { questTitle } from './questTitle'
-
-/** 難易度の順番："90" < "90+" < "90++" < "90★" */
-const levelOrder = (lv = '') => (parseInt(lv, 10) || 0) * 10 + (lv.match(/\+/g)?.length ?? 0) + (lv.includes('★') ? 5 : 0)
+import { QuestDropdown } from './QuestDropdown'
+import { levelOrder, ordealGroups, questTitle, withoutRetry, type QuestGroup } from './questList'
 
 /**
- * 選択欄に並べるクエスト（難易度の高い順）。同じ場所に難易度ちがいがあればその中、無ければ章・イベント全体。
- * 修練場・種火は、同じクラス・編成の中
+ * 選択欄に並べるクエスト（難易度の高い順）。奏章は章の全部の地点。
+ * ほかは、同じ場所に難易度ちがいがあればその中、無ければ章・イベント全体。修練場・種火は、同じクラス・編成の中
  */
-async function sameSeries(warId: number, questId: number) {
+async function sameSeries(warId: number, questId: number): Promise<NiceWarQuest[]> {
   const [all, free] = await Promise.all([getWarQuests(warId), getFreeQuestWars()])
   const current = all.find((q) => q.id === questId)
   if (!current) return []
@@ -32,11 +30,12 @@ async function sameSeries(warId: number, questId: number) {
   } else {
     // メインや幕間のクエストは、フリー・イベントのクエストの中には混ぜない
     const kind = (t: string) => (t === 'event' ? 'free' : t)
-    const same = all.filter((q) => q.recommendLv && kind(q.type) === kind(current.type))
+    const same = withoutRetry(all.filter((q) => q.recommendLv && kind(q.type) === kind(current.type)), questId)
     const spot = same.filter((q) => q.spotName === current.spotName)
-    list = new Set(spot.map((q) => q.recommendLv)).size > 1 ? spot : same
+    list = !isOrdealCall(warId) && new Set(spot.map((q) => q.recommendLv)).size > 1 ? spot : same
   }
-  return list.slice().sort((a, b) => levelOrder(a.recommendLv) - levelOrder(b.recommendLv)).reverse()
+  // 奏章は、クエストを選ぶ画面と同じ並び（ordealGroups）にするので、ここでは並べ替えない
+  return isOrdealCall(warId) ? list : list.slice().sort((a, b) => levelOrder(a.recommendLv) - levelOrder(b.recommendLv)).reverse()
 }
 
 export function QuestSelect({
@@ -59,13 +58,22 @@ export function QuestSelect({
     () => (quest?.warId && quest.id ? sameSeries(quest.warId, quest.id) : Promise.resolve([])),
     [quest?.warId, quest?.id],
   )
+  const faces = useAsync(getOrdealFaces, [])
   const [failed, setFailed] = useState<string>()
   const banner = wars.data?.all.find((w) => w.id === quest?.warId)?.banner
   const field = quest ? fieldLabels(quest.fieldTraits) : []
   const options = series.data?.some((q) => q.id === quest?.id) ? series.data : []
   // 難易度の表記は推奨レベルなので、イベントと奏章だけに出す
   const showLevel = !!quest?.warId && (isOrdealCall(quest.warId) || !!wars.data?.events.some((w) => w.id === quest.warId && !isGrandWar(w.name)))
-  const label = (q: NiceWarQuest) => `${showLevel && q.recommendLv ? `${q.recommendLv}　` : ''}${questTitle(q)}`
+  const ordeal = !!quest?.warId && isOrdealCall(quest.warId)
+  const groups = (ordeal ? ordealGroups(options) : [{ quests: options } as QuestGroup<NiceWarQuest>]).map((g) => ({
+    title: g.title,
+    quests: g.quests.map((q) => ({
+      id: q.id,
+      label: `${showLevel && q.recommendLv ? `${q.recommendLv}　` : ''}${questTitle(q)}`,
+      image: ordeal ? faces.data?.[q.id] : q.image,
+    })),
+  }))
 
   const change = (questId: number) => {
     const next = options.find((q) => q.id === questId)!
@@ -86,13 +94,7 @@ export function QuestSelect({
         {quest && phase?.questId === quest.id && (
           <div className="qc-quest-level">
             {options.length > 0 ? (
-              <select aria-label="クエスト" value={quest.id} onChange={(ev) => change(Number(ev.target.value))}>
-                {options.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {label(q)}
-                  </option>
-                ))}
-              </select>
+              <QuestDropdown groups={groups} value={quest.id!} onChange={change} />
             ) : (
               showLevel && <strong>{quest.level}</strong>
             )}

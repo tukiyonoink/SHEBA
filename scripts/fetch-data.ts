@@ -11,6 +11,7 @@ import type {
   NiceClassBoard,
   NiceEquip,
   NiceMysticCode,
+  NiceQuestPhase,
   NiceServant,
   NiceFunction,
   NiceSkill,
@@ -19,6 +20,8 @@ import {
   slimEventWars,
   slimFreeQuestWars,
   slimGrandWars,
+  isOrdealCall,
+  strongestFace,
   isPlayableServant,
   slimBasicServant,
   slimClassBoard,
@@ -161,6 +164,29 @@ async function attachTransforms(servants: NiceServant[]) {
   }
 }
 
+/** 奏章のクエストの画像（一番 HP の高い敵の顔）。取れないクエストは飛ばす */
+async function ordealFaces(wars: NiceWarFull[]): Promise<Record<number, string>> {
+  const queue = wars
+    .filter((w) => isOrdealCall(w.id))
+    .flatMap((w) => w.spots.flatMap((s) => s.quests))
+    .filter((q) => (q.type === 'free' || q.type === 'event') && q.phases.length)
+  const out: Record<number, string> = {}
+  const worker = async () => {
+    for (let q = queue.pop(); q; q = queue.pop()) {
+      try {
+        const phase = await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${q.id}/${Math.max(...q.phases)}`)
+        const face = strongestFace(phase.stages)
+        if (face) out[q.id] = face
+      } catch (e) {
+        console.warn(`ordeal face ${q.id}: ${e}`)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+  console.log(`ordeal faces: ${Object.keys(out).length}`)
+  return out
+}
+
 async function save(name: string, data: unknown) {
   const file = join(OUT, name)
   const json = JSON.stringify(data)
@@ -256,6 +282,7 @@ async function main() {
   console.log('free quests…')
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
   total += await save('free_quest_wars.json', slimFreeQuestWars(wars))
+  total += await save('ordeal_faces.json', await ordealFaces(wars))
   total += await save('grand_wars.json', slimGrandWars(wars))
   const events = await fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`)
   total += await save('event_wars.json', slimEventWars(wars, events))

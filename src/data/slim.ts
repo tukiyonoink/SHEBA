@@ -397,6 +397,15 @@ export interface EventWar {
 /** 奏章の章か（難易度の表記を出すのは、イベントと奏章だけ） */
 export const isOrdealCall = (warId: number) => warId >= 400 && warId < 500
 
+/** 周回しない再挑戦用のクエスト（リコレクション・スーパーリコレクション・リプレイ）。クエストを選ぶ画面と選択欄では隠す */
+export const isRetryQuest = (name: string) => /リコレクションクエスト|リプレイ|：Re\s*$/.test(name)
+
+/** 一番 HP の高い敵の顔（奏章のクエストの画像に使う）。顔が無ければ undefined */
+export function strongestFace(stages: { enemies: { deck: string; hp: number; svt: { face?: string } }[] }[]): string | undefined {
+  const enemies = stages.flatMap((s) => s.enemies).filter((e) => (e.deck === 'enemy' || e.deck === 'shift') && e.svt.face)
+  return enemies.sort((a, b) => b.hp - a.hp)[0]?.svt.face
+}
+
 /** 冠位戴冠戦・冠位名代戦の章（名前で見分ける）。クエストの無いまとめ用の章は除く */
 export const isGrandWar = (longName: string) => /冠位(戴冠|名代)戦/.test(longName)
 

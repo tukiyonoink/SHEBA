@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { getEventWars, getFreeQuestWars, getGrandWars, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getOrdealFaces, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
 import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { NiceWarQuest } from '../../data/atlasTypes'
 import { questFromPhase } from '../../engine/quest'
 import type { BuffEffect, EnemySpec } from '../../engine/types'
 import type { AppState } from '../../state/store'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, Face, NumberInput, Section, useAsync } from '../shared/common'
-import { questTitle } from './questTitle'
+import { QuestImage } from './QuestImage'
+import { ordealGroups, questTitle, withoutRetry, type ListedQuest, type QuestGroup } from './questList'
 
 const QUEST_TYPE_LABEL: Record<string, string> = {
   free: 'フリー',
@@ -23,6 +24,9 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
   const grandWars = useAsync(getGrandWars, [])
   /** クエストの一覧を開いている章 */
   const [warId, setWarId] = useState<number | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 再挑戦用のクエストを隠す（開くたびに ON） */
+  const [hideRetry, setHideRetry] = useState(true)
   const current = useAsync(
     () => (state.quest ? getQuestPhase(state.quest.questId, state.quest.phase).then(questFromPhase) : Promise.resolve(null)),
     [state.quest?.questId, state.quest?.phase],
@@ -40,10 +44,10 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
       <WarSection key={title} title={title} wars={wars} oneRow={oneRow} selected={warId} onSelect={setWarId}>
         {(war) => {
           const own = free.find((w) => w.id === war.id)
-          return own ? (
-            <QuestList state={state} setQuest={setQuest} quests={own.quests} showLevel={isOrdealCall(war.id)} />
+          return own && !isOrdealCall(war.id) ? (
+            <QuestList state={state} setQuest={setQuest} quests={own.quests} hideRetry={hideRetry} />
           ) : (
-            <WarQuestList warId={war.id} state={state} setQuest={setQuest} showLevel={events.some((w) => w.id === war.id)} />
+            <WarQuestList warId={war.id} state={state} setQuest={setQuest} showLevel={events.some((w) => w.id === war.id)} hideRetry={hideRetry} />
           )
         }}
       </WarSection>
@@ -51,7 +55,13 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
 
   return (
     <div>
-      <Section title="クエスト">
+      <Section title="クエスト" actions={<button aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>クエスト選択設定</button>}>
+        {settingsOpen && (
+          <label className="quest-settings">
+            <input type="checkbox" checked={hideRetry} onChange={(ev) => setHideRetry(ev.target.checked)} />
+            再挑戦用のクエストを隠す（リコレクション・スーパーリコレクション・リプレイ）
+          </label>
+        )}
         {section('イベント', events, true)}
         {section('曜日クエスト', free.filter((w) => isTraining(w.id)))}
         {section('冠位戴冠戦', grandWars.data ?? [])}
@@ -59,7 +69,7 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
         {section('その他', free.filter((w) => !isTraining(w.id) && !PARTS.some(([, test]) => test(w.id))))}
       </Section>
 
-      <OtherQuestPicker state={state} setQuest={setQuest} eventIds={events.map((w) => w.id)} />
+      <OtherQuestPicker state={state} setQuest={setQuest} eventIds={events.map((w) => w.id)} hideRetry={hideRetry} />
 
       <Section
         title={state.customWaves ? '敵編成（手入力）' : '敵編成'}
@@ -245,30 +255,37 @@ function WarSection({
   )
 }
 
-interface ListedQuest {
-  id: number
-  name: string
-  spotName: string
-  phases: number[]
-  phasesWithEnemies?: number[]
-  recommendLv?: string
-  image?: string
-}
-
-/** クエストの行：地点の画像・難易度（出すときだけ）・名前・進行度 */
-function QuestList({ state, setQuest, quests, showLevel }: { state: AppState; setQuest: (questId: number, phase: number) => void; quests: ListedQuest[]; showLevel: boolean }) {
-  /** 画像のある地点が無い一覧（カルデアゲート・曜日クエストなど）は、画像の欄ごと出さない */
-  const withImage = quests.some((q) => q.image)
+/** クエストの行：地点の画像・難易度（出すときだけ）・名前・進行度。groups は見出しで分ける */
+function QuestList({
+  state,
+  setQuest,
+  quests,
+  showLevel = false,
+  hideRetry,
+  images,
+}: {
+  state: AppState
+  setQuest: (questId: number, phase: number) => void
+  quests: ListedQuest[]
+  showLevel?: boolean
+  hideRetry: boolean
+  /** 地点の画像の代わりに出す画像（クエスト ID ごと） */
+  images?: Record<number, string>
+}) {
+  const shown = hideRetry ? withoutRetry(quests, state.quest?.questId) : quests
+  const image = (q: ListedQuest) => (images ? images[q.id] : q.image)
+  /** 画像が 1 つも無い一覧（カルデアゲート・曜日クエストなど）は、画像の欄ごと出さない */
+  const withImage = shown.some(image)
   return (
     <ul className="quest-list">
-      {quests.map((q) => {
+      {shown.map((q) => {
         const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
         const last = Math.max(...phases)
         const selected = state.quest?.questId === q.id
         return (
           <li key={q.id} className={selected ? 'selected' : ''}>
             <button className="quest-main" onClick={() => setQuest(q.id, last)}>
-              {withImage && <SpotImage src={q.image} />}
+              {withImage && <QuestImage src={image(q)} />}
               {showLevel && q.recommendLv && <span className="quest-lv">Lv{q.recommendLv}</span>}
               {questTitle(q)}
             </button>
@@ -288,23 +305,35 @@ function QuestList({ state, setQuest, quests, showLevel }: { state: AppState; se
   )
 }
 
-/** 地点の画像。無い・読めないときは、行の字下げだけそろえる */
-function SpotImage({ src }: { src?: string }) {
-  const [failed, setFailed] = useState(false)
-  if (!src || failed) return <span className="quest-spot" />
-  return <img className="quest-spot" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
-}
-
-/** 章・イベントのクエストを取ってきて、種類ごとに出す */
-function WarQuestList({ warId, state, setQuest, showLevel }: { warId: number; state: AppState; setQuest: (questId: number, phase: number) => void; showLevel: boolean }) {
+/** 章・イベントのクエストを取ってきて出す。奏章は難易度で分け、ほかは種類ごと */
+function WarQuestList({
+  warId,
+  state,
+  setQuest,
+  showLevel,
+  hideRetry,
+}: {
+  warId: number
+  state: AppState
+  setQuest: (questId: number, phase: number) => void
+  showLevel: boolean
+  hideRetry: boolean
+}) {
+  const ordeal = isOrdealCall(warId)
   const quests = useAsync(() => getWarQuests(warId), [warId])
+  const faces = useAsync(getOrdealFaces, [])
   if (quests.loading) return <p className="muted">読み込み中…</p>
   if (quests.error) return <p className="error">{quests.error}</p>
   if (!quests.data?.length) return <p className="muted">クエストがありません。</p>
-  return groupByType(quests.data).map(([type, label, list]) => (
-    <div key={type}>
-      <h3 className="quest-type">{label}</h3>
-      <QuestList state={state} setQuest={setQuest} quests={list} showLevel={showLevel} />
+  const list = hideRetry ? withoutRetry(quests.data, state.quest?.questId) : quests.data
+  // 奏章はフリー（周回）のクエストだけ。メイン・幕間は「章の名前から選ぶ」でも出さない
+  const groups: QuestGroup<NiceWarQuest>[] = ordeal
+    ? ordealGroups(list.filter((q) => q.type === 'free' || q.type === 'event'))
+    : groupByType(list).map(([, title, quests]) => ({ title, quests }))
+  return groups.map((g) => (
+    <div key={g.title ?? ''}>
+      {g.title && <h3 className="quest-type">{g.title}</h3>}
+      <QuestList state={state} setQuest={setQuest} quests={g.quests} showLevel={showLevel || ordeal} hideRetry={false} images={ordeal ? (faces.data ?? {}) : undefined} />
     </div>
   ))
 }
@@ -380,7 +409,17 @@ function WaveEditor({ enemies, onChange }: { enemies: EnemySpec[]; onChange: (e:
 }
 
 /** 上の一覧に無い章（章を名前で選ぶ）や、ID の直接指定 */
-function OtherQuestPicker({ state, setQuest, eventIds }: { state: AppState; setQuest: (questId: number, phase: number) => void; eventIds: number[] }) {
+function OtherQuestPicker({
+  state,
+  setQuest,
+  eventIds,
+  hideRetry,
+}: {
+  state: AppState
+  setQuest: (questId: number, phase: number) => void
+  eventIds: number[]
+  hideRetry: boolean
+}) {
   const wars = useAsync(getWars, [])
   const [warId, setWarId] = useState<number | null>(null)
   const [idText, setIdText] = useState('')
@@ -406,7 +445,7 @@ function OtherQuestPicker({ state, setQuest, eventIds }: { state: AppState; setQ
             ))}
           </select>
         </div>
-        {warId && <WarQuestList warId={warId} state={state} setQuest={setQuest} showLevel={eventIds.includes(warId) || isOrdealCall(warId)} />}
+        {warId && <WarQuestList warId={warId} state={state} setQuest={setQuest} showLevel={eventIds.includes(warId)} hideRetry={hideRetry} />}
         <div className="row wrap" style={{ marginTop: 8 }}>
           <input
             style={{ flex: 1, minWidth: 220 }}

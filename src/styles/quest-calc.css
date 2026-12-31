@@ -113,7 +113,6 @@
 .qc-quest-pick { border: 0; padding: 0; background: none; max-width: 100%; min-height: 0; text-align: left; line-height: 1.4; }
 .qc-quest-banner { display: block; width: 320px; max-width: 100%; height: auto; border-radius: 4px; }
 .qc-quest-level { max-width: 100%; }
-.qc-quest-level select { min-width: 0; max-width: 100%; font-weight: bold; }
 .qc-affinity { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; }
 .qc-affinity p { margin: 0; }
 .qc-aff-charts { display: flex; gap: 4px; align-items: flex-start; }
@@ -299,3 +298,14 @@
 /* クエストの行の地点の画像 */
 .quest-main { display: flex; align-items: center; gap: 4px; }
 .quest-spot { flex: none; width: 64px; height: 48px; object-fit: contain; }
+.quest-settings { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+/* 画像つきの選択欄 */
+.qc-drop { position: relative; max-width: 100%; }
+.qc-drop-button { display: flex; align-items: center; gap: 6px; max-width: 100%; text-align: left; font-weight: bold; padding: 2px 8px; }
+.qc-drop-button span { min-width: 0; }
+.qc-drop-button i { font-style: normal; font-size: 0.6rem; color: var(--muted); }
+.qc-drop .quest-spot { width: 44px; height: 36px; }
+.qc-drop-list { position: absolute; top: 100%; left: 0; z-index: 70; width: max-content; min-width: 100%; max-width: min(560px, calc(100vw / var(--z) - 48px)); max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.qc-drop-list button { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-radius: 0; background: transparent; text-align: left; padding: 3px 8px; }
+.qc-drop-list button[aria-selected='true'] { background: var(--accent-soft); font-weight: bold; }
+.qc-drop-title { padding: 3px 8px; font-size: 0.75rem; font-weight: bold; color: var(--muted); border-top: 1px solid var(--line); }
