@@ -1,6 +1,7 @@
 import type { CardSetting } from '../../calc/cardMod'
 import type { ManualValues, QcCard, QcTurn } from '../../calc/questCalc'
-import type { ServantEntry } from '../../state/store'
+import type { EnemySpec } from '../../engine/types'
+import type { QuestRef, ServantEntry } from '../../state/store'
 
 export interface SavedCe {
   /** 0 = 仮想礼装（virtual を見る） */
@@ -53,6 +54,9 @@ export interface SavedMember {
   kept?: string
 }
 export interface Saved {
+  /** このタブで選んでいるクエストと、手入力の敵編成（questRef より優先） */
+  questRef?: QuestRef | null
+  customWaves?: EnemySpec[][] | null
   /** 手順を作ったクエスト。別のクエストになったら手順だけ作り直す */
   quest: string
   members: SavedMember[]

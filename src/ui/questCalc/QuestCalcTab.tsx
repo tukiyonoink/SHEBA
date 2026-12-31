@@ -25,7 +25,15 @@ export function QuestCalcTab({
 }) {
   const [questPicking, setQuestPicking] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc(saved, state)
+  // クエストはタブごと。クエストを扱う部品には、このタブのクエストを入れた状態を渡し、変更もタブに書き戻す
+  const withQuest = (s: AppState, tab: Saved): AppState => ({ ...s, quest: tab.questRef ?? null, customWaves: tab.customWaves ?? null })
+  const view = withQuest(state, saved)
+  const updateQuest = (fn: (s: AppState) => AppState) =>
+    setSaved((tab) => {
+      const next = fn(withQuest(state, tab))
+      return { ...tab, questRef: next.quest, customWaves: next.customWaves }
+    })
+  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc(saved, view)
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -34,9 +42,9 @@ export function QuestCalcTab({
   const [side, setSide] = useState<HTMLElement | null>(null)
   const setTurns = (fn: (t: QcTurn[]) => QcTurn[]) => setSaved((s) => ({ ...s, quest: questKey, turns: fn(turns) }))
 
-  const questModal = questPicking && <QuestModal state={state} update={update} onClose={() => setQuestPicking(false)} />
+  const questModal = questPicking && <QuestModal state={view} update={updateQuest} onClose={() => setQuestPicking(false)} />
 
-  const questSelect = <QuestSelect update={update} quest={q} phase={state.quest} onOpenModal={() => setQuestPicking(true)} />
+  const questSelect = <QuestSelect update={updateQuest} quest={q} phase={view.quest} onOpenModal={() => setQuestPicking(true)} />
 
   if (!questKey)
     return (

@@ -5,7 +5,7 @@ import { TabBar } from '../shared/TabBar'
 import { QuestCalcTab } from './QuestCalcTab'
 import { emptySaved, loadTabs, TABS_KEY, type Saved, type Tabs } from './saved'
 
-/** クエスト計算：タブごとに編成と手順を持つ */
+/** クエスト計算：タブごとにクエスト・編成・手順を持つ */
 export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const [tabs, setTabs] = useState<Tabs>(loadTabs)
   useEffect(() => localStorage.setItem(TABS_KEY, JSON.stringify(tabs)), [tabs])
@@ -21,7 +21,13 @@ export function QuestCalc({ state, update }: { state: AppState; update: (fn: (s:
         labels={tabs.list.map((_, i) => `タブ${i + 1}`)}
         idx={idx}
         onSelect={(i) => setTabs((t) => ({ ...t, idx: i }))}
-        onAdd={() => setTabs((t) => ({ list: [...t.list, emptySaved()], idx: t.list.length }))}
+        // 新しいタブは、開いていたタブのクエストを引き継ぐ
+        onAdd={() =>
+          setTabs((t) => {
+            const { questRef, customWaves } = t.list[Math.min(t.idx, t.list.length - 1)]
+            return { list: [...t.list, { ...emptySaved(), ...structuredClone({ questRef, customWaves }) }], idx: t.list.length }
+          })
+        }
         // 複製は元のタブのすぐ右に入れて、そちらを開く
         onDuplicate={() => setTabs((t) => ({ list: [...t.list.slice(0, idx + 1), structuredClone(t.list[idx]), ...t.list.slice(idx + 1)], idx: idx + 1 }))}
         onRemove={
