@@ -1,18 +1,19 @@
-// クエスト計算のクエストの枠：章のバナー（無ければクエスト名）を押すと選び直せる。難易度は選択欄で切り替え、下にフィールドを出す。
+// クエスト計算のクエストの枠：章のバナー（無ければクエスト名）を押すと選び直せる。選択欄で近いクエスト（難易度ちがいなど）に切り替え、下にフィールドを出す。
 import { useState } from 'react'
-import { getEventWars, getFreeQuestWars, getWarQuests } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getWarQuests } from '../../data/atlas'
 import type { NiceWarQuest } from '../../data/atlasTypes'
-import { TRAINING_WAR_IDS } from '../../data/slim'
+import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { QuestSpec } from '../../engine/types'
 import type { AppState, QuestRef } from '../../state/store'
 import { useAsync } from '../shared/common'
 import { fieldLabels } from '../shared/traitNames'
+import { questTitle } from './questTitle'
 
-/** 難易度の並び順："90" < "90+" < "90++" < "90★" */
+/** 難易度の順番："90" < "90+" < "90++" < "90★" */
 const levelOrder = (lv = '') => (parseInt(lv, 10) || 0) * 10 + (lv.match(/\+/g)?.length ?? 0) + (lv.includes('★') ? 5 : 0)
 
 /**
- * 難易度の選択欄に並べるクエスト。同じ場所に難易度ちがいがあればその中、無ければ章・イベント全体。
+ * 選択欄に並べるクエスト（難易度の高い順）。同じ場所に難易度ちがいがあればその中、無ければ章・イベント全体。
  * 修練場・種火は、同じクラス・編成の中
  */
 async function sameSeries(warId: number, questId: number) {
@@ -35,7 +36,7 @@ async function sameSeries(warId: number, questId: number) {
     const spot = same.filter((q) => q.spotName === current.spotName)
     list = new Set(spot.map((q) => q.recommendLv)).size > 1 ? spot : same
   }
-  return list.slice().sort((a, b) => levelOrder(a.recommendLv) - levelOrder(b.recommendLv))
+  return list.slice().sort((a, b) => levelOrder(a.recommendLv) - levelOrder(b.recommendLv)).reverse()
 }
 
 export function QuestSelect({
@@ -51,23 +52,20 @@ export function QuestSelect({
   onOpenModal: () => void
 }) {
   const wars = useAsync(async () => {
-    const [free, events] = await Promise.all([getFreeQuestWars(), getEventWars()])
-    return [...(free ?? []), ...events]
+    const [free, events, grand] = await Promise.all([getFreeQuestWars(), getEventWars(), getGrandWars()])
+    return { events, all: [...(free ?? []), ...events, ...grand] }
   }, [])
   const series = useAsync(
     () => (quest?.warId && quest.id ? sameSeries(quest.warId, quest.id) : Promise.resolve([])),
     [quest?.warId, quest?.id],
   )
   const [failed, setFailed] = useState<string>()
-  const banner = wars.data?.find((w) => w.id === quest?.warId)?.banner
+  const banner = wars.data?.all.find((w) => w.id === quest?.warId)?.banner
   const field = quest ? fieldLabels(quest.fieldTraits) : []
   const options = series.data?.some((q) => q.id === quest?.id) ? series.data : []
-  // 難易度だけで見分けがつかないときは、場所の名前を添える
-  const unique = new Set(options.map((q) => q.recommendLv)).size === options.length
-  const sameSpot = new Set(options.map((q) => q.spotName)).size === 1
-  const short = (q: NiceWarQuest) => (unique ? q.recommendLv! : `${q.recommendLv}　${sameSpot ? q.name : q.spotName}`)
-  // 同じ場所に同じ難易度が 2 つあるときは、クエスト名も添える
-  const label = (q: NiceWarQuest) => (options.filter((x) => short(x) === short(q)).length > 1 ? `${short(q)}（${q.name}）` : short(q))
+  // 難易度の表記は推奨レベルなので、イベントと奏章だけに出す
+  const showLevel = !!quest?.warId && (isOrdealCall(quest.warId) || !!wars.data?.events.some((w) => w.id === quest.warId && !isGrandWar(w.name)))
+  const label = (q: NiceWarQuest) => `${showLevel && q.recommendLv ? `${q.recommendLv}　` : ''}${questTitle(q)}`
 
   const change = (questId: number) => {
     const next = options.find((q) => q.id === questId)!
@@ -85,11 +83,10 @@ export function QuestSelect({
             <strong>{quest?.name ?? '読み込み中…'}</strong>
           )}
         </button>
-        {quest?.level && phase?.questId === quest.id && (
-          <label className="qc-quest-level">
-            <span className="muted">難易度</span>
+        {quest && phase?.questId === quest.id && (
+          <div className="qc-quest-level">
             {options.length > 0 ? (
-              <select value={quest.id} onChange={(ev) => change(Number(ev.target.value))}>
+              <select aria-label="クエスト" value={quest.id} onChange={(ev) => change(Number(ev.target.value))}>
                 {options.map((q) => (
                   <option key={q.id} value={q.id}>
                     {label(q)}
@@ -97,9 +94,9 @@ export function QuestSelect({
                 ))}
               </select>
             ) : (
-              <strong>{quest.level}</strong>
+              showLevel && <strong>{quest.level}</strong>
             )}
-          </label>
+          </div>
         )}
       </div>
       {field.length > 0 && <span className="qc-field">フィールド：{field.join('・')}</span>}

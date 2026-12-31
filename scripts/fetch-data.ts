@@ -18,6 +18,7 @@ import type {
 import {
   slimEventWars,
   slimFreeQuestWars,
+  slimGrandWars,
   isPlayableServant,
   slimBasicServant,
   slimClassBoard,
@@ -255,6 +256,7 @@ async function main() {
   console.log('free quests…')
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
   total += await save('free_quest_wars.json', slimFreeQuestWars(wars))
+  total += await save('grand_wars.json', slimGrandWars(wars))
   const events = await fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`)
   total += await save('event_wars.json', slimEventWars(wars, events))
 

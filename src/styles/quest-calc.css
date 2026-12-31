@@ -112,7 +112,7 @@
 .qc-quest-box { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-width: 100%; box-sizing: border-box; }
 .qc-quest-pick { border: 0; padding: 0; background: none; max-width: 100%; min-height: 0; text-align: left; line-height: 1.4; }
 .qc-quest-banner { display: block; width: 320px; max-width: 100%; height: auto; border-radius: 4px; }
-.qc-quest-level { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.qc-quest-level { max-width: 100%; }
 .qc-quest-level select { min-width: 0; max-width: 100%; font-weight: bold; }
 .qc-affinity { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; }
 .qc-affinity p { margin: 0; }
@@ -296,3 +296,6 @@
 .add-defaults { gap: 6px 12px; align-items: center; margin-bottom: 6px; }
 .add-defaults label { display: inline-flex; align-items: center; gap: 4px; }
 .modal.quest-modal { max-width: none; width: 100%; }
+/* クエストの行の地点の画像 */
+.quest-main { display: flex; align-items: center; gap: 4px; }
+.quest-spot { flex: none; width: 64px; height: 48px; object-fit: contain; }

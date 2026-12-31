@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
-import { getEventWars, getFreeQuestWars, getQuestPhase, getWarQuests, getWars, type FreeQuestWar } from '../../data/atlas'
-import { TRAINING_WAR_IDS } from '../../data/slim'
+import { useEffect, useState, type ReactNode } from 'react'
+import { getEventWars, getFreeQuestWars, getGrandWars, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
+import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { NiceWarQuest } from '../../data/atlasTypes'
 import { questFromPhase } from '../../engine/quest'
 import type { BuffEffect, EnemySpec } from '../../engine/types'
 import type { AppState } from '../../state/store'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, Face, NumberInput, Section, useAsync } from '../shared/common'
+import { questTitle } from './questTitle'
 
 const QUEST_TYPE_LABEL: Record<string, string> = {
   free: 'フリー',
@@ -18,16 +19,10 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
 
 export function QuestPicker({ state, update, onPick }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; onPick: () => void }) {
   const freeWars = useAsync(getFreeQuestWars, [])
-  const [freeWarId, setFreeWarId] = useState<number | null>(null)
-  // フリークエストを選択済みなら章の一覧をたたむ
-  const [collapsed, setCollapsed] = useState(false)
-  // 選択中のクエストがあれば、その章を開いた状態で表示する
-  useEffect(() => {
-    if (freeWarId !== null || !state.quest || !freeWars.data) return
-    const w = freeWars.data.find((x) => x.quests.some((q) => q.id === state.quest!.questId))
-    if (w) setFreeWarId(w.id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freeWars.data])
+  const eventWars = useAsync(getEventWars, [])
+  const grandWars = useAsync(getGrandWars, [])
+  /** クエストの一覧を開いている章 */
+  const [warId, setWarId] = useState<number | null>(null)
   const current = useAsync(
     () => (state.quest ? getQuestPhase(state.quest.questId, state.quest.phase).then(questFromPhase) : Promise.resolve(null)),
     [state.quest?.questId, state.quest?.phase],
@@ -38,100 +33,33 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
     onPick()
   }
   const waves: EnemySpec[][] | undefined = state.customWaves ?? current.data?.waves
-  const selectedWar = freeWars.data?.find((w) => w.id === freeWarId)
-  const chosenWar = state.quest ? freeWars.data?.find((w) => w.quests.some((q) => q.id === state.quest!.questId)) : undefined
-  const chosenQuest = chosenWar?.quests.find((q) => q.id === state.quest!.questId)
-  const folded = collapsed && !!chosenQuest
+  const free = freeWars.data ?? []
+  const events = (eventWars.data ?? []).filter((w) => !isGrandWar(w.name))
+  const section = (title: string, wars: WarBannerInfo[], oneRow = false) =>
+    wars.length > 0 && (
+      <WarSection key={title} title={title} wars={wars} oneRow={oneRow} selected={warId} onSelect={setWarId}>
+        {(war) => {
+          const own = free.find((w) => w.id === war.id)
+          return own ? (
+            <QuestList state={state} setQuest={setQuest} quests={own.quests} showLevel={isOrdealCall(war.id)} />
+          ) : (
+            <WarQuestList warId={war.id} state={state} setQuest={setQuest} showLevel={events.some((w) => w.id === war.id)} />
+          )
+        }}
+      </WarSection>
+    )
 
   return (
     <div>
-      {freeWars.data && (
-        <Section
-          title="フリークエスト"
-          actions={chosenQuest && !folded && <button onClick={() => setCollapsed(true)}>たたむ</button>}
-        >
-          {folded && chosenWar && chosenQuest && (
-            <div className="quest-folded">
-              <button className="war active" title={chosenWar.name} onClick={() => setCollapsed(false)}>
-                <WarBanner src={chosenWar.banner} name={chosenWar.name} />
-              </button>
-              <div className="quest-folded-info">
-                <div>
-                  {chosenQuest.spotName} / {chosenQuest.name}
-                  {chosenQuest.phases.length > 1 && <small className="muted">（進行度 {state.quest!.phase}）</small>}
-                </div>
-                <button
-                  onClick={() => {
-                    setFreeWarId(chosenWar.id)
-                    setCollapsed(false)
-                  }}
-                >
-                  クエストを変更
-                </button>
-              </div>
-            </div>
-          )}
-          {!folded && groupWarsByPart(freeWars.data).map(([part, wars]) => (
-            <div key={part} className="war-part">
-              <h3>{part}</h3>
-              <div className="war-grid">
-                {wars.map((w) => (
-                  <button
-                    key={w.id}
-                    className={`war ${w.id === freeWarId ? 'active' : ''}`}
-                    title={w.name}
-                    onClick={() => setFreeWarId(w.id === freeWarId ? null : w.id)}
-                  >
-                    <WarBanner src={w.banner} name={w.name} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          {!folded && selectedWar && (
-            <>
-              <h3 className="war-title">{selectedWar.name}</h3>
-              <ul className="quest-list">
-                {selectedWar.quests.map((q) => {
-                  const last = Math.max(...q.phases)
-                  const selected = state.quest?.questId === q.id
-                  return (
-                    <li key={q.id} className={selected ? 'selected' : ''}>
-                      <button
-                        className="quest-main"
-                        onClick={() => {
-                          setQuest(q.id, last)
-                          setCollapsed(true)
-                        }}
-                      >
-                        {q.spotName} / {q.name}
-                      </button>
-                      {q.phases.length > 1 && (
-                        <span className="phases" title="進行度（既定は最終の 3）">
-                          {q.phases.map((p) => (
-                            <button
-                              key={p}
-                              className={selected && state.quest!.phase === p ? 'active' : ''}
-                              onClick={() => {
-                                setQuest(q.id, p)
-                                setCollapsed(true)
-                              }}
-                            >
-                              {p}
-                            </button>
-                          ))}
-                        </span>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </>
-          )}
-        </Section>
-      )}
+      <Section title="クエスト">
+        {section('イベント', events, true)}
+        {section('曜日クエスト', free.filter((w) => isTraining(w.id)))}
+        {section('冠位戴冠戦', grandWars.data ?? [])}
+        {PARTS.map(([name, test]) => section(name, free.filter((w) => test(w.id))))}
+        {section('その他', free.filter((w) => !isTraining(w.id) && !PARTS.some(([, test]) => test(w.id))))}
+      </Section>
 
-      <OtherQuestPicker state={state} setQuest={setQuest} />
+      <OtherQuestPicker state={state} setQuest={setQuest} eventIds={events.map((w) => w.id)} />
 
       <Section
         title={state.customWaves ? '敵編成（手入力）' : '敵編成'}
@@ -247,25 +175,138 @@ function groupByType(quests: NiceWarQuest[]): [string, string, NiceWarQuest[]][]
     .filter(([, , l]) => l.length)
 }
 
-/** 章 ID から部を判定する */
+/** 章 ID から部を判定する（画面に並べる順） */
 const PARTS: [string, (id: number) => boolean][] = [
-  ['第1部「Observer on Timeless Temple」', (id) => id < 200],
-  ['第1.5部「Epic of Remnant」', (id) => id >= 200 && id < 300],
+  ['パスト・カルデア', (id) => id >= 500 && id < 600],
+  ['奏章「Ordeal Call」', isOrdealCall],
   ['第2部「Cosmos in the Lostbelt」', (id) => id >= 300 && id < 400],
-  ['奏章「Ordeal Call」', (id) => id >= 400 && id < 500],
-  ['修練場・種火', (id) => id === TRAINING_WAR_IDS.training || id === TRAINING_WAR_IDS.embers],
+  ['第1.5部「Epic of Remnant」', (id) => id >= 200 && id < 300],
+  ['第1部「Observer on Timeless Temple」', (id) => id < 200],
 ]
 
-function groupWarsByPart(wars: FreeQuestWar[]): [string, FreeQuestWar[]][] {
-  const out: [string, FreeQuestWar[]][] = PARTS.map(([name]) => [name, []])
-  const other: FreeQuestWar[] = []
-  for (const w of wars) {
-    const i = PARTS.findIndex(([, test]) => test(w.id))
-    if (i >= 0) out[i][1].push(w)
-    else other.push(w)
-  }
-  if (other.length) out.push(['その他', other])
-  return out.filter(([, l]) => l.length)
+const isTraining = (id: number) => id === TRAINING_WAR_IDS.training || id === TRAINING_WAR_IDS.embers
+
+interface WarBannerInfo {
+  id: number
+  name: string
+  banner?: string
+}
+
+/** 章のバナーの並び。選んだ章のクエストは、その並びのすぐ下に出す。oneRow は 1 行だけ出して残りを閉じる */
+function WarSection({
+  title,
+  wars,
+  oneRow,
+  selected,
+  onSelect,
+  children,
+}: {
+  title: string
+  wars: WarBannerInfo[]
+  oneRow: boolean
+  selected: number | null
+  onSelect: (id: number | null) => void
+  children: (war: WarBannerInfo) => ReactNode
+}) {
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null)
+  /** 1 行に入る数（画面の幅で変わる） */
+  const [columns, setColumns] = useState(1)
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => {
+    if (!grid || !oneRow) return
+    const observer = new ResizeObserver(() => setColumns(Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length)))
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [grid, oneRow])
+  const shown = oneRow && !showAll ? wars.slice(0, columns) : wars
+  const open = wars.find((w) => w.id === selected)
+  return (
+    <div className="war-part">
+      <h3>{title}</h3>
+      <div className="war-grid" ref={setGrid}>
+        {shown.map((w) => (
+          <button key={w.id} className={`war ${w.id === selected ? 'active' : ''}`} title={w.name} onClick={() => onSelect(w.id === selected ? null : w.id)}>
+            <WarBanner src={w.banner} name={w.name} />
+          </button>
+        ))}
+      </div>
+      {oneRow && wars.length > columns && (
+        <button className="more-btn" onClick={() => setShowAll(!showAll)}>
+          {showAll ? '閉じる' : `もっと見る（残り ${wars.length - columns} 件）`}
+        </button>
+      )}
+      {open && (
+        <>
+          <h3 className="war-title">{open.name}</h3>
+          {children(open)}
+        </>
+      )}
+    </div>
+  )
+}
+
+interface ListedQuest {
+  id: number
+  name: string
+  spotName: string
+  phases: number[]
+  phasesWithEnemies?: number[]
+  recommendLv?: string
+  image?: string
+}
+
+/** クエストの行：地点の画像・難易度（出すときだけ）・名前・進行度 */
+function QuestList({ state, setQuest, quests, showLevel }: { state: AppState; setQuest: (questId: number, phase: number) => void; quests: ListedQuest[]; showLevel: boolean }) {
+  /** 画像のある地点が無い一覧（カルデアゲート・曜日クエストなど）は、画像の欄ごと出さない */
+  const withImage = quests.some((q) => q.image)
+  return (
+    <ul className="quest-list">
+      {quests.map((q) => {
+        const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
+        const last = Math.max(...phases)
+        const selected = state.quest?.questId === q.id
+        return (
+          <li key={q.id} className={selected ? 'selected' : ''}>
+            <button className="quest-main" onClick={() => setQuest(q.id, last)}>
+              {withImage && <SpotImage src={q.image} />}
+              {showLevel && q.recommendLv && <span className="quest-lv">Lv{q.recommendLv}</span>}
+              {questTitle(q)}
+            </button>
+            {phases.length > 1 && (
+              <span className="phases" title="進行度（既定は最後）">
+                {phases.map((p) => (
+                  <button key={p} className={selected && state.quest!.phase === p ? 'active' : ''} onClick={() => setQuest(q.id, p)}>
+                    {p}
+                  </button>
+                ))}
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** 地点の画像。無い・読めないときは、行の字下げだけそろえる */
+function SpotImage({ src }: { src?: string }) {
+  const [failed, setFailed] = useState(false)
+  if (!src || failed) return <span className="quest-spot" />
+  return <img className="quest-spot" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+}
+
+/** 章・イベントのクエストを取ってきて、種類ごとに出す */
+function WarQuestList({ warId, state, setQuest, showLevel }: { warId: number; state: AppState; setQuest: (questId: number, phase: number) => void; showLevel: boolean }) {
+  const quests = useAsync(() => getWarQuests(warId), [warId])
+  if (quests.loading) return <p className="muted">読み込み中…</p>
+  if (quests.error) return <p className="error">{quests.error}</p>
+  if (!quests.data?.length) return <p className="muted">クエストがありません。</p>
+  return groupByType(quests.data).map(([type, label, list]) => (
+    <div key={type}>
+      <h3 className="quest-type">{label}</h3>
+      <QuestList state={state} setQuest={setQuest} quests={list} showLevel={showLevel} />
+    </div>
+  ))
 }
 
 /** 章のバナー（画像が無い・読めない場合は章の名前を表示） */
@@ -338,22 +379,10 @@ function WaveEditor({ enemies, onChange }: { enemies: EnemySpec[]; onChange: (e:
   )
 }
 
-/** 最初に表示するイベントの数（残りは「もっと見る」で開く） */
-const EVENT_WARS_SHOWN = 12
-
-/** イベントなどフリークエスト以外のクエスト、または ID 直接指定 */
-function OtherQuestPicker({
-  state,
-  setQuest,
-}: {
-  state: AppState
-  setQuest: (questId: number, phase: number) => void
-}) {
+/** 上の一覧に無い章（章を名前で選ぶ）や、ID の直接指定 */
+function OtherQuestPicker({ state, setQuest, eventIds }: { state: AppState; setQuest: (questId: number, phase: number) => void; eventIds: number[] }) {
   const wars = useAsync(getWars, [])
-  const eventWars = useAsync(getEventWars, [])
-  const [showAll, setShowAll] = useState(false)
   const [warId, setWarId] = useState<number | null>(null)
-  const quests = useAsync(() => (warId ? getWarQuests(warId) : Promise.resolve([])), [warId])
   const [idText, setIdText] = useState('')
 
   const applyIdText = () => {
@@ -364,31 +393,9 @@ function OtherQuestPicker({
   }
 
   return (
-    <Section title="その他のクエスト（イベント等）・ID 指定">
-      <details open>
+    <Section title="章の名前から選ぶ・ID 指定">
+      <details>
         <summary className="muted">開く</summary>
-        {eventWars.data && eventWars.data.length > 0 && (
-          <div className="war-part" style={{ marginTop: 8 }}>
-            <h3>イベント（新しい順）</h3>
-            <div className="war-grid">
-              {(showAll ? eventWars.data : eventWars.data.slice(0, EVENT_WARS_SHOWN)).map((w) => (
-                <button
-                  key={w.id}
-                  className={`war ${w.id === warId ? 'active' : ''}`}
-                  title={w.name}
-                  onClick={() => setWarId(w.id === warId ? null : w.id)}
-                >
-                  <WarBanner src={w.banner} name={w.name} />
-                </button>
-              ))}
-            </div>
-            {eventWars.data.length > EVENT_WARS_SHOWN && (
-              <button className="more-btn" onClick={() => setShowAll(!showAll)}>
-                {showAll ? '閉じる' : `もっと見る（残り ${eventWars.data.length - EVENT_WARS_SHOWN} 件）`}
-              </button>
-            )}
-          </div>
-        )}
         <div className="row wrap" style={{ marginTop: 8 }}>
           <select value={warId ?? ''} onChange={(e) => setWarId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">章・イベントを選択</option>
@@ -399,42 +406,7 @@ function OtherQuestPicker({
             ))}
           </select>
         </div>
-        {quests.loading && warId && <p className="muted">読み込み中…</p>}
-        {warId && quests.data && !quests.loading && !quests.data.length && <p className="muted">クエストがありません。</p>}
-        {quests.data &&
-          groupByType(quests.data).map(([type, label, list]) => (
-            <div key={type}>
-              <h3 className="quest-type">{label}</h3>
-              <ul className="quest-list">
-                {list.map((q) => {
-                  const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
-                  const last = Math.max(...phases)
-                  const selected = state.quest?.questId === q.id
-                  return (
-                    <li key={q.id} className={selected ? 'selected' : ''}>
-                      <button className="quest-main" onClick={() => setQuest(q.id, last)}>
-                        {q.recommendLv && <span className="quest-lv">Lv{q.recommendLv}</span>}
-                        {q.spotName} / {q.name}
-                      </button>
-                      {phases.length > 1 && (
-                        <span className="phases">
-                          {phases.map((p) => (
-                            <button
-                              key={p}
-                              className={selected && state.quest!.phase === p ? 'active' : ''}
-                              onClick={() => setQuest(q.id, p)}
-                            >
-                              {p}
-                            </button>
-                          ))}
-                        </span>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ))}
+        {warId && <WarQuestList warId={warId} state={state} setQuest={setQuest} showLevel={eventIds.includes(warId) || isOrdealCall(warId)} />}
         <div className="row wrap" style={{ marginTop: 8 }}>
           <input
             style={{ flex: 1, minWidth: 220 }}

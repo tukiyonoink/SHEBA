@@ -318,7 +318,9 @@ export interface NiceWarFull {
   eventId: number
   spots: {
     name: string
-    quests: { id: number; name: string; type: string; phases: number[]; openedAt?: number; closedAt?: number }[]
+    /** 地点の画像 */
+    image?: string
+    quests: { id: number; name: string; type: string; phases: number[]; recommendLv?: string; openedAt?: number; closedAt?: number }[]
   }[]
 }
 
@@ -326,7 +328,7 @@ export interface FreeQuestWar {
   id: number
   name: string
   banner?: string
-  quests: { id: number; name: string; spotName: string; phases: number[] }[]
+  quests: { id: number; name: string; spotName: string; phases: number[]; recommendLv?: string; image?: string }[]
 }
 
 /** フリークエストを含む章だけを、バナー画像とクエスト一覧つきで抜き出す */
@@ -336,7 +338,7 @@ export function slimFreeQuestWars(wars: NiceWarFull[]): FreeQuestWar[] {
     // 期間限定イベントの章（ID が大きい）は除く
     if (w.id >= 1000) continue
     const quests = w.spots.flatMap((s) =>
-      s.quests.filter((q) => q.type === 'free').map((q) => ({ id: q.id, name: q.name, spotName: s.name, phases: q.phases })),
+      s.quests.filter((q) => q.type === 'free').map((q) => ({ id: q.id, name: q.name, spotName: s.name, phases: q.phases, recommendLv: q.recommendLv, image: s.image })),
     )
     if (!quests.length) continue
     out.push({ id: w.id, name: w.longName.replace(/\n/g, ' '), banner: w.banner ?? undefined, quests })
@@ -366,7 +368,7 @@ export function trainingWars(wars: NiceWarFull[], nowSec = Date.now() / 1000): F
       if (q.openedAt === undefined || q.closedAt === undefined || q.openedAt > nowSec || q.closedAt < nowSec) continue
       const m = q.name.match(/^日替り (.+?) ?(初級|中級|上級|超級|極級)$/)
       if (!m) continue
-      const entry = (group: string, spotName: string): Q => ({ id: q.id, name: `${group} ${m[2]}`, spotName, phases: q.phases })
+      const entry = (group: string, spotName: string): Q => ({ id: q.id, name: `${group} ${m[2]}`, spotName, phases: q.phases, image: sp.image })
       if (m[1].endsWith('修練場')) training.push(entry(m[1].replace(/の?修練場/, ''), '修練場'))
       else if (m[1].startsWith('種火集め')) embers.push(entry(m[1].replace('種火集め', ''), '種火集め'))
     }
@@ -390,6 +392,25 @@ export interface EventWar {
   eventId: number
   /** イベントの開始日時（UNIX 秒） */
   startedAt: number
+}
+
+/** 奏章の章か（難易度の表記を出すのは、イベントと奏章だけ） */
+export const isOrdealCall = (warId: number) => warId >= 400 && warId < 500
+
+/** 冠位戴冠戦・冠位名代戦の章（名前で見分ける）。クエストの無いまとめ用の章は除く */
+export const isGrandWar = (longName: string) => /冠位(戴冠|名代)戦/.test(longName)
+
+export interface GrandWar {
+  id: number
+  name: string
+  banner?: string
+}
+
+export function slimGrandWars(wars: { id: number; longName: string; banner?: string | null; spots?: { quests: unknown[] }[] }[]): GrandWar[] {
+  return wars
+    .filter((w) => isGrandWar(w.longName) && (!w.spots || w.spots.some((s) => s.quests.length)))
+    .map((w) => ({ id: w.id, name: w.longName.replace(/\n/g, ' '), banner: w.banner ?? undefined }))
+    .sort((a, b) => a.id - b.id)
 }
 
 /** イベントの章を、バナー画像つきで新しい順に並べる */

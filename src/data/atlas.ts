@@ -21,6 +21,8 @@ import {
   slimClassBoard,
   slimEquip,
   slimEventWars,
+  slimGrandWars,
+  type GrandWar,
   slimCommandCode,
   slimMysticCode,
   slimServant,
@@ -33,12 +35,12 @@ import {
   type MysticCodeSummary,
 } from './slim'
 
-export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
+export type { GrandWar, CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, FreeQuestWar, MysticCodeSummary } from './slim'
 
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 35
+const CACHE_VERSION = 36
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -252,6 +254,10 @@ export const getEventWars = (): Promise<EventWar[]> =>
     }),
   )
 
+/** 冠位戴冠戦の章。同梱データが無いときはバナー無しで API から作る */
+export const getGrandWars = (): Promise<GrandWar[]> =>
+  cached('grand_wars', () => staticOrApi('grand_wars.json', async () => slimGrandWars(await fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`))))
+
 export const getWars = () =>
   cached('wars', async () => {
     const all = await fetchJson<BasicWar[]>(`/export/${REGION}/basic_war.json`)
@@ -261,7 +267,7 @@ export const getWars = () =>
 /** 指定した章・イベントのクエスト（フリークエスト等）一覧 */
 export const getWarQuests = (warId: number) =>
   cached(`war2_${warId}`, async () => {
-    const war = await fetchJson<{ spots: { name: string; quests: NiceWarQuest[] }[] }>(`/nice/${REGION}/war/${warId}`)
+    const war = await fetchJson<{ spots: { name: string; image?: string; quests: NiceWarQuest[] }[] }>(`/nice/${REGION}/war/${warId}`)
     const out: NiceWarQuest[] = []
     for (const spot of war.spots)
       for (const q of spot.quests)
@@ -273,6 +279,7 @@ export const getWarQuests = (warId: number) =>
           phases: q.phases,
           phasesWithEnemies: q.phasesWithEnemies,
           spotName: spot.name,
+          image: spot.image,
           recommendLv: q.recommendLv,
         })
     return out

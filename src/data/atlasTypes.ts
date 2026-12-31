@@ -220,6 +220,8 @@ export interface NiceWarQuest {
   afterClear: string
   phases: number[]
   phasesWithEnemies?: number[]
+  /** 地点の画像 */
+  image?: string
   spotName: string
   /** 推奨レベル（'90' '90++' '90★' など） */
   recommendLv?: string
