@@ -1,7 +1,7 @@
 // クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
 import { useCallback, useState, type MouseEvent } from 'react'
 import type { CardSetting } from '../../calc/cardMod'
-import { type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
+import { MAX_SEALS, SEAL_SLOT, type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CommandCodeSummary } from '../../data/slim'
 import type { CardType, QuestSpec, SkillSpec } from '../../engine/types'
 import { Face } from '../shared/common'
@@ -10,6 +10,7 @@ import { BuffList, isDebuff } from './BuffList'
 import { CardDeck } from './CardDeck'
 import { cardInfo } from './cardInfo'
 import { CardMenu, type CardMenuAt } from './CardMenu'
+import { CommandSeal } from './CommandSeal'
 import { EnemyList } from './EnemyList'
 import { pct, starText } from './format'
 import { ManualMenu } from './ManualMenu'
@@ -18,6 +19,9 @@ import { SkillChooser, type Choosing } from './SkillChooser'
 import { StepList } from './StepList'
 import { useManualMenu } from './useManualMenu'
 import { useRowAnimation } from './useRowAnimation'
+
+/** 令呪（NP 100%）。スキルと同じ流れで対象を選ぶ */
+const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
   wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
@@ -78,7 +82,7 @@ export function TurnView({
   /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
-  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
+  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? (slot === SEAL_SLOT ? SEAL : mcSkills[slot]) : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
     onUse((t) => {
@@ -223,6 +227,9 @@ export function TurnView({
               <span className="step-mc">マスター</span>
             </span>
             {mcSkills.length > 0 && <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>}
+            <button className="qc-seal-btn" aria-label={`令呪（残り ${r.seals}）`} data-tip={`${SEAL.tip}。残り ${r.seals} 画`} disabled={r.skipped || r.seals <= 0} onClick={() => tapSkill('mc', SEAL_SLOT)}>
+              <CommandSeal left={r.seals} />
+            </button>
             <button
               className="qc-buff-btn"
               data-tip="このターンだけのバフ・デバフを手動で追加"
