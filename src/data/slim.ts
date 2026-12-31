@@ -21,6 +21,8 @@ export interface CommandCodeSummary {
   detail: string
   buffs: { buffType: string; value: number; op: number[]; self: number[] }[]
   pierce?: boolean
+  /** 攻撃時に発動する効果（呼び先スキルの中身。データ生成時に付ける） */
+  onAttack?: { phase: 'before' | 'after'; functions: NiceFunction[] }[]
 }
 
 interface NiceCommandCode {

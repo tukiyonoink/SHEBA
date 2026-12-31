@@ -462,6 +462,8 @@ export interface CommandRecord {
 export class Battle {
   /** 今の攻撃で出たスター（commandChain がカードごとに数える） */
   private starTally = 0
+  /** 再使用に時間がかかるコマンドコード：札のキー → 次に発動できるターン */
+  private codeReady = new Map<string, number>()
 
   /** 手動で狙う敵。undefined = 自動（HP が最も多い敵）。倒したら先頭の生きている敵に移る */
   aim?: EnemyState | null
@@ -668,11 +670,34 @@ export class Battle {
         if (!this.triggered(e, done)) continue
         // 敵への効果は当たった敵ごと。NP 獲得も当たった敵ごと（全体宝具なら敵の数だけ）
         const perEnemy = !tr.mainOnly && (e.kind === 'gainNp' || (e.kind === 'buff' && (e.target === 'enemy' || e.target === 'enemyAll')))
-        for (const en of perEnemy ? hit : [hit[0]]) if (this.applyEffect(e, i, i, false, en) && e.fn) done.add(e.fn)
+        for (const en of perEnemy ? hit : [hit[0]]) if (this.attackEffect(e, i, en) && e.fn) done.add(e.fn)
       }
       this.source = source
       if (b.count > 0) b.count--
     }
+  }
+
+  /** 攻撃時に発動する効果。出るスターは、攻撃で出るスターと同じく次のターンに配る */
+  private attackEffect(e: Effect, i: number, en: EnemyState): boolean {
+    if (e.kind !== 'gainStar') return this.applyEffect(e, i, i, false, en)
+    if (this.ctx.opts.allowStar) {
+      this.starsNext = Math.min(99, this.starsNext + e.value)
+      this.starTally += e.value
+    }
+    return true
+  }
+
+  /** コマンドコードの「攻撃時」の効果。敵への効果は当たる敵ごと */
+  private runCode(i: number, list: Effect[], targets: EnemyState[], icon?: string) {
+    const source = this.source
+    this.source = { actor: i, icon }
+    const done = new Set<number>()
+    for (const e of list) {
+      if (!this.triggered(e, done)) continue
+      const each = e.kind === 'buff' || e.kind === 'remove' ? e.target === 'enemy' : false
+      for (const en of each ? targets : [targets[0]]) if (this.attackEffect(e, i, en) && e.fn) done.add(e.fn)
+    }
+    this.source = source
   }
 
   /** いま使っているスキル・宝具（付くバフに覚えておく） */
@@ -1297,7 +1322,12 @@ export class Battle {
         cond: { self: b.self, selfAnd: false, op: b.op, opAnd: false, holder: [], holderNegative: false },
       }))
       u.buffs.push(...temp)
+      const code = mod?.onAttack && (this.codeReady.get(mod.key ?? '') ?? 0) <= this.ctx.turn ? mod.onAttack : undefined
+      if (code && mod?.cooldown) this.codeReady.set(mod.key ?? '', this.ctx.turn + mod.cooldown)
+      const targets = u.spec.aoeCards?.[p.card] && this.aliveEnemies().length ? this.aliveEnemies() : [en]
+      if (code) this.runCode(actor, code.before, targets, mod?.icon)
       const r = this.strike(u, en, { ...p, isNp: false, npMultiplier: 1000, superCorrection: 1000, pierce: !!mod?.pierce, firstCard, npFirstCard })
+      if (code) this.runCode(actor, code.after, targets, mod?.icon)
       u.buffs = u.buffs.filter((b) => !temp.includes(b))
       return r.all
     }

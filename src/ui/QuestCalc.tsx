@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom'
 import { getCommandCodes, getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
 import type { BasicServant } from '../data/atlasTypes'
 import type { CommandCodeSummary } from '../data/slim'
-import type { CardMod, CardType } from '../engine/types'
+import { cardModOf } from '../cardMod'
+import type { CardSetting } from '../cardMod'
+import type { CardType } from '../engine/types'
 import type { EquipSummary, MysticCodeSummary } from '../data/slim'
 import { buildCe, buildMc, buildUnit, ceLevelCaps, ceLimitForLevel, defaultCeLevel, defaultCeState, ceAtk } from '../engine/parse'
 import { classBoardInputs, loadQuest, toBuild } from '../prepare'
@@ -62,12 +64,6 @@ interface VirtualCe {
   cardUp?: number
   npUp?: number
 }
-/** 札 1 枚への強化：コマンドコードと、手入力のカード強化（％。固定ダメージだけ数値） */
-interface CardSetting {
-  code?: number
-  /** カード強化（与ダメージ加算。0〜500、既定 0） */
-  flat?: number
-}
 const BOOSTS = [['flat', 'カード強化']] as const
 
 /** 手順のカードの「同じ色の何枚目か」。番号の無いものは、空いている番号を前から使う */
@@ -83,16 +79,6 @@ function effectiveKs(cards: QcCard[]): number[] {
     used.set(key(c), set.add(k))
     return k
   })
-}
-
-/** 札の設定を、戦闘に渡す形にする */
-function cardModOf(st: CardSetting | undefined, codes: CommandCodeSummary[]): CardMod | undefined {
-  if (!st) return undefined
-  const code = st.code ? codes.find((c) => c.id === st.code) : undefined
-  const buffs: CardMod['buffs'] = (code?.buffs ?? []).map((b) => ({ ...b }))
-  const add = (buffType: string, value: number | undefined, mul = 10) => value && buffs.push({ buffType, value: value * mul, op: [], self: [] })
-  add('addDamage', Math.min(500, st.flat ?? 0), 1)
-  return buffs.length || code?.pierce ? { buffs, pierce: code?.pierce } : undefined
 }
 
 interface SavedMember {
@@ -290,7 +276,7 @@ function QuestCalcTab({
         cards: t.cards.map((c, i) => {
           if (c.card === 'np') return c
           const st = saved.members.find((m) => m.entry.uid === c.actor)?.cardSettings?.[`${c.card}${ks[i]}`]
-          return { ...c, mod: cardModOf(st, codeList) }
+          return { ...c, mod: cardModOf(st, codeList, `${c.actor}:${c.card}${ks[i]}`) }
         }),
       }
     })
@@ -1790,7 +1776,7 @@ function TurnView({
   const buffList = (list: QcBuff[], enemy = false) => {
     const groups = new Map<string, QcBuff[]>()
     for (const b of list) {
-      const key = b.manual ? 'manual' : b.passive ? `${b.passive}:${b.actor}:${b.icon}` : `${b.actor}:${b.np ? 'np' : b.slot}`
+      const key = b.manual ? 'manual' : b.passive ? `${b.passive}:${b.actor}:${b.icon}` : `${b.actor}:${b.np ? 'np' : (b.slot ?? b.icon)}`
       groups.set(key, [...(groups.get(key) ?? []), b])
     }
     if (!groups.size) return null

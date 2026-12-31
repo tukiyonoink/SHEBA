@@ -2,6 +2,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { cardModOf } from '../../cardMod'
+import type { CommandCodeSummary } from '../../data/slim'
 import type { NiceServant } from '../../data/atlasTypes'
 import { runQuestCalc } from '../../questCalc'
 import type { QcCard, QcMember, QcSkill, QcTurn } from '../../questCalc'
@@ -335,5 +337,25 @@ describe.skipIf(!live)('実データの効果：選択式・宝具の切り替�
   it('蒼崎青子 S3：対象のデメリットを無効にする', () => {
     const r = run([get(413, 'a'), get(16, 'b')], [turn([S(2, 'a', 'b'), S(2, 'b')], []), turn([], [])])
     expect(r[1].dead).toEqual([])
+  })
+
+  it('コマンドコードの攻撃時の効果：呪い・スター・NP（再使用 3 ターン）・宝具威力アップ', () => {
+    const codes = load<CommandCodeSummary[]>('command_codes.json')
+    const card = (name: string): QcCard => ({ actor: 'a', card: 'buster', mod: cardModOf({ code: codes.find((c) => c.name === name)!.id }, codes, 'a:buster0') })
+    const m = member('a', 100100)
+    const curse = run([m], [turn([], [card('森域の魔獣')])])
+    const after = run([m], [turn([], [card('森域の魔獣')]), turn([], [])])
+    expect(curse[0].attacks).toHaveLength(1)
+    expect(after[1].enemyBuffs[0].some((b) => b.type === 'reduceHp')).toBe(true)
+    const star = run([m], [turn([], [card('聖夜の極光')])])
+    const plain = run([m], [turn([], [C('buster')])])
+    expect(star[0].attacks[0].stars - plain[0].attacks[0].stars).toBe(4)
+    const np = run([m], [1, 2, 3, 4].map(() => turn([], [card('花の魔術師')])))
+    const base = run([m], [1, 2, 3, 4].map(() => turn([], [C('buster')])))
+    const gain = np.map((r, i) => r.gaugesAfter.a - r.gauges.a - (base[i].gaugesAfter.a - base[i].gauges.a))
+    expect(gain).toEqual([1000, 0, 0, 1000])
+    const up = run([m], [turn([], [card('ダ・ヴィンチちゃん'), C('np')])])
+    const no = run([m], [turn([], [C('buster'), C('np')])])
+    expect(up[0].attacks[1].targets[0].damage).toBeGreaterThan(no[0].attacks[1].targets[0].damage)
   })
 })

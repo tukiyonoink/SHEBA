@@ -226,7 +226,21 @@ async function main() {
   const mcs = await fetchJson<NiceMysticCode[]>(`/export/${REGION}/nice_mystic_code.json`)
   total += await save('mystic_codes.json', mcs.map(slimMysticCode))
   const codes = await fetchJson<Parameters<typeof slimCommandCode>[0][]>(`/export/${REGION}/nice_command_code.json`)
-  total += await save('command_codes.json', codes.map(slimCommandCode).filter((c) => c.buffs.length || c.pierce))
+  const slimCodes = await Promise.all(
+    codes.map(async (code) => {
+      const out = slimCommandCode(code)
+      // 「攻撃時」に発動する効果は、呼び先のスキルに入っている
+      for (const f of code.skills[0]?.functions ?? []) {
+        const type = f.buffs?.[0]?.type ?? ''
+        const id = (f.svals?.[0] as { Value?: number } | undefined)?.Value
+        if (!/^commandcodeattack(Before|After)Function/.test(type) || typeof id !== 'number') continue
+        const skill = await fetchJson<NiceSkill>(`/nice/${REGION}/skill/${id}`)
+        out.onAttack = [...(out.onAttack ?? []), { phase: type.includes('Before') ? 'before' : 'after', functions: skill.functions.map(slimFunc) }]
+      }
+      return out
+    }),
+  )
+  total += await save('command_codes.json', slimCodes.filter((c) => c.buffs.length || c.pierce || c.onAttack))
   const boards = await fetchJson<NiceClassBoard[]>(`/export/${REGION}/nice_class_board.json`)
   total += await save('class_boards.json', boards.map(slimClassBoard))
   const [classAttackRate, classRelation, attributeRelation] = await Promise.all([

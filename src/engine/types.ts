@@ -438,6 +438,13 @@ export interface CardMod {
   buffs: CardBuff[]
   /** 防御無視 */
   pierce?: boolean
+  /** 攻撃時に発動する効果（カードの前・後） */
+  onAttack?: { before: Effect[]; after: Effect[] }
+  /** 付くバフの欄に出す画像 */
+  icon?: string
+  /** 再使用までのターン数と、札を見分けるキー */
+  cooldown?: number
+  key?: string
 }
 
 export interface SimOptions {
