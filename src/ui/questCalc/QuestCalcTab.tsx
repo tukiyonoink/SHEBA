@@ -4,9 +4,8 @@ import { planCost } from '../../search/plan'
 import { slotEntries, slotsOf } from '../../state/presets'
 import type { AppState } from '../../state/store'
 import { QuestModal } from '../quest/QuestModal'
-import { QuestBanner, QuestSelect } from '../quest/QuestSelect'
+import { QuestSelect } from '../quest/QuestSelect'
 import { Tips } from '../shared/Tips'
-import { fieldLabels } from '../shared/traitNames'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
 import { QuestCalcSettings } from './QuestCalcSettings'
@@ -37,18 +36,10 @@ export function QuestCalcTab({
 
   const questModal = questPicking && <QuestModal state={state} update={update} onClose={() => setQuestPicking(false)} />
 
-  const questSelect = (
-    <QuestSelect state={state} update={update} quest={q} selected={!!questKey} onOpenModal={() => setQuestPicking(true)} />
-  )
+  const questSelect = <QuestSelect update={update} quest={q} phase={state.quest} onOpenModal={() => setQuestPicking(true)} />
 
   if (!questKey)
-    return wide ? (
-      <>
-        <p className="muted">クエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
-        {questSelect}
-        {questModal}
-      </>
-    ) : (
+    return (
       <>
         <p className="muted">クエストを選ぶ（または敵編成を手入力する）と、ここで手順を組めます。</p>
         <button onClick={() => setQuestPicking(true)}>クエストを選ぶ</button>
@@ -78,16 +69,7 @@ export function QuestCalcTab({
         <div className="qc-top">
           {wide && questSelect}
           <div className="qc-head">
-            {!wide && (
-              <div className="row wrap">
-                <QuestBanner quest={q} />
-                <strong>{q?.name ?? '読み込み中…'}</strong>
-                {!!q && fieldLabels(q.fieldTraits).length > 0 && <span className="qc-field">フィールド：{fieldLabels(q.fieldTraits).join('・')}</span>}
-                <button className="mini" onClick={() => setQuestPicking(true)}>
-                  クエストを選ぶ
-                </button>
-              </div>
-            )}
+            {!wide && questSelect}
             <div className="row wrap">
               <span className="muted">乱数</span>
               <span className="calc-seg qc-rate">

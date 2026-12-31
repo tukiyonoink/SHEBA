@@ -38,7 +38,7 @@ export type { CommandCodeSummary, ClassBoardSummary, EquipSummary, EventWar, Fre
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 34
+const CACHE_VERSION = 35
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -286,6 +286,8 @@ export const getQuestPhase = (questId: number, phase: number) =>
       name: q.name,
       phase: q.phase,
       warLongName: q.warLongName,
+      warId: q.warId,
+      recommendLv: q.recommendLv,
       spotName: q.spotName,
       individuality: q.individuality,
       phaseIndividuality: q.phaseIndividuality,

@@ -21,5 +21,5 @@
 @media (max-width: 600px) { .picker-row .class-cell { width: 36px; } }
 /* PC は選ぶポップアップを横に広くする */
 @media (min-width: 900px) {
-  .modal:has(.svt-grid-wrap), .modal:has(.qc-mc-list), .modal.quest-modal { max-width: 1200px; }
+  .modal:has(.svt-grid-wrap), .modal:has(.qc-mc-list) { max-width: 1200px; }
 }

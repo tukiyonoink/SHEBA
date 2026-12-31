@@ -195,6 +195,9 @@ export interface NiceQuestPhase {
   name: string
   phase: number
   warLongName: string
+  warId?: number
+  /** 難易度の表記（"90++" など） */
+  recommendLv?: string
   spotName: string
   individuality: Trait[]
   /** このフェイズだけの特性（イベント礼装の「このクエストで威力アップ」の条件など） */

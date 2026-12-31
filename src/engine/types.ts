@@ -391,6 +391,10 @@ export interface EnemySpec {
 export interface QuestSpec {
   id?: number
   phase?: number
+  /** 章・イベントの ID */
+  warId?: number
+  /** 難易度の表記（"90++" など） */
+  level?: string
   name: string
   fieldTraits: number[]
   waves: EnemySpec[][]

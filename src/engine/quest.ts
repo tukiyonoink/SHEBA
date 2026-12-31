@@ -75,6 +75,8 @@ export function questFromPhase(q: NiceQuestPhase): QuestSpec {
   return {
     id: q.id,
     phase: q.phase,
+    warId: q.warId,
+    level: q.recommendLv,
     name: `${q.warLongName.replace(/\n/g, ' ')} ${q.spotName} ${q.name}`.trim(),
     fieldTraits: [...q.individuality, ...(q.phaseIndividuality ?? [])].map((t) => t.id),
     waves: stages.map((st) =>

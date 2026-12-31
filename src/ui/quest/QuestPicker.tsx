@@ -16,18 +16,7 @@ const QUEST_TYPE_LABEL: Record<string, string> = {
   heroballad: '英霊伝',
 }
 
-export function QuestPicker({
-  state,
-  update,
-  onPick,
-  inline = false,
-}: {
-  state: AppState
-  update: (fn: (s: AppState) => AppState) => void
-  onPick: () => void
-  /** 画面に埋め込む狭い枠用：章を選んだら章の一覧を隠してクエストを出し、敵編成の欄は出さない */
-  inline?: boolean
-}) {
+export function QuestPicker({ state, update, onPick }: { state: AppState; update: (fn: (s: AppState) => AppState) => void; onPick: () => void }) {
   const freeWars = useAsync(getFreeQuestWars, [])
   const [freeWarId, setFreeWarId] = useState<number | null>(null)
   // フリークエストを選択済みなら章の一覧をたたむ
@@ -53,20 +42,13 @@ export function QuestPicker({
   const chosenWar = state.quest ? freeWars.data?.find((w) => w.quests.some((q) => q.id === state.quest!.questId)) : undefined
   const chosenQuest = chosenWar?.quests.find((q) => q.id === state.quest!.questId)
   const folded = collapsed && !!chosenQuest
-  const drilled = inline && !!selectedWar
 
   return (
     <div>
       {freeWars.data && (
         <Section
           title="フリークエスト"
-          actions={
-            drilled ? (
-              <button onClick={() => setFreeWarId(null)}>章の一覧</button>
-            ) : (
-              !inline && chosenQuest && !folded && <button onClick={() => setCollapsed(true)}>たたむ</button>
-            )
-          }
+          actions={chosenQuest && !folded && <button onClick={() => setCollapsed(true)}>たたむ</button>}
         >
           {folded && chosenWar && chosenQuest && (
             <div className="quest-folded">
@@ -89,7 +71,7 @@ export function QuestPicker({
               </div>
             </div>
           )}
-          {!folded && !drilled && groupWarsByPart(freeWars.data).map(([part, wars]) => (
+          {!folded && groupWarsByPart(freeWars.data).map(([part, wars]) => (
             <div key={part} className="war-part">
               <h3>{part}</h3>
               <div className="war-grid">
@@ -149,9 +131,9 @@ export function QuestPicker({
         </Section>
       )}
 
-      <OtherQuestPicker state={state} setQuest={setQuest} inline={inline} />
+      <OtherQuestPicker state={state} setQuest={setQuest} />
 
-      {!inline && <Section
+      <Section
         title={state.customWaves ? '敵編成（手入力）' : '敵編成'}
         actions={
           <div className="row">
@@ -224,7 +206,7 @@ export function QuestPicker({
             )}
           </div>
         )}
-      </Section>}
+      </Section>
     </div>
   )
 }
@@ -363,11 +345,9 @@ const EVENT_WARS_SHOWN = 12
 function OtherQuestPicker({
   state,
   setQuest,
-  inline,
 }: {
   state: AppState
   setQuest: (questId: number, phase: number) => void
-  inline: boolean
 }) {
   const wars = useAsync(getWars, [])
   const eventWars = useAsync(getEventWars, [])
@@ -387,7 +367,7 @@ function OtherQuestPicker({
     <Section title="その他のクエスト（イベント等）・ID 指定">
       <details open>
         <summary className="muted">開く</summary>
-        {eventWars.data && eventWars.data.length > 0 && !(inline && warId) && (
+        {eventWars.data && eventWars.data.length > 0 && (
           <div className="war-part" style={{ marginTop: 8 }}>
             <h3>イベント（新しい順）</h3>
             <div className="war-grid">
@@ -410,7 +390,6 @@ function OtherQuestPicker({
           </div>
         )}
         <div className="row wrap" style={{ marginTop: 8 }}>
-          {inline && warId && <button onClick={() => setWarId(null)}>イベントの一覧</button>}
           <select value={warId ?? ''} onChange={(e) => setWarId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">章・イベントを選択</option>
             {wars.data?.map((w) => (
