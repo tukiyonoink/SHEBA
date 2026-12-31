@@ -14,6 +14,16 @@ const TRAIT_NAME: Record<number, string> = {
   2837: 'ワルキューレ', 2838: '夏モード', 2839: '新選組', 2847: '浮遊', 2883: 'FSN', 2924: '宇宙適性',
 }
 
+/** 敵の枠には出さず、サーヴァントの詳細にだけ出す特性 */
+const SERVANT_ONLY: Record<number, string> = {
+  2003: '竜殺し', 2006: '月', 2011: '天または地の力を持つサーヴァント', 2018: '死霊・悪魔', 2355: 'イリヤ',
+  2731: '領域外の生命', 2810: '童話のサーヴァント', 2840: '梁山泊',
+}
+
+export function servantTraitLabels(ids: number[]): string[] {
+  return [...traitLabels(ids), ...ids.filter((id) => SERVANT_ONLY[id]).map((id) => SERVANT_ONLY[id])]
+}
+
 /** 表示する順：天地人 → 属性 → 性別 → その他 */
 const order = (id: number) => (id >= 200 && id < 300 ? 0 : id >= 300 && id < 400 ? 1 : id <= 3 ? 2 : 3)
 

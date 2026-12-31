@@ -199,6 +199,7 @@ export function slimServant(s: NiceServant): NiceServant {
     hpGrowth: s.hpGrowth,
     lvMax: s.lvMax,
     ...(typeof s.starGen === 'number' ? { starGen: s.starGen } : {}),
+    ...(typeof s.starAbsorb === 'number' ? { starAbsorb: s.starAbsorb } : {}),
     cost: s.cost,
     ...aoeCardDetails(s),
     ...(s.transform ? { transform: slimServant(s.transform) } : {}),

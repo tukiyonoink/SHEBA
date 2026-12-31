@@ -229,7 +229,7 @@ export function starDropRate(p: StarDropParams): number {
   return Math.min(3000, Math.max(0, r))
 }
 
-/** hit ごとの発生率（千分率）の合計から、確実に出るスターの数（端数は切り捨て＝保守的） */
+/** hit ごとの発生率（千分率）の合計から出る、スターの期待値の切り捨て（確定の数ではない） */
 export function starsFromRates(rates: number[]): number {
   return Math.floor(rates.reduce((s, r) => s + r, 0) / 1000)
 }

@@ -451,9 +451,18 @@ export interface CommandRecord {
   crit: boolean
   oc?: number
   targets: { enemy: EnemyState; hp: number; damage: number }[]
+  /** このカードで出たスター（次のターンに配られる） */
+  stars: number
+  /** このカードで wave の敵が全員倒れた */
+  cleared?: boolean
+  /** 敵がいなくなって出なかったカード */
+  skipped?: boolean
 }
 
 export class Battle {
+  /** 今の攻撃で出たスター（commandChain がカードごとに数える） */
+  private starTally = 0
+
   /** 手動で狙う敵。undefined = 自動（HP が最も多い敵）。倒したら先頭の生きている敵に移る */
   aim?: EnemyState | null
   /** true の間は、倒した敵の枠に控えを出さない（ゲームでは 3 枚の攻撃が終わってから出る） */
@@ -1240,7 +1249,11 @@ export class Battle {
     selfT.add(CARD_TRAIT[card])
     const buff = sumBuffs(u.buffs, ['upDropstar', 'upCriticalpoint', 'downCriticalpoint'], selfT, effTraits(en.traits, en.buffs, t), withField(u.traits, this.ctx.field), t, this.ctx.stars)
     const rates = overkills.map((overkill) => Math.floor((starDropRate({ starGen: u.spec.starGen ?? 0, card, position, buff, enemyMod: en.spec.starRate ?? 0, critical: crit, overkill }) * rate) / 1000))
-    this.starsNext = Math.min(99, this.starsNext + starsFromRates(rates))
+    const mode = this.ctx.opts.starMode
+    const n = !mode ? starsFromRates(rates) : mode === 'expected' ? rates.reduce((s, r) => s + r, 0) / 1000 : rates.reduce((s, r) => s + (mode === 'sure' ? Math.floor(r / 1000) : Math.ceil(r / 1000)), 0)
+    this.starTally += n
+    // 小数（期待値）の足し算の誤差は丸める
+    this.starsNext = Math.min(99, Math.round((this.starsNext + n) * 1000) / 1000)
   }
 
   private focusList(): EnemyState[] {
@@ -1293,27 +1306,46 @@ export class Battle {
       for (const e of this.units[picks[0].actor].spec.braveEffects ?? []) this.applyEffect(e, picks[0].actor, picks[0].actor, false)
     }
     let nps = 0
+    let wiped = false
+    let halted = false
+    // 全体攻撃の前と宝具の後に生死を確かめ、場に敵がいなければ残りのカードは出ない
+    const halt = () => (halted ||= !this.aliveEnemies().length)
+    const isAoe = (actor: number, card: AttackCard) => !!this.units[actor].spec.aoeCards?.[card] || (card === 'extra' && this.units[actor].buffs.some((b) => b.buffType === 'overwriteSvtCardType' && b.value === 104 && b.until >= this.ctx.turn && b.count !== 0))
+    const run = (rec: Omit<CommandRecord, 'stars' | 'targets'>, attack: () => { targets: CommandRecord['targets']; oc?: number }) => {
+      if (halted) {
+        out.push({ ...rec, targets: [], stars: 0, skipped: true })
+        return
+      }
+      this.starTally = 0
+      const stars = this.stars
+      const r = attack()
+      const cleared = !wiped && [...this.enemies, ...this.reserve].every((e) => e.hp <= 0)
+      wiped ||= cleared
+      out.push({ ...rec, ...r, stars: Math.round((this.starTally + this.stars - stars) * 1000) / 1000, ...(cleared ? { cleared } : {}) })
+    }
     picks.forEach((p, i) => {
       const u = this.units[p.actor]
       if (p.card === 'np') {
-        const before = [...this.enemies, ...this.reserve].map((e) => ({ e, hp: e.hp }))
-        const rec = this.fireNp(p.actor, nps++)
-        out.push({
-          card: 'np',
-          actor: p.actor,
-          crit: false,
-          oc: rec?.oc,
-          targets: before.filter((b) => b.e.hp !== b.hp).map((b) => ({ enemy: b.e, hp: b.hp, damage: b.hp - b.e.hp })),
+        if (this.npOf(u).aoe) halt()
+        run({ card: 'np', actor: p.actor, crit: false }, () => {
+          const before = [...this.enemies, ...this.reserve].map((e) => ({ e, hp: e.hp }))
+          const rec = this.fireNp(p.actor, nps++)
+          return { oc: rec?.oc, targets: before.filter((b) => b.e.hp !== b.hp).map((b) => ({ enemy: b.e, hp: b.hp, damage: b.hp - b.e.hp })) }
         })
+        halt()
         return
       }
-      this.addBp(u, 3)
       const card = typeOf(p)
-      out.push({ card, actor: p.actor, crit: !!p.crit, targets: hit(p.actor, { card, position: i, crit: !!p.crit, flatAdd: flat(u, card) }, p.mod) })
+      if (isAoe(p.actor, card)) halt()
+      run({ card, actor: p.actor, crit: !!p.crit }, () => {
+        this.addBp(u, 3)
+        return { targets: hit(p.actor, { card, position: i, crit: !!p.crit, flatAdd: flat(u, card) }, p.mod) }
+      })
     })
     if (brave) {
       const a = picks[0].actor
-      out.push({ card: 'extra', actor: a, crit: false, targets: hit(a, { card: 'extra', position: 0, crit: false, extraRate: same ? 3500 : 2000 }) })
+      if (isAoe(a, 'extra')) halt()
+      run({ card: 'extra', actor: a, crit: false }, () => ({ targets: hit(a, { card: 'extra', position: 0, crit: false, extraRate: same ? 3500 : 2000 }) }))
     }
     // アーツチェイン：カードを出した騎の NP ゲージ +20%
     if (same === 'arts') for (const i of new Set(picks.map((p) => p.actor))) this.units[i].gauge = clamp(this.units[i].gauge + 2000, 0, gaugeMax(this.units[i]))

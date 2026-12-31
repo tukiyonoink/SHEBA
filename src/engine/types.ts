@@ -459,4 +459,9 @@ export interface SimOptions {
   allowBenchSkills?: boolean
   /** スターを計算する（クリティカルはスターが 50 個以上あるターンだけ）。省略 = 計算しない（allowCrit ならスター 50 以上を前提） */
   allowStar?: boolean
+  /**
+   * 攻撃で出るスターの数え方（クエスト計算）。sure = 確定（hit ごとに切り捨て）、expected = 期待値（小数のまま）、max = 最大（hit ごとに切り上げ）。
+   * 未指定（探索）は、攻撃 1 回・敵 1 体ごとに期待値を切り捨てる
+   */
+  starMode?: 'sure' | 'expected' | 'max'
 }

@@ -4,6 +4,7 @@ import { latestSkills } from '../engine/parse'
 import type { NiceNP, NiceServant, NiceSkill } from '../data/atlasTypes'
 import type { ServantEntry } from '../store'
 import { ATTRIBUTE_LABEL, useAsync } from './common'
+import { servantTraitLabels } from './traitNames'
 
 const CARD_LABEL: Record<string, { label: string; cls: string }> = {
   '1': { label: 'Arts', cls: 'arts' },
@@ -52,6 +53,14 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
   const npGain = np?.npGain?.np?.[0]
   const skills = latestSkills(s.skills, s.id, entry?.skillIds)
   const appends = [...s.appendPassive].sort((a, b) => a.num - b.num)
+  const hits: [string, number[] | undefined][] = [
+    ['Quick', s.hitsDistribution['3']],
+    ['Arts', s.hitsDistribution['1']],
+    ['Buster', s.hitsDistribution['2']],
+    ['Extra', s.hitsDistribution['4']],
+    ['宝具', np?.npDistribution],
+  ]
+  const traits = servantTraitLabels(s.traits.map((t) => t.id))
   return (
     <details className="svt-info">
       <summary>詳細（ステータス・スキル・宝具）</summary>
@@ -74,6 +83,33 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
           </span>
           <span>HP {hp?.toLocaleString() ?? '-'}</span>
         </div>
+        <div className="info-block">
+          <h4>ヒット数</h4>
+          <table className="info-hits">
+            <tbody>
+              <tr>
+                {hits.map(([l]) => (
+                  <th key={l}>{l}</th>
+                ))}
+              </tr>
+              <tr>
+                {hits.map(([l, h]) => (
+                  <td key={l}>{h?.length ?? '-'}</td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div className="info-stats">
+          <span>スター発生率 {s.starGen !== undefined ? `${s.starGen / 10}%` : '-'}</span>
+          <span>スター集中度 {s.starAbsorb ?? '-'}</span>
+        </div>
+        {traits.length > 0 && (
+          <div className="info-block">
+            <h4>特性</h4>
+            <div className="info-detail">{traits.join('・')}</div>
+          </div>
+        )}
         {np && (
           <div className="info-block">
             <h4>宝具</h4>

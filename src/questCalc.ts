@@ -1,5 +1,5 @@
 // 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
-import { Battle } from './engine/battle'
+import { Battle, STAR_CRIT } from './engine/battle'
 import { CARD_TRAIT, MAGIC_BULLET } from './engine/types'
 import type { ActiveBuff } from './engine/battle'
 import type { CommandPick, CommandRecord, EnemyState } from './engine/battle'
@@ -155,7 +155,7 @@ export interface QcTurnResult {
   /** skills / cards と同じ並び。実行できなければ理由 */
   skillErrors: (string | null)[]
   cardErrors: (string | null)[]
-  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; targets: { index: number; hp: number; damage: number }[] }[]
+  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; stars: number; cleared?: boolean; skipped?: boolean; targets: { index: number; hp: number; damage: number }[] }[]
   cleared: boolean
 }
 
@@ -168,6 +168,8 @@ export function runQuestCalc(
   turns: QcTurn[],
   /** NP ゲージが足りなくても宝具を撃てる（OC は足りないぶん 1 段階目から） */
   ignoreNp = false,
+  /** スターが 50 個以上（端数切り捨て）のターンは、指定の無い通常カードをクリティカルにする */
+  autoCrit = false,
 ): QcTurnResult[] {
   const battle = new Battle(
     {
@@ -283,7 +285,8 @@ export function runQuestCalc(
       } else if (picks.filter((p) => p.actor === i && p.card === c.card).length >= u.spec.cards.filter((x) => x === c.card).length) {
         return 'デッキの枚数を超えている'
       }
-      picks.push({ actor: i, card: c.card, crit: c.crit, mod: c.card === 'np' ? undefined : c.mod })
+      const crit = c.card === 'np' ? false : (c.crit ?? (autoCrit && battle.stars >= STAR_CRIT))
+      picks.push({ actor: i, card: c.card, crit, mod: c.card === 'np' ? undefined : c.mod })
       return null
     })
     const attacks = battle.commandChain(picks).map((r) => ({
@@ -291,6 +294,9 @@ export function runQuestCalc(
       actor: uid(r.actor),
       crit: r.crit,
       oc: r.oc,
+      stars: r.stars,
+      cleared: r.cleared,
+      skipped: r.skipped,
       targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage })),
     }))
     const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))

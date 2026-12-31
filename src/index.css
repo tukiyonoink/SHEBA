@@ -530,6 +530,13 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 .qc-step button { margin-left: auto; padding: 0 6px; }
 .qc-step.bad { border-color: var(--danger); }
 .qc-step.ex { cursor: default; }
+.qc-step.dim { opacity: 0.4; }
+.qc-stars { color: var(--muted); }
+.qc-wipe { color: var(--danger); font-weight: bold; }
+.qc-next { text-align: center; font-size: 0.75rem; font-weight: bold; color: var(--accent); border-top: 1px dashed var(--accent); padding-top: 2px; }
+.info-hits { border-collapse: collapse; text-align: center; font-size: 12px; }
+.info-hits th, .info-hits td { border: 1px solid var(--line); padding: 2px 8px; }
+.info-hits th { color: var(--muted); font-weight: normal; }
 .qc-step.qc-over { outline: 2px dashed var(--accent); }
 .qc-no { color: var(--muted); min-width: 1.2em; }
 /* PC：左から敵・手順・編成の操作、右に各騎の詳細。本文の幅（1080px）より外へ広げる */

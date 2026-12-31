@@ -103,6 +103,8 @@ export interface NiceServant {
   lvMax: number
   /** スター発生率（千分率。101 = 10.1%） */
   starGen?: number
+  /** スター集中度 */
+  starAbsorb?: number
   /** 編成コスト */
   cost: number
   skills: NiceSkill[]

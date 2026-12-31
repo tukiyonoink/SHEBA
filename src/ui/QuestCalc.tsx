@@ -1,5 +1,5 @@
 // 手動のクエスト計算：選んでいるクエストの全 Wave を並べて、スキル（順番・対象）とカード 3 枚を手で組み、敵の残り HP をその場で見る。
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { getCommandCodes, getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../data/atlas'
@@ -129,6 +129,12 @@ interface Saved {
   extended?: boolean
   /** ほかのターンで使った（CT中の）スキルを押したとき：このターンで使い直す（既定）・取り消す・使った Wave の枠でだけ取り消す */
   reuse?: 'move' | 'undo' | 'undoSameWave'
+  /** スター発生の数え方（既定は期待値） */
+  starMode?: 'sure' | 'expected' | 'max'
+  /** スターが 50 個以上なら手順の通常カードをクリティカルにする（既定 ON） */
+  autoCrit?: boolean
+  /** カードの説明チップにヒット数を出す（既定 ON） */
+  hitTip?: boolean
   /** 手順の全体宝具に、敵全体の合計ダメージも出す（既定 ON） */
   showAoeTotal?: boolean
   /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
@@ -317,6 +323,7 @@ function QuestCalcTab({
     allowPunch: false,
     allowCrit: true,
     allowStar: true,
+    starMode: saved.starMode ?? 'expected',
     allowInstantDeath: true,
     allowSupportSwapIn: true,
     allowBenchSkills: !!saved.extended,
@@ -326,9 +333,9 @@ function QuestCalcTab({
 
   const results = useMemo(() => {
     if (!q || !members?.length || !base.data) return null
-    return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), withMods(turns), saved.ignoreNp)
+    return runQuestCalc(members, mc, q, base.data.rel, calcOptions(), withMods(turns), saved.ignoreNp, saved.autoCrit !== false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit])
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, saved.autoCrit])
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -391,7 +398,7 @@ function QuestCalcTab({
     let list = turns.map((t, k) => (k === i ? withNew : t))
     const added = withNew.skills.find((s) => !before.includes(s))
     if ((saved.reuse ?? 'move') === 'move' && added && q && members && base.data) {
-      const run = (l: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(l), saved.ignoreNp)
+      const run = (l: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(l), saved.ignoreNp, saved.autoCrit !== false)
       const same = (s: QcSkill) => s.actor === actor && s.slot === slot
       const without = () => list.map((t, k) => (k === i ? { ...t, skills: t.skills.filter((s) => s !== added) } : t))
       const drop = (k: number, gone: QcSkill) => (list = list.map((t, n) => (n === k ? { ...t, skills: t.skills.filter((s) => s !== gone) } : t)))
@@ -438,6 +445,18 @@ function QuestCalcTab({
             </button>
           ))}
         </span>
+      </div>
+      <div className="row wrap">
+        <span className="muted">スター発生</span>
+        <span className="calc-seg qc-rate">
+          {([['sure', '確定'], ['expected', '期待値'], ['max', '最大']] as const).map(([v, l]) => (
+            <button key={v} className={(saved.starMode ?? 'expected') === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, starMode: v }))}>
+              {l}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="row wrap">
         <button className="danger mini" onClick={() => setTurns((t) => normalizeTurns([], q?.waves.length ?? t.length))}>
           手順をすべてクリア
         </button>
@@ -514,6 +533,8 @@ function QuestCalcTab({
             extended={!!saved.extended}
             showBuffs={saved.showBuffs !== false}
             showAoeTotal={saved.showAoeTotal !== false}
+            autoCrit={saved.autoCrit !== false}
+            hitTip={saved.hitTip !== false}
             moveUsed={(saved.reuse ?? 'move') === 'move'}
             reservedAt={(actor, slot) => {
               if (saved.reserve === false) return null
@@ -574,7 +595,7 @@ function QuestCalcTab({
           />
         ))}
       <p className="muted">
-        配られるカードは考えず、前衛の宝具と持っているカードから自由に選びます。敵の攻撃やスキルはありません。スターは数だけを表示し、クリティカルは手で指定します。
+        配られるカードは考えず、前衛の宝具と持っているカードから自由に選びます。敵の攻撃やスキルはありません。スターの配られ方（誰のカードに集まるか）は考えません。
       </p>
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}
@@ -601,6 +622,14 @@ function QuestCalcTab({
             <label className="qc-check">
               <input type="checkbox" checked={saved.showAoeTotal !== false} onChange={(ev) => setSaved((s) => ({ ...s, showAoeTotal: ev.target.checked }))} />
               全体宝具の全体ダメージも表示する
+            </label>
+            <label className="qc-check">
+              <input type="checkbox" checked={saved.autoCrit !== false} onChange={(ev) => setSaved((s) => ({ ...s, autoCrit: ev.target.checked }))} />
+              星の数が 50 以上（端数切捨て）のとき、手順のクリ殴りにチェックを入れる
+            </label>
+            <label className="qc-check">
+              <input type="checkbox" checked={saved.hitTip !== false} onChange={(ev) => setSaved((s) => ({ ...s, hitTip: ev.target.checked }))} />
+              カードの説明チップにヒット数を記載
             </label>
             <div className="qc-class-score">
               <b>クラススコア（このタブだけ追加）</b>
@@ -1299,6 +1328,9 @@ function FitLine({ className, children }: { className: string; children: ReactNo
   )
 }
 
+/** スターの数（期待値は小数 1 桁まで） */
+const starText = (n: number) => String(Math.floor(n * 10 + 1e-6) / 10)
+
 /** 宝具の範囲（手順に出す） */
 function npKind(u: UnitSpec | undefined): string {
   if (!u?.np.damaging) return '補助'
@@ -1311,6 +1343,8 @@ function TurnView({
   extended,
   showBuffs,
   showAoeTotal,
+  autoCrit,
+  hitTip,
   moveUsed,
   reservedAt,
   onUse,
@@ -1345,6 +1379,8 @@ function TurnView({
   extended: boolean
   showBuffs: boolean
   showAoeTotal: boolean
+  autoCrit: boolean
+  hitTip: boolean
   /** 使ったスキルを押すと、このターンで使い直す */
   moveUsed: boolean
   /** 後のターンで使う予定なら、その Wave の番号 */
@@ -1368,6 +1404,14 @@ function TurnView({
   onUndo: (actor: string | 'mc', slot: number) => void
 }) {
   const [choosing, setChoosing] = useState<Choosing | null>(null)
+  // 選択欄の外を押したら、やめる
+  const chooser = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!choosing) return
+    const down = (e: globalThis.PointerEvent) => !chooser.current?.contains(e.target as Node) && setChoosing(null)
+    document.addEventListener('pointerdown', down, true)
+    return () => document.removeEventListener('pointerdown', down, true)
+  }, [choosing])
   /** カードの右クリックメニュー：その騎のその札（uid・色・何枚目）のコマンドコード・カード強化 */
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; uid: string; card: CardType; k: number; filter: string } | null>(null)
   useEffect(() => {
@@ -1542,6 +1586,15 @@ function TurnView({
     const parts = [codeName(uid, card, k), ...BOOSTS.filter(([f]) => st[f]).map(([f, l]) => `${l}+${st[f]}`)].filter(Boolean)
     return parts.join('／')
   }
+  /** その札のヒット数（説明チップの 1 行） */
+  const hitText = (uid: string, card: QcCard['card'] | 'extra') => {
+    const u = specOf(uid)
+    if (!hitTip || !u) return undefined
+    const hits = card === 'np' ? (u.np.damaging ? u.np.hits : undefined) : card === 'extra' ? (u.exHits ?? [100]) : u.cardHits[r.cardAs[uid] ?? card]
+    return hits && `${hits.length}ヒット`
+  }
+  const tip = (...parts: (string | undefined)[]) => parts.filter(Boolean).join('\n') || undefined
+  const removeCard = (i: number) => onChange((t) => ({ ...t, cards: t.cards.filter((_, k) => k !== i) }))
   const addCard = (c: QcCard) => onChange((t) => (t.cards.length >= 3 ? t : { ...t, cards: [...t.cards, c] }))
   const cardButtons = (uid: string) => {
     const u = specOf(uid)!
@@ -1558,11 +1611,12 @@ function TurnView({
     return (
       <span className="qc-deck">
         <button
-          className={`qc-card np ${u.np.card}`}
+          className={`qc-card np ${u.np.card} ${used('np') ? 'used' : ''}`}
           aria-label={`宝具${CARD_NAME[u.np.card]}`}
-          data-tip={u.np.tip}
-          disabled={full || (!ignoreNp && r.gauges[uid] < 10000) || used('np') > 0}
-          onClick={() => addCard({ actor: uid, card: 'np' })}
+          data-tip={tip(u.np.tip, hitText(uid, 'np'))}
+          aria-pressed={used('np') > 0}
+          disabled={!used('np') && (full || (!ignoreNp && r.gauges[uid] < 10000))}
+          onClick={() => (used('np') ? removeCard(turn.cards.findIndex((c) => c.actor === uid && c.card === 'np')) : addCard({ actor: uid, card: 'np' }))}
           onContextMenu={(ev) => ev.preventDefault()}
         >
           宝
@@ -1571,9 +1625,10 @@ function TurnView({
           <button
             key={`${card}${k}`}
             className={`qc-card ${r.cardAs[uid] ?? card} ${taken(card).has(k) ? 'used' : ''} ${hasSetting(uid, card, k) ? 'has-code' : ''}`}
-            data-tip={settingTip(uid, card, k)}
-            disabled={full || taken(card).has(k)}
-            onClick={() => addCard({ actor: uid, card, k })}
+            data-tip={tip(hitText(uid, card), settingTip(uid, card, k))}
+            aria-pressed={taken(card).has(k)}
+            disabled={!taken(card).has(k) && full}
+            onClick={() => (taken(card).has(k) ? removeCard(turn.cards.findIndex((c, i) => c.actor === uid && c.card === card && ks[i] === k)) : addCard({ actor: uid, card, k }))}
             onContextMenu={(ev) => openCardMenu(ev, uid, card, k)}
           >
             {CARD_NAME[r.cardAs[uid] ?? card]}
@@ -1591,6 +1646,19 @@ function TurnView({
     attack: r.cardErrors[i] || r.skipped ? undefined : r.attacks[r.cardErrors.slice(0, i).filter((e) => !e).length],
   }))
   const extra = r.attacks.find((a) => a.card === 'extra')
+  const autoOn = autoCrit && r.stars >= 50
+  /** ここから先のカードは出ない（敵がいない） */
+  const stop = picked.findIndex((p) => p.attack?.skipped)
+  /** そのカードで出るスターと、全滅させたときの一言 */
+  const outcome = (a: QcTurnResult['attacks'][number] | undefined, attacks: boolean) =>
+    a &&
+    !a.skipped && (
+      <>
+        {attacks && <small className="qc-stars">★+{starText(a.stars)}</small>}
+        {a.cleared && <small className="qc-wipe">全エネミー撃破</small>}
+      </>
+    )
+  const nextTurn = <div className="qc-next">次ターンへ</div>
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
   /** 宝具は敵 1 体へのダメージ（全体宝具は狙っている敵）。全体宝具は合計も添える */
   const npDamage = (a: QcTurnResult['attacks'][number]) => {
@@ -1670,7 +1738,9 @@ function TurnView({
       {picked.map((p, i) => {
         const color = p.c.card === 'np' ? (specOf(p.c.actor)?.np.card ?? 'arts') : (r.cardAs[p.c.actor] ?? p.c.card)
         return (
-          <div key={`c${i}`} {...sortCards.item(i, `qc-step card ${color}`)} onContextMenu={(ev) => (p.c.card === 'np' ? ev.preventDefault() : openCardMenu(ev, p.c.actor, p.c.card as CardType, ks[i]))} data-tip={p.c.card === 'np' ? undefined : settingTip(p.c.actor, p.c.card as CardType, ks[i]) ?? '右クリックでコマンドコード・カード強化'}>
+          <Fragment key={`c${i}`}>
+          {i === stop && nextTurn}
+          <div {...sortCards.item(i, `qc-step card ${color} ${p.attack?.skipped ? 'dim' : ''}`)} onContextMenu={(ev) => (p.c.card === 'np' ? ev.preventDefault() : openCardMenu(ev, p.c.actor, p.c.card as CardType, ks[i]))} data-tip={tip(hitText(p.c.actor, p.c.card), p.c.card === 'np' ? undefined : (settingTip(p.c.actor, p.c.card as CardType, ks[i]) ?? '右クリックでコマンドコード・カード強化'))}>
             <span className="qc-no">{turn.skills.length + i + 1}</span>
             {face(p.c.actor, 28)}
             <b>
@@ -1679,13 +1749,14 @@ function TurnView({
               {CARD_NAME[color as 'arts']}
               {p.attack?.oc ? ` OC${p.attack.oc * 100}%` : ''}
             </b>
-            {p.attack && (p.c.card === 'np' ? npDamage(p.attack) : <span>{total(p.attack)}</span>)}
+            {p.attack && !p.attack.skipped && (p.c.card === 'np' ? npDamage(p.attack) : <span>{total(p.attack)}</span>)}
+            {outcome(p.attack, p.c.card !== 'np' || !!specOf(p.c.actor)?.np.damaging)}
             {p.c.card !== 'np' && codeMark(p.c.actor, p.c.card as CardType, ks[i], 24)}
             {p.c.card !== 'np' && (
               <label>
                 <input
                   type="checkbox"
-                  checked={!!p.c.crit}
+                  checked={p.c.crit ?? autoOn}
                   onChange={(ev) => onChange((t) => ({ ...t, cards: t.cards.map((x, k) => (k === i ? { ...x, crit: ev.target.checked } : x)) }))}
                 />
                 クリ
@@ -1696,15 +1767,20 @@ function TurnView({
             </button>
             {p.error && <small className="error">{p.error}</small>}
           </div>
+          </Fragment>
         )
       })}
       {extra && (
-        <div className="qc-step card ex">
-          <span className="qc-no">{turn.skills.length + picked.length + 1}</span>
-          {face(extra.actor, 28)}
-          <b>EX</b>
-          <span>{total(extra)}</span>
-        </div>
+        <>
+          {extra.skipped && stop < 0 && nextTurn}
+          <div className={`qc-step card ex ${extra.skipped ? 'dim' : ''}`} data-tip={hitText(extra.actor, 'extra')}>
+            <span className="qc-no">{turn.skills.length + picked.length + 1}</span>
+            {face(extra.actor, 28)}
+            <b>EX</b>
+            {!extra.skipped && <span>{total(extra)}</span>}
+            {outcome(extra, true)}
+          </div>
+        </>
       )}
     </div>
   )
@@ -1858,7 +1934,7 @@ function TurnView({
               このターンを削除
             </button>
           )}
-          <small className="muted">★{r.stars}</small>
+          <small className="muted">★{starText(r.stars)}</small>
         </span>
       </h4>
 
@@ -1908,7 +1984,7 @@ function TurnView({
             )
           })}
         {choosing && (
-          <div className="qc-choose">
+          <div className="qc-choose" ref={chooser}>
             <div className="qc-row">
               <small>
                 {skillOf(choosing.actor, choosing.slot)?.name}：{choosing.choice ? '効果を選ぶ' : choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
