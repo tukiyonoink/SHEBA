@@ -17,7 +17,6 @@ export function StepList({
   face,
   mcIcon,
   autoCrit,
-  showAoeTotal,
   wide,
   enemyCount,
   enemyArea,
@@ -34,7 +33,6 @@ export function StepList({
   face: (uid: string, size?: number) => ReactNode
   mcIcon?: string
   autoCrit: AutoCrit
-  showAoeTotal: boolean
   /** PC：敵の欄を左の列に、手順を右の列に並べる（狭い画面は敵の下に手順） */
   wide: boolean
   enemyCount: number
@@ -59,7 +57,6 @@ export function StepList({
   const autoOn = autoCritOn(autoCrit, r.stars)
   /** ここから先のカードは出ない（敵がいない） */
   const stop = picked.findIndex((p) => p.attack?.skipped)
-  const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
   /** 攻撃した敵の下に、ダメージ・スター・NP をカードの色の枠で出す（敵の欄と同じ並び）。全体攻撃は全員を 1 つの枠で囲む */
   const hits = (a: QcTurnResult['attacks'][number] | undefined, row: number, color: string, aoe: boolean) => {
     if (!a || a.skipped || !a.targets.length) return null
@@ -84,8 +81,9 @@ export function StepList({
       <div className="qc-enemies qc-hits" style={{ gridRow: row }}>
         {aoe ? (
           <div className={`qc-hitbox aoe ${color}`} style={{ gridColumn: `1 / span ${Math.min(3, enemyCount)}` }}>
-            {showAoeTotal && <strong className="qc-total">{total(a)}</strong>}
-            <div className="qc-enemies">{cells(false)}</div>
+            <div className="qc-enemies" style={{ gridTemplateColumns: `repeat(${Math.min(3, enemyCount)}, minmax(0, 1fr))` }}>
+              {cells(false)}
+            </div>
           </div>
         ) : (
           cells(true)

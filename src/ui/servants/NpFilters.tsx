@@ -11,11 +11,12 @@ export const NO_NP_FILTER: NpFilter = { cards: [], targets: [] }
 export const matchesNp = (s: BasicServant, f: NpFilter) =>
   (!f.cards.length || (!!s.npCard && f.cards.includes(s.npCard))) && (!f.targets.length || (!!s.npTarget && f.targets.includes(s.npTarget)))
 
-export function NpFilters({ value, onChange }: { value: NpFilter; onChange: (v: NpFilter) => void }) {
+export function NpFilters({ value, onChange, single }: { value: NpFilter; onChange: (v: NpFilter) => void; single?: boolean }) {
   return (
     <div className="row wrap np-filters">
       <span className="muted">宝具</span>
       <FilterChips
+        single={single}
         options={[
           ['buster', <span className="c-b">Buster</span>],
           ['arts', <span className="c-a">Arts</span>],
@@ -25,6 +26,7 @@ export function NpFilters({ value, onChange }: { value: NpFilter; onChange: (v: 
         onChange={(cards) => onChange({ ...value, cards })}
       />
       <FilterChips
+        single={single}
         options={[
           ['all', '全体'],
           ['one', '単体'],

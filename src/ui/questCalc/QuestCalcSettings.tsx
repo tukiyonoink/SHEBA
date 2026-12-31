@@ -4,7 +4,7 @@ import { openSquares, squareKey } from '../../state/classScore'
 import type { AppState } from '../../state/store'
 import { ClassScoreBoards } from '../master/ClassScore'
 import { Modal } from '../shared/Modal'
-import type { GlobalSettings } from './global'
+import { RATES, STAR_MODES, type GlobalSettings } from './global'
 import { DEFAULT_FIELD_LIMIT, type Saved } from './saved'
 
 export function QuestCalcSettings({
@@ -27,6 +27,41 @@ export function QuestCalcSettings({
   return (
     <Modal title="クエスト計算設定" onClose={onClose}>
       <h3 className="qc-setting-head">全タブ共通設定</h3>
+      {/* 既定を変えたら、開いているタブの選択は外して新しい既定に合わせる */}
+      <fieldset className="qc-radios">
+        <legend>乱数の既定</legend>
+        {RATES.map(([v, l]) => (
+          <label key={v} className="qc-check">
+            <input
+              type="radio"
+              name="qc-rate"
+              checked={global.rate === v}
+              onChange={() => {
+                setGlobal({ rate: v })
+                setSaved((s) => ({ ...s, rate: undefined }))
+              }}
+            />
+            {l}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="qc-radios">
+        <legend>スター発生率の既定</legend>
+        {STAR_MODES.map(([v, l]) => (
+          <label key={v} className="qc-check">
+            <input
+              type="radio"
+              name="qc-star"
+              checked={global.starMode === v}
+              onChange={() => {
+                setGlobal({ starMode: v })
+                setSaved((s) => ({ ...s, starMode: undefined }))
+              }}
+            />
+            {l}
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="qc-radios">
         <legend>説明の表示</legend>
         {([['now', '即'], ['slow', '少し遅れて'], ['off', 'なし']] as const).map(([v, l]) => (
@@ -36,10 +71,6 @@ export function QuestCalcSettings({
           </label>
         ))}
       </fieldset>
-      <label className="qc-check">
-        <input type="checkbox" checked={global.showAoeTotal} onChange={(ev) => setGlobal({ showAoeTotal: ev.target.checked })} />
-        全体宝具の全体ダメージも表示する
-      </label>
       <label className="qc-check">
         <input type="checkbox" checked={global.hitTip} onChange={(ev) => setGlobal({ hitTip: ev.target.checked })} />
         カードの説明チップにヒット数を記載

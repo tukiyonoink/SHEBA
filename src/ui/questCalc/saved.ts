@@ -63,12 +63,13 @@ export interface Saved {
   supportSlot?: number
   mc: { mcId: number; level: number } | null
   turns: QcTurn[]
-  rate: number
+  /** 乱数（無ければ全タブ共通の既定） */
+  rate?: number
   /** NP が足りなくても宝具を撃てる */
   ignoreNp: boolean
   /** 拡張モード：控えも含めた 6 騎のスキルを使える（既定 OFF） */
   extended?: boolean
-  /** スター発生の数え方（既定は期待値） */
+  /** スター発生率の数え方（無ければ全タブ共通の既定） */
   starMode?: 'sure' | 'expected' | 'max'
   /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
   classExtra?: number[]
@@ -84,7 +85,7 @@ export const supportSlotOf = (s: Pick<Saved, 'supportSlot'>) => s.supportSlot ??
 export const swappedSupport = (f: number, a: number, b: number) => (f === a ? b : f === b ? a : f)
 export const bySlot = (list: SavedMember[]) => [...list].sort((a, b) => a.slot - b.slot)
 export const CARD_NAME = { np: '宝具', buster: 'B', arts: 'A', quick: 'Q', extra: 'EX' } as const
-export const emptySaved = (): Saved => ({ quest: '', members: [], mc: null, turns: [], rate: 0.9, ignoreNp: true })
+export const emptySaved = (): Saved => ({ quest: '', members: [], mc: null, turns: [], ignoreNp: true })
 
 /** どの wave にも 1 ターン以上ある、wave 順の手順にする */
 export function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {

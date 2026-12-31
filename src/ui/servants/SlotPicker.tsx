@@ -51,7 +51,7 @@ export function SlotPicker({
   /** 枠の下の概念礼装と、「概念礼装を選ぶ」タブの中身 */
   ce: {
     slots: ({ face?: string; name: string } | null)[]
-    body: (slot: number, picked: () => void) => ReactNode
+    body: (slot: number, picked: () => void, filter: { single: boolean; above: ReactNode }) => ReactNode
     onRemove: (slot: number) => void
   }
   initialTab?: 'svt' | 'ce'
@@ -108,9 +108,35 @@ export function SlotPicker({
       .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
 
+  /** 絞り込みのボタンを 1 つだけ選ぶか、いくつも選ぶか */
+  const [multi, setMulti] = useKept('slot:multi', false)
+  const changeMulti = (v: boolean) => {
+    setMulti(v)
+    if (v) return
+    setRarities((x) => x.slice(0, 1))
+    setClasses((x) => x.slice(0, 1))
+    setNp((x) => ({ cards: x.cards.slice(0, 1), targets: x.targets.slice(0, 1) }))
+  }
+  const selectMode = (
+    <div className="row wrap slot-mode slot-select" role="radiogroup" aria-label="絞り込みの項目">
+      <span className="muted">項目</span>
+      {([[false, '単一選択'], [true, '複数選択']] as const).map(([v, l]) => (
+        <label key={l}>
+          <input type="radio" name="slot-select" checked={multi === v} onChange={() => changeMulti(v)} />
+          {l}
+        </label>
+      ))}
+    </div>
+  )
+  /** 自分の騎は同じサーヴァントを 2 騎入れられない（サポートは自由）。入っている枠を返す */
+  const ownSlot = (svtId: number) => slots.findIndex((m, i) => i !== supportSlot && m?.svtId === svtId)
+  const targetOf = (it: Item, to: number) => (it.source === 'supports' && supportSlot >= 0 ? supportSlot : to)
+
   /** 枠に入れる（サポート候補はサポート枠へ）。一括のときは、次に後ろの空き枠（無ければ前の空き枠）へ進む */
   const put = (to: number, it: Item) => {
-    const slot = it.source === 'supports' && supportSlot >= 0 ? supportSlot : to
+    const slot = targetOf(it, to)
+    const own = ownSlot(it.b.id)
+    if (slot !== supportSlot && own >= 0 && own !== slot) return
     onPick(slot, it.b, it.source, it.entry)
     if (mode === 'one') return onClose()
     const free = (i: number) => i !== slot && !slots[i]
@@ -127,16 +153,26 @@ export function SlotPicker({
     } else if (held.current) put(to, held.current)
   })
 
+  /** 一覧を押した：編成に入っている騎は外す（サポート枠を選んでいるときは、サポートとして入れる） */
+  const tap = (it: Item) => {
+    const own = ownSlot(it.b.id)
+    if (own >= 0 && targetOf(it, active) !== supportSlot) {
+      onRemove(own)
+      setActive(own)
+    } else put(active, it)
+  }
+
   const tile = (it: Item) => (
     <button
       key={it.key}
-      className="svt-tile on picker-tile party-member"
+      className={`svt-tile on picker-tile party-member ${it.source !== 'supports' && ownSlot(it.b.id) >= 0 ? 'chosen' : ''}`}
+      aria-pressed={it.source !== 'supports' && ownSlot(it.b.id) >= 0}
       title={`No.${it.b.collectionNo} ${it.b.name}（${CLASS_LABEL[it.b.className] ?? it.b.className}）`}
       onPointerDown={(ev) => {
         held.current = it
         start(ev, it.b.id, null, it.b.face)
       }}
-      onClick={() => !moved() && put(active, it)}
+      onClick={() => !moved() && tap(it)}
     >
       <Face src={it.b.face} size={52} />
       {it.entry && <span className="np-badge">宝{it.entry.npLevel}</span>}
@@ -267,7 +303,7 @@ export function SlotPicker({
         </div>
         {tab === 'ce' ? (
           slots[ceSlot] ? (
-            ce.body(ceSlot, cePicked)
+            ce.body(ceSlot, cePicked, { single: !multi, above: selectMode })
           ) : (
             <div className="svt-grid-wrap">
               <p className="muted">先にサーヴァントを選んでください。</p>
@@ -299,13 +335,14 @@ export function SlotPicker({
               ))}
             </div>
           )}
+          {selectMode}
           <div className="row wrap">
-            <FilterChips options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
+            <FilterChips single={!multi} options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
           </div>
           <div className="picker-classes">
-            <FilterChips options={CLASS_ORDER.map((c) => [c, <ClassIcon className={c} />])} value={classes} onChange={setClasses} />
+            <FilterChips single={!multi} options={CLASS_ORDER.map((c) => [c, <ClassIcon className={c} />])} value={classes} onChange={setClasses} />
           </div>
-          <NpFilters value={np} onChange={setNp} />
+          <NpFilters single={!multi} value={np} onChange={setNp} />
           <div className="row wrap">
             <input placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>

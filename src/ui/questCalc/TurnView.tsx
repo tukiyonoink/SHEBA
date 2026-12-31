@@ -24,7 +24,7 @@ import { useRowAnimation } from './useRowAnimation'
 const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
-  wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
+  wide, ignoreNp, extended, showBuffs, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, supportSlot, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
 }: {
   codes: CommandCodeSummary[]
   /** 騎の札ごとのコマンドコード・カード強化を変える（null で消す） */
@@ -36,7 +36,6 @@ export function TurnView({
   /** 控えのスキルも使える */
   extended: boolean
   showBuffs: boolean
-  showAoeTotal: boolean
   autoCrit: AutoCrit
   hitTip: boolean
   /** 後のターンで使う予定なら、その Wave の番号 */
@@ -53,6 +52,8 @@ export function TurnView({
   saved: SavedMember[]
   mcSkills: SkillSpec[]
   mcIcon?: string
+  /** サポート枠の番号 */
+  supportSlot: number
   onChange: (fn: (t: QcTurn) => QcTurn) => void
   onAdd: () => void
   onRemove: () => void
@@ -82,6 +83,16 @@ export function TurnView({
   /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
+  /** 手順と各ターンの顔。サポートには編成の枠と同じ「サポ」を付ける */
+  const markedFace = (uid: string, size = 28) =>
+    saved.find((s) => s.entry.uid === uid)?.slot === supportSlot ? (
+      <span className="qc-sp">
+        {face(uid, size)}
+        <span className="tag">サポ</span>
+      </span>
+    ) : (
+      face(uid, size)
+    )
   const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? (slot === SEAL_SLOT ? SEAL : mcSkills[slot]) : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
@@ -156,10 +167,9 @@ export function TurnView({
       info={info}
       specOf={specOf}
       skillOf={skillOf}
-      face={face}
+      face={markedFace}
       mcIcon={mcIcon}
       autoCrit={autoCrit}
-      showAoeTotal={showAoeTotal}
       wide={wide}
       enemyCount={enemies.length}
       enemyArea={
@@ -210,7 +220,7 @@ export function TurnView({
             return (
               <div key={uid} className="qc-column">
                 <span className="qc-owner qc-manual-target" data-tip="右クリックでバフ・デバフを手動で追加（このターンのみ）" {...manualHandlers(uid)}>
-                  {face(uid, 36)}
+                  {markedFace(uid, 36)}
                 </span>
                 <span className={`qc-np oc${Math.min(3, Math.floor(r.gauges[uid] / 10000))}`} role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[uid] / 100)} aria-valuemax={300}>
                   <i style={{ width: `${Math.min(100, r.gauges[uid] / 100)}%` }} />
@@ -246,7 +256,7 @@ export function TurnView({
               return (
                 <div key={m.uid} className="qc-column qc-bench">
                   <span className="qc-owner qc-manual-target" {...manualHandlers(m.uid)}>
-                    {face(m.uid, 36)}
+                    {markedFace(m.uid, 36)}
                     <small className="muted">{dead ? '戦闘不能' : '控え'}</small>
                   </span>
                   <span className="qc-np" role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[m.uid] / 100)} aria-valuemax={300}>
@@ -263,7 +273,7 @@ export function TurnView({
               choosing={choosing}
               skill={skillOf(choosing.actor, choosing.slot)}
               front={r.front}
-              subs={subs}
+              subs={subs.filter((m) => !r.dead.includes(m.uid))}
               targets={choosing.before && choosing.actor !== 'mc' ? frontBefore(choosing.actor) : r.front}
               face={face}
               onChange={setChoosing}
@@ -280,7 +290,7 @@ export function TurnView({
           return (
             <div key={out} className="qc-out">
               <small className="muted">交代前</small>
-              {face(out!, 28)}
+              {markedFace(out!, 28)}
               <span className="qc-skills">{specOf(out!)!.skills.map((sk, k) => skillButton(out!, k, sk, r.cooldowns[out!][k], entry?.skills[k] === 0, true))}</span>
             </div>
           )

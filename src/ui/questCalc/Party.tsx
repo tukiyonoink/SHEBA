@@ -52,16 +52,18 @@ export function Party({
 }) {
   const [open, setOpen] = useState<string | null>(null)
   /** 編成を選ぶポップアップ（開いたときに選んでいる枠とタブ） */
-  const [picking, setPicking] = useState<{ slot: number; tab: 'svt' | 'ce' } | null>(null)
+  const [picking, setPicking] = useState<{ slot: number; tab: 'svt' | 'ce'; bulk: boolean } | null>(null)
   /** 選び方：one = 1 騎選んだら閉じる、all = 続けて次の枠を選ぶ */
   const [pickMode, setPickMode] = useState<'one' | 'all'>('one')
+  /** 前衛に空きがあるうちは、いつも一括編成（開いたときに決め、閉じるまで変えない） */
+  const bulkOnly = alwaysBulk || [0, 1, 2].some((i) => !saved.members.some((m) => m.slot === i))
   const pickOne = (slot: number, tab: 'svt' | 'ce' = 'svt') => {
     setPickMode('one')
-    setPicking({ slot, tab })
+    setPicking({ slot, tab, bulk: bulkOnly })
   }
   const pickAll = () => {
     setPickMode('all')
-    setPicking({ slot: [...SLOT_LABEL.keys()].find((i) => !saved.members.some((m) => m.slot === i)) ?? 0, tab: 'svt' })
+    setPicking({ slot: [...SLOT_LABEL.keys()].find((i) => !saved.members.some((m) => m.slot === i)) ?? 0, tab: 'svt', bulk: bulkOnly })
   }
   const [mcPicking, setMcPicking] = useState(false)
   const supportSlot = supportSlotOf(saved)
@@ -163,7 +165,7 @@ export function Party({
   return (
     <>
       <div className="qc-party-row">
-      {!alwaysBulk && (
+      {!bulkOnly && (
         <button className="qc-bulk" onClick={pickAll}>
           一括
           <br />
@@ -287,8 +289,8 @@ export function Party({
         <SlotPicker
           initial={picking.slot}
           initialTab={picking.tab}
-          mode={alwaysBulk ? 'all' : pickMode}
-          onMode={alwaysBulk ? undefined : setPickMode}
+          mode={picking.bulk ? 'all' : pickMode}
+          onMode={picking.bulk ? undefined : setPickMode}
           ce={{
             slots: SLOT_LABEL.map((_, i) => {
               const c = saved.members.find((x) => x.slot === i)?.ce
@@ -300,7 +302,7 @@ export function Party({
               const m = saved.members.find((x) => x.slot === slot)
               if (m) removeCe(m.entry.uid)
             },
-            body: (slot, picked) => {
+            body: (slot, picked, filter) => {
               const m = saved.members.find((x) => x.slot === slot)
               if (!m) return null
               const setCe = (ce: SavedCe | null) => {
@@ -309,6 +311,7 @@ export function Party({
               }
               return (
                 <CePickerBody
+                  {...filter}
                   current={m.ce?.equipId}
                   favorites={state.favorites?.ces ?? []}
                   owned={state.ces}

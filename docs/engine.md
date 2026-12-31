@@ -44,4 +44,4 @@
 - 条件つき効果（`engine/parse/` の `functionToEffects` / `playerEffects`、`battle.ts`。テスト：`conditions.test.ts`）：敵が使うとき専用の効果（`funcTargetTeam`）は味方に付けない（敵の常時効果は逆側）。特性の条件は `types.ts` の `matchTraits`（負の ID = 持たない。`checkIndvType` 1 = 全部、4 = どれか。`overWriteTvalsList` = 組）。`EffectGate`：絆礼装の「装備時のみ」（`actIndividuality` → `act`）、クエスト・フィールドの条件（`quest`）、前の効果の成否（`TriggeredFuncPosition` → `after`）。スター〇個以上の効果（`minStars`）とスキル（`needStars`）。味方の HP は常に満タンとして、HP が減っていることが条件の効果は付けない。**未対応**：HP が条件のスキル使用（マンドリカルド等。使える扱い）、紅閻魔のポイント条件、アショカ王の場の数の条件、礼装「夢の生まれる街」のレア度条件、「フィールドにいる間」の礼装効果は入れ替えに追従しない。
 - 未対応：自滅による入れ替え、敵の能動スキル・ガッツ、NP の代わりにクリティカルで倒す編成の探索。
 - イベント特攻（サーヴァント）：Atlas の `extraPassive` のうち、クエストの条件（`funcquestTvals`）があって戦闘に関係するものを同梱し（`slim.ts`、`CACHE_VERSION` 38）、`unit.ts` の `eventSkills` で常時効果（`passive.kind = 'event'`）にする。同じ枠（`num`）・同じ条件の段階は `priority` がいちばん上の 1 つ。絆が条件の段階（絆の力・流星の絆）は、入力した絆レベルで届くもの（情報欄の「その他」に絆の欄が出る）。クエストの条件が無い期間限定の威力アップ（DL 記念・巡霊の祝祭など）は入れない。
-
+- カードを出している間（宝具を含む）に得るスター（宝具の「スター獲得」など）は、次のターンに使う（`Battle.attacking`）。テスト：`np-star.test.ts`。

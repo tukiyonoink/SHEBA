@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getEquips, type EquipSummary } from '../../data/atlas'
 import { DEFAULT_ADD, type AddDefaults, type CeDefault, type CeEntry } from '../../state/store'
 import { buildCe } from '../../engine/parse/ce'
@@ -42,7 +42,13 @@ export function CePickerBody({
   defaults = DEFAULT_ADD,
   onDefaults,
   onPickVirtual,
+  single,
+  above,
 }: {
+  /** 絞り込みのボタンを 1 つだけ選ぶ */
+  single?: boolean
+  /** 絞り込みの表の上に置くもの */
+  above?: ReactNode
   defaults?: AddDefaults
   /** 渡すと、選んだときの凸とレベルの既定を変えられる（渡さなければ完凸・最大レベル扱い） */
   onDefaults?: (d: AddDefaults) => void
@@ -66,6 +72,8 @@ export function CePickerBody({
   const [keptOwned, setFromOwned] = useKept('ce:owned', false)
   const fromOwned = keptOwned && !!owned
   const [tags, setTags] = useKept<Tag[]>('ce:tags', [])
+  const usedRarities = single ? rarities.slice(0, 1) : rarities
+  const usedTags = single ? tags.slice(0, 1) : tags
   // 礼装タブと同じく、イベント礼装・絆礼装の枠は閉じておく
   const [opened, setOpened] = useState<Set<string>>(() => new Set())
 
@@ -86,11 +94,11 @@ export function CePickerBody({
     const ownedIds = new Set(owned?.map((c) => c.equipId))
     const list = infos
       .filter((c) => (fromOwned ? ownedIds.has(c.equip.id) : !usefulOnly || c.useful || c.equip.id === current || favorites.includes(c.equip.id)))
-      .filter((c) => !rarities.length || rarities.includes(c.equip.rarity))
-      .filter((c) => !tags.length || tags.every((t) => c.tags.has(t)))
+      .filter((c) => !usedRarities.length || usedRarities.includes(c.equip.rarity))
+      .filter((c) => !usedTags.length || usedTags.every((t) => c.tags.has(t)))
       .filter((c) => !query || c.equip.name.includes(query) || String(c.equip.collectionNo) === query)
     return groupCes(list, favorites, ownedSvts ?? new Set())
-  }, [infos, q, rarities, tags, usefulOnly, fromOwned, owned, favorites, current, ownedSvts])
+  }, [infos, q, usedRarities, usedTags, usefulOnly, fromOwned, owned, favorites, current, ownedSvts])
 
   const toggleOpen = (key: string) =>
     setOpened((s) => {
@@ -184,7 +192,8 @@ export function CePickerBody({
               })}
             </div>
           )}
-          <CeFilterTable rarities={rarities} onRarities={setRarities} tags={tags} onTags={setTags} />
+          {above}
+          <CeFilterTable single={single} rarities={usedRarities} onRarities={setRarities} tags={usedTags} onTags={setTags} />
           <div className="row wrap">
             <input placeholder="礼装名または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
             {!fromOwned && (

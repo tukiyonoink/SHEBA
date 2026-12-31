@@ -55,10 +55,13 @@ export function FilterChips<T extends string | number>({
   options,
   value,
   onChange,
+  single,
 }: {
   options: [T, ReactNode][]
   value: T[]
   onChange: (v: T[]) => void
+  /** 1 つだけ選ぶ（選んでいるものを押すと外す） */
+  single?: boolean
 }) {
   return (
     <div className="chips">
@@ -68,7 +71,7 @@ export function FilterChips<T extends string | number>({
           <button
             key={String(v)}
             className={`chip ${on ? 'on' : ''}`}
-            onClick={() => onChange(on ? value.filter((x) => x !== v) : [...value, v])}
+            onClick={() => onChange(on ? value.filter((x) => x !== v) : single ? [v] : [...value, v])}
           >
             {label}
           </button>

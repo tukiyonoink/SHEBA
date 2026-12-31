@@ -101,20 +101,20 @@ export function groupCes(list: CeInfo[], favIds: number[], ownedSvts: Set<number
   return out
 }
 
-export function CeFilterTable({ rarities, onRarities, tags, onTags }: { rarities: number[]; onRarities: (v: number[]) => void; tags: Tag[]; onTags: (v: Tag[]) => void }) {
+export function CeFilterTable({ rarities, onRarities, tags, onTags, single }: { rarities: number[]; onRarities: (v: number[]) => void; tags: Tag[]; onTags: (v: Tag[]) => void; single?: boolean }) {
   return (
     <table className="filter-table">
       <tbody>
         <tr>
           <th>レア</th>
           <td>
-            <FilterChips options={[5, 4, 3, 2, 1].map((r) => [r, `★${r}`])} value={rarities} onChange={onRarities} />
+            <FilterChips single={single} options={[5, 4, 3, 2, 1].map((r) => [r, `★${r}`])} value={rarities} onChange={onRarities} />
           </td>
         </tr>
         <tr>
           <th>効果</th>
           <td>
-            <FilterChips options={TAG_LABEL} value={tags} onChange={onTags} />
+            <FilterChips single={single} options={TAG_LABEL} value={tags} onChange={onTags} />
           </td>
         </tr>
       </tbody>

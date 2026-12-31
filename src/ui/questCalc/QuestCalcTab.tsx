@@ -6,7 +6,7 @@ import type { AppState } from '../../state/store'
 import { QuestModal } from '../quest/QuestModal'
 import { QuestSelect } from '../quest/QuestSelect'
 import { Tips } from '../shared/Tips'
-import type { GlobalSettings } from './global'
+import { RATES, STAR_MODES, type GlobalSettings } from './global'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
 import { QuestCalcSettings } from './QuestCalcSettings'
@@ -36,7 +36,7 @@ export function QuestCalcTab({
       const next = fn(withQuest(state, tab))
       return { ...tab, questRef: next.quest, customWaves: next.customWaves }
     })
-  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc(saved, view, global.autoCrit)
+  const { questKey, q, base, codeList, members, mc, turns, run, results, error } = useQuestCalc({ ...saved, rate: saved.rate ?? global.rate, starMode: saved.starMode ?? global.starMode }, view, global.autoCrit)
 
   /** 追加したばかりのターン（開くアニメーションを出す） */
   const [added, setAdded] = useState<string | null>(null)
@@ -86,18 +86,18 @@ export function QuestCalcTab({
             <div className="row wrap">
               <span className="muted">乱数</span>
               <span className="calc-seg qc-rate">
-                {[[0.9, '最低 0.9'], [1, '平均 1.0'], [1.1, '最大 1.1']].map(([v, l]) => (
-                  <button key={v} className={saved.rate === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, rate: v as number }))}>
+                {RATES.map(([v, l]) => (
+                  <button key={v} className={(saved.rate ?? global.rate) === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, rate: v }))}>
                     {l}
                   </button>
                 ))}
               </span>
             </div>
             <div className="row wrap">
-              <span className="muted">スター発生</span>
+              <span className="muted">スター発生率</span>
               <span className="calc-seg qc-rate">
-                {([['sure', '確定'], ['expected', '期待値'], ['max', '最大']] as const).map(([v, l]) => (
-                  <button key={v} className={(saved.starMode ?? 'expected') === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, starMode: v }))}>
+                {STAR_MODES.map(([v, l]) => (
+                  <button key={v} className={(saved.starMode ?? global.starMode) === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, starMode: v }))}>
                     {l}
                   </button>
                 ))}
@@ -151,7 +151,6 @@ export function QuestCalcTab({
               ignoreNp={saved.ignoreNp}
               extended={!!saved.extended}
               showBuffs={global.showBuffs}
-              showAoeTotal={global.showAoeTotal}
               autoCrit={global.autoCrit}
               hitTip={global.hitTip}
               reservedAt={(actor, slot) => {
@@ -168,6 +167,7 @@ export function QuestCalcTab({
               result={r}
               members={members}
               saved={saved.members}
+              supportSlot={supportSlotOf(saved)}
               mcSkills={mc?.skills ?? []}
               mcIcon={mc?.icon}
               onChange={(fn) => setTurns((list) => list.map((t, k) => (k === i ? fn(t) : t)))}

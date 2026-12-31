@@ -151,16 +151,18 @@
 .qc-attack > .qc-foes .qc-enemies { margin: 4px 0; }
 .qc-hits { align-items: start; }
 .qc-hits > span { direction: ltr; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.qc-hits b { font-size: 0.72rem; }
-.qc-hits .qc-hitbox { box-sizing: border-box; border: 2px solid var(--line); border-radius: 6px; padding: 1px 0; }
-.qc-hitbox.buster { border-color: #d9463b; }
-.qc-hitbox.arts { border-color: #3b76d9; }
-.qc-hitbox.quick { border-color: #3ba55c; }
+.qc-hits b { font-size: 0.75rem; }
+.qc-attack .qc-step.card { min-height: 42px; box-sizing: border-box; align-self: start; }
+.qc-attack > .qc-hits { align-self: start; }
+.qc-hits .qc-hitbox { box-sizing: border-box; height: 42px; justify-content: center; border: 1px solid var(--line); border-radius: 8px; }
+.qc-hits .qc-hitbox.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
+.qc-hits .qc-hitbox.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
+.qc-hits .qc-hitbox.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
 .qc-hitbox.aoe { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.qc-hits .qc-hitbox.aoe { height: auto; min-height: 42px; }
 .qc-hitbox.aoe > .qc-enemies { align-self: stretch; }
 .qc-hitbox.aoe > .qc-enemies > span { direction: ltr; display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.qc-total { font-size: 1rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.qc-hits small { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 3px; font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
+.qc-hits small { display: flex; flex-wrap: nowrap; justify-content: center; gap: 0 3px; font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
 
 /* 右の列（騎の詳細）は幅を詰めるので、文字と星を小さめにする */
 .qc-side { font-size: 0.85rem; }
@@ -250,4 +252,19 @@
 .slot-ce > button:first-child small { display: block; line-height: 24px; font-size: 0.65rem; white-space: nowrap; }
 .slot-ce.current > button:first-child { border: 2px solid var(--accent); }
 .slot-ce .slot-remove { width: 16px; height: 16px; line-height: 13px; }
+
+/* 宝具の「全体・単体・補助」は「宝具〇」と同じ大きさ */
+.qc-card-name small { font-size: 1em; }
+
+/* このターンで使ったスキル：「使用」は上半分、CT は他の使用済みと同じ薄さ */
+.qc-skill.here .qc-resv { justify-content: flex-start; }
+.qc-skill.here .qc-ct { opacity: 0.45; }
+
+/* 手順と各ターンの顔の「サポ」（編成の枠と同じ） */
+.qc-sp { position: relative; display: inline-flex; flex: none; }
+.qc-sp > .tag { position: absolute; left: 0; top: 0; margin: 0; padding: 0 2px; font-size: 0.55rem; line-height: 1.2; background: rgba(255, 255, 255, 0.9); white-space: nowrap; pointer-events: none; }
+
+/* 編成のポップアップ：絞り込みの選び方と、編成に入っている騎 */
+.slot-mode.slot-select { margin: 0 0 6px; justify-content: flex-start; align-items: center; }
+.svt-grid .picker-tile.chosen { border: 3px solid var(--accent); background: var(--accent); }
 

@@ -25,6 +25,8 @@ const CONFUSION_TRAIT = 3052
 export class Battle {
   /** 今の攻撃で出たスター（commandChain がカードごとに数える） */
   private starTally = 0
+  /** カードを出している最中（宝具を含む）。この間に得たスターは次のターンに使う */
+  private attacking = false
   /** 今の攻撃の、敵ごとのスターと NP（commandChain のあいだだけ数える） */
   private gains?: Map<EnemyState, { stars: number; np: number }>
   /** 再使用に時間がかかるコマンドコード：札のキー → 次に発動できるターン */
@@ -425,7 +427,13 @@ export class Battle {
       return killed
     }
     if (e.kind === 'gainStar') {
-      if (this.ctx.opts.allowStar && allyTargets().length) this.stars = Math.min(99, this.stars + e.value)
+      if (this.ctx.opts.allowStar && allyTargets().length) {
+        if (!this.attacking) this.stars = Math.min(99, this.stars + e.value)
+        else {
+          this.starsNext = Math.min(99, this.starsNext + e.value)
+          this.starTally += e.value
+        }
+      }
       return allyTargets().length > 0
     }
     if (e.kind === 'shortenSkill') {
@@ -691,6 +699,14 @@ export class Battle {
   }
 
   fireNp(actor: number, chainPos: number): NpRecord | null {
+    const was = this.attacking
+    this.attacking = true
+    const rec = this.npAttack(actor, chainPos)
+    this.attacking = was
+    return rec
+  }
+
+  private npAttack(actor: number, chainPos: number): NpRecord | null {
     const u = this.units[actor]
     const t = this.ctx.turn
     const holderT = withField(u.traits, this.ctx.field)
@@ -894,6 +910,13 @@ export class Battle {
    * 同色 3 枚のチェイン、同じ騎 3 枚の Extra Attack を計算する。撃てないカードは呼ぶ側で除くこと。
    */
   commandChain(picks: CommandPick[]): CommandRecord[] {
+    this.attacking = true
+    const out = this.chain(picks)
+    this.attacking = false
+    return out
+  }
+
+  private chain(picks: CommandPick[]): CommandRecord[] {
     const out: CommandRecord[] = []
     this.codeGranted = []
     if (!picks.length) return out
