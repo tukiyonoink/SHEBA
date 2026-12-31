@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { getEffectIndex, REGION } from '../../data/atlas'
 import { EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL, type EffectRow, type EffectTarget } from '../../data/effectIndex'
 import type { AppState } from '../../state/store'
-import { CLASS_ORDER, Face, Section, useAsync, useBasicServants } from '../shared/common'
+import { CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
 import { ClassIcon, FilterChips } from './ServantGrid'
 
 const keyLabel = (key: string) =>
@@ -61,7 +61,7 @@ export function EffectTab({ state }: { state: AppState }) {
         const b = byId.get(id)
         if (!b) return []
         if (rarities.length && !rarities.includes(b.rarity)) return []
-        if (classes.length && !classes.includes(CLASS_ORDER.includes(b.className) ? b.className : 'other')) return []
+        if (classes.length && !classes.includes(classKey(b.className))) return []
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
@@ -125,7 +125,7 @@ export function EffectTab({ state }: { state: AppState }) {
                 {filterRow('レア度', <FilterChips options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />)}
                 {filterRow(
                   'クラス',
-                  <FilterChips options={[...CLASS_ORDER.map((c): [string, React.ReactNode] => [c, <ClassIcon key={c} className={c} />]), ['other', 'その他']]} value={classes} onChange={setClasses} />,
+                  <FilterChips options={CLASS_ORDER.map((c): [string, React.ReactNode] => [c, <ClassIcon key={c} className={c} />])} value={classes} onChange={setClasses} />,
                 )}
                 {filterRow('タイプ', <FilterChips options={(['buster', 'quick', 'arts'] as const).map((c) => [c, <span key={c} className={`c-${c[0]}`}>{NP_CARD_LABEL[c]}</span>])} value={cards} onChange={setCards} />)}
                 {filterRow('範囲', <FilterChips options={(['all', 'one', 'support'] as const).map((c) => [c, RANGE_LABEL[c]])} value={ranges} onChange={setRanges} />)}

@@ -1,4 +1,5 @@
 // 数値の入力欄。重ねる（フォーカスする）と上に △、そのさらに上に決まった値のボタン、下に ▽ が出る。
+// steps を渡すと △▽ がその数だけ並ぶ（レベルは 10 の位と 1 の位）。
 // △ から上へマウスを動かすと値のボタンに届くように、隙間を空けずに重ねる。
 import { useState } from 'react'
 
@@ -11,6 +12,7 @@ export function StepperInput({
   presets,
   up = (v) => v + 1,
   down = (v) => v - 1,
+  steps,
 }: {
   value: number
   min: number
@@ -22,6 +24,8 @@ export function StepperInput({
   /** △▽ を押した次の値 */
   up?: (v: number) => number
   down?: (v: number) => number
+  /** △▽ 1 つごとの増減の量（左から）。渡さなければ up / down の 1 組 */
+  steps?: number[]
 }) {
   /** 入力中の文字（打ちかけの値を端に寄せないように持っておく） */
   const [draft, setDraft] = useState<string | null>(null)
@@ -30,6 +34,9 @@ export function StepperInput({
     setDraft(null)
     onChange(clamp(v))
   }
+  const arrows = steps
+    ? steps.map((n) => ({ key: n, up: value + n, down: value - n, upLabel: `${label}を${n}増やす`, downLabel: `${label}を${n}減らす` }))
+    : [{ key: 0, up: up(value), down: down(value), upLabel: `${label}を増やす`, downLabel: `${label}を減らす` }]
   return (
     <span className="stepper" style={{ '--digits': String(max).length } as React.CSSProperties}>
       <span className="stepper-pop">
@@ -40,9 +47,13 @@ export function StepperInput({
             </button>
           ))}
         </span>
-        <button type="button" className="stepper-arrow" tabIndex={-1} aria-label={`${label}を増やす`} onClick={() => set(up(value))}>
-          △
-        </button>
+        <span className="stepper-arrows">
+          {arrows.map((x) => (
+            <button key={x.key} type="button" className="stepper-arrow" tabIndex={-1} aria-label={x.upLabel} onClick={() => set(x.up)}>
+              △
+            </button>
+          ))}
+        </span>
       </span>
       <input
         inputMode="numeric"
@@ -65,9 +76,13 @@ export function StepperInput({
           set(ev.key === 'ArrowUp' ? up(value) : down(value))
         }}
       />
-      <button type="button" className="stepper-arrow stepper-down" tabIndex={-1} aria-label={`${label}を減らす`} onClick={() => set(down(value))}>
-        ▽
-      </button>
+      <span className="stepper-arrows stepper-down">
+        {arrows.map((x) => (
+          <button key={x.key} type="button" className="stepper-arrow" tabIndex={-1} aria-label={x.downLabel} onClick={() => set(x.down)}>
+            ▽
+          </button>
+        ))}
+      </span>
     </span>
   )
 }

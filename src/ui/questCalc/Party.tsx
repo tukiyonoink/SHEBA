@@ -14,7 +14,7 @@ import { SlotPicker, type PickSource } from '../servants/SlotPicker'
 import { Face } from '../shared/common'
 import { useSlotDrag, type DragKind } from './dnd'
 import { McPickerModal } from './McPickerModal'
-import { diffOfMember, MemberDiffNotice } from './MemberDiffNotice'
+import { diffOfMember } from './MemberDiffNotice'
 import { MemberEditor } from './MemberEditor'
 import { bySlot, dropUnit, MAX_MEMBERS, SLOT_LABEL, supportSlotOf, swappedSupport, type Saved, type SavedCe, type SavedMember } from './saved'
 import { VIRTUAL_LABEL } from './virtualCe'
@@ -52,21 +52,8 @@ export function Party({
   const [picking, setPicking] = useState<number | null>(null)
   const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
-  /** 礼装の複製元（複製先の礼装枠をタップする待ち） */
-  const [copyFrom, setCopyFrom] = useState<string | null>(null)
   const supportSlot = supportSlotOf(saved)
   const isSupport = (m: SavedMember) => m.slot === supportSlot
-  /** 礼装枠のタップ：複製待ちなら複製、そうでなければ礼装を選ぶ */
-  const ceTap = (m: SavedMember) => {
-    const src = copyFrom ? saved.members.find((x) => x.entry.uid === copyFrom) : undefined
-    if (src && src.entry.uid !== m.entry.uid) {
-      patchMember(m.entry.uid, (x) => ({ ...x, ce: src.ce && { ...src.ce, virtual: src.ce.virtual && { ...src.ce.virtual } } }))
-      setCopyFrom(null)
-    } else {
-      setCopyFrom(null)
-      setCePicking(m.entry.uid)
-    }
-  }
   const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
 
   const pick = (slot: number, b: BasicServant, source: PickSource, registered?: ServantEntry) => {
@@ -99,7 +86,6 @@ export function Party({
     setOpen(null)
   }
   const removeCe = (uid: string) => {
-    if (copyFrom === uid) setCopyFrom(null)
     patchMember(uid, (x) => ({ ...x, ce: null }))
   }
   const setCe = (ce: SavedCe | null) => {
@@ -140,12 +126,10 @@ export function Party({
       basics={data?.basics}
       equip={equip(m.ce)}
       wide={!!side}
-      copying={copyFrom === m.entry.uid}
       onPatch={patchOf(m)}
-      onToggleCopy={() => setCopyFrom((c) => (c === m.entry.uid ? null : m.entry.uid))}
       onClose={() => setOpen(null)}
       onReselect={() => setPicking(m.slot)}
-      onCeTap={() => ceTap(m)}
+      onCeTap={() => setCePicking(m.entry.uid)}
       onCeRemove={() => removeCe(m.entry.uid)}
       onRemove={() => removeMember(m.entry.uid)}
     />
@@ -196,7 +180,7 @@ export function Party({
                           ×
                         </button>
                         <div className="ce-wrap">
-                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && ceTap(m)}>
+                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && setCePicking(m.entry.uid)}>
                             {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
                           {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
@@ -244,22 +228,6 @@ export function Party({
       </div>
       {beside}
       </div>
-      {saved.members
-        .filter((m) => diffOf(m) && m.kept !== diffOf(m)!.sig)
-        .map((m) => (
-          <MemberDiffNotice key={m.entry.uid} member={m} state={state} update={update} basics={data?.basics} onPatch={patchOf(m)} />
-        ))}
-      {saved.members.some((m) => diffOf(m) && m.kept === diffOf(m)!.sig) && (
-        <p className="error small">
-          ⚠ 所持サーヴァントの登録と一部違う値で計算しています（
-          {saved.members
-            .filter((m) => diffOf(m) && m.kept === diffOf(m)!.sig)
-            .map((m) => basic(m.entry.svtId)?.name ?? m.entry.svtId)
-            .join('・')}
-          ）。戻すときは、その騎の詳細を開いてください。
-        </p>
-      )}
-
       {drag &&
         createPortal(
           <div className={`qc-ghost ${drag.kind}`} style={{ left: drag.x, top: drag.y }}>

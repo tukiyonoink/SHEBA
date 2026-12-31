@@ -76,7 +76,7 @@ export function CeInputs({ ce, equip: e, onChange }: Props) {
           <LimitStars value={limit} onChange={(n) => set(n, Math.min(level, caps[n]))} />
           <span className="ce-level">
             Lv
-            <StepperInput value={level} min={1} max={caps[4]} label="概念礼装のレベル" presets={[...levelPresets(caps[limit])]} onChange={setLevel} />
+            <StepperInput value={level} min={1} max={caps[4]} label="概念礼装のレベル" presets={[...levelPresets(caps[limit])]} steps={[10, 1]} onChange={setLevel} />
           </span>
         </>
       )}

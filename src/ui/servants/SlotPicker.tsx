@@ -6,13 +6,11 @@ import type { BasicServant } from '../../data/atlasTypes'
 import { DEFAULT_ADD, type AddDefaults, type ServantEntry } from '../../state/store'
 import { ClassIcon, FilterChips } from './ServantGrid'
 import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
-import { CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from '../shared/common'
+import { CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
 import { useKept } from '../shared/useKept'
 import { useMemberDrag } from '../shared/useMemberDrag'
 
 export type PickSource = 'free' | 'owned' | 'supports'
-
-const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.className : 'other')
 
 interface Item {
   key: string
@@ -59,6 +57,8 @@ export function SlotPicker({
   const [classes, setClasses] = useKept<string[]>('slot:classes', [])
   const [np, setNp] = useKept('slot:np', NO_NP_FILTER)
   const [q, setQ] = useKept('slot:q', '')
+  /** 下に出す一覧（所持かサーヴァント一覧のどちらか） */
+  const [listed, setListed] = useKept<'all' | 'owned'>('slot:list', 'all')
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', h)
@@ -75,7 +75,7 @@ export function SlotPicker({
   const narrow = (list: Item[]) =>
     list
       .filter(({ b }) => !rarities.length || rarities.includes(b.rarity))
-      .filter(({ b }) => !classes.length || classes.includes(classKey(b)))
+      .filter(({ b }) => !classes.length || classes.includes(classKey(b.className)))
       .filter(({ b }) => matchesNp(b, np))
       .filter(({ b }) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((x, y) => x.b.collectionNo - y.b.collectionNo)
@@ -126,7 +126,7 @@ export function SlotPicker({
             {r >= 4 ? (
               <div className="class-rows">
                 {[...CLASS_ORDER, 'other']
-                  .map((c) => [c, items.filter((x) => classKey(x.b) === c)] as const)
+                  .map((c) => [c, items.filter((x) => classKey(x.b.className) === c)] as const)
                   .filter(([, l]) => l.length)
                   .map(([c, l]) => (
                     <div key={c} className="class-row picker-row">
@@ -146,8 +146,9 @@ export function SlotPicker({
 
   const sections: [string, Item[]][] = [
     ['サポート候補', narrow(registered(supports, 'supports'))],
-    ['所持サーヴァント', narrow(registered(owned, 'owned'))],
-    ['サーヴァント一覧', narrow((data ?? []).map((b) => ({ key: String(b.id), b, source: 'free' as const })))],
+    listed === 'owned'
+      ? ['所持サーヴァント', narrow(registered(owned, 'owned'))]
+      : ['サーヴァント一覧', narrow((data ?? []).map((b) => ({ key: String(b.id), b, source: 'free' as const })))],
   ]
 
   return (
@@ -233,6 +234,13 @@ export function SlotPicker({
           <div className="row wrap">
             <input placeholder="名前または図鑑番号で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
+          <span className="calc-seg qc-rate slot-list-seg">
+            {([['all', 'サーヴァント一覧'], ['owned', '所持サーヴァント']] as const).map(([v, l]) => (
+              <button key={v} className={listed === v ? 'on' : ''} onClick={() => setListed(v)}>
+                {l}
+              </button>
+            ))}
+          </span>
           {loading && <p className="muted">読み込み中…</p>}
           {error && <p className="error">読み込み失敗: {error}</p>}
           {sections.map(

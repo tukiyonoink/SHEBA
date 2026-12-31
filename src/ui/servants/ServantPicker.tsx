@@ -3,7 +3,7 @@ import { getBasicServants } from '../../data/atlas'
 import type { BasicServant } from '../../data/atlasTypes'
 import { FilterChips } from './ServantGrid'
 import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
-import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from '../shared/common'
+import { CLASS_LABEL, CLASS_ORDER, classKey, Face, useAsync } from '../shared/common'
 
 /** サーヴァントを 1 騎選ぶポップアップ（★・クラス・名前で絞り込み） */
 export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) => void; onClose: () => void }) {
@@ -21,7 +21,7 @@ export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) =
     const query = q.trim()
     return (data ?? [])
       .filter((b) => !rarities.length || rarities.includes(b.rarity))
-      .filter((b) => !classes.length || classes.includes(CLASS_ORDER.includes(b.className) ? b.className : 'other'))
+      .filter((b) => !classes.length || classes.includes(classKey(b.className)))
       .filter((b) => matchesNp(b, np))
       .filter((b) => !query || b.name.includes(query) || String(b.collectionNo) === query)
       .sort((a, b) => a.collectionNo - b.collectionNo)
@@ -41,7 +41,7 @@ export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) =
           </div>
           <div className="row wrap">
             <FilterChips
-              options={[...CLASS_ORDER.map((c): [string, ReactNode] => [c, CLASS_LABEL[c] ?? c]), ['other', 'その他']]}
+              options={CLASS_ORDER.map((c): [string, ReactNode] => [c, CLASS_LABEL[c] ?? c])}
               value={classes}
               onChange={setClasses}
             />

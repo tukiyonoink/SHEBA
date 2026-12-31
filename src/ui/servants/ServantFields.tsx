@@ -41,7 +41,6 @@ export function ServantFields({
   icons,
   onFaceClick,
   underFace,
-  toolRow,
   moreExtra,
 }: {
   entry: ServantEntry
@@ -63,8 +62,6 @@ export function ServantFields({
   onFaceClick?: () => void
   /** 顔画像の下に置くもの（概念礼装） */
   underFace?: ReactNode
-  /** 「その他」のすぐ上に置くもの（情報欄だけ） */
-  toolRow?: ReactNode
   /** 「その他」の中の最後に置くもの（情報欄だけ） */
   moreExtra?: ReactNode
 }) {
@@ -107,7 +104,7 @@ export function ServantFields({
     <span className="field">
       Lv
       {icons ? (
-        <StepperInput value={e.level} min={1} max={120} label="レベル" presets={levelPresets} onChange={(v) => onPatch({ level: v })} />
+        <StepperInput value={e.level} min={1} max={120} label="レベル" presets={levelPresets} steps={[10, 1]} onChange={(v) => onPatch({ level: v })} />
       ) : (
         <NumberInput value={e.level} min={1} max={120} width={52} onChange={(v) => onPatch({ level: v })} />
       )}
@@ -261,7 +258,6 @@ export function ServantFields({
       </div>
       {icons && (
         <>
-          {toolRow}
           <details className="svt-more">
             <summary>その他</summary>
             <div className="svt-card-row">{special}</div>

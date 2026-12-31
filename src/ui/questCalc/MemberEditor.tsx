@@ -1,4 +1,5 @@
 // 編成の 1 騎の詳細（礼装・育成・グランド・手動のバフ）。
+import { useState } from 'react'
 import type { BasicServant } from '../../data/atlasTypes'
 import type { EquipSummary } from '../../data/slim'
 import { MANUAL_ALLY } from '../../calc/questCalc'
@@ -21,9 +22,7 @@ export function MemberEditor({
   basics,
   equip,
   wide,
-  copying,
   onPatch,
-  onToggleCopy,
   onClose,
   onReselect,
   onCeTap,
@@ -41,10 +40,7 @@ export function MemberEditor({
   equip?: EquipSummary
   /** PC の右の列に出している（閉じるボタンは出さず、下にステータスを出す） */
   wide: boolean
-  /** この騎の礼装を複製する先を選んでいる */
-  copying: boolean
   onPatch: (fn: (m: SavedMember) => SavedMember) => void
-  onToggleCopy: () => void
   onClose: () => void
   onReselect: () => void
   onCeTap: () => void
@@ -52,6 +48,9 @@ export function MemberEditor({
   onRemove: () => void
 }) {
   const setCe = (ce: SavedCe) => onPatch((x) => ({ ...x, ce }))
+  /** 所持サーヴァントの登録との違いを開いている */
+  const [showDiff, setShowDiff] = useState(false)
+  const differs = !!diffOfMember(state, m, support)
   return (
     <div className="qc-editor">
       {!wide && (
@@ -61,13 +60,20 @@ export function MemberEditor({
           </button>
         </div>
       )}
-      {m.kept !== undefined && m.kept === diffOfMember(state, m, support)?.sig && <MemberDiffNotice member={m} state={state} update={update} basics={basics} onPatch={onPatch} />}
+      {showDiff && differs && <MemberDiffNotice member={m} state={state} update={update} basics={basics} onPatch={onPatch} />}
       <ServantFields
         entry={m.entry}
         servant={basics?.get(m.entry.svtId)}
         defaultNpSeconds={state.settings.defaultNpSeconds}
         showVariants
         icons
+        label={
+          differs && (
+            <button type="button" className={`diff-btn ${showDiff ? 'active' : ''}`} aria-expanded={showDiff} aria-label="所持サーヴァントの登録との違い" data-tip="所持サーヴァントの登録と一部違います（押すと詳細）" onClick={() => setShowDiff(!showDiff)}>
+              ⚠
+            </button>
+          )
+        }
         otherGrand={support ? undefined : grandRival(others.map((x) => x.entry), basics?.get(m.entry.svtId), basics)}
         ceRow={<CeInputs ce={m.ce} equip={equip} onChange={setCe} />}
         onFaceClick={onReselect}
@@ -85,16 +91,6 @@ export function MemberEditor({
             )}
             <CeLevelPop ce={m.ce} equip={equip} onChange={setCe} />
           </span>
-        }
-        toolRow={
-          m.ce && (
-            <div className="qc-row">
-              <button className={`mini ${copying ? 'active' : ''}`} data-tip="この礼装を別の騎にも付ける（複製先の礼装枠をタップ。礼装をドラッグするとき Ctrl / Alt / Shift を押しても複製）" onClick={onToggleCopy}>
-                礼装を複製
-              </button>
-              {copying && <small className="muted">複製先の礼装枠をタップしてください（もう一度押すと中止）。</small>}
-            </div>
-          )
         }
         moreExtra={
           <details className="manual-all">

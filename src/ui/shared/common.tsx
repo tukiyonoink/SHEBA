@@ -38,6 +38,9 @@ export const CLASS_ORDER = [
   'beast',
 ]
 
+/** 一覧でのクラス分け。ビースト系の別クラス（beastEresh・unBeastOlgaMarie）はビーストに入れる */
+export const classKey = (className: string) => (/beast/i.test(className) ? 'beast' : CLASS_ORDER.includes(className) ? className : 'other')
+
 export const ATTRIBUTE_LABEL: Record<string, string> = {
   human: '人',
   sky: '天',

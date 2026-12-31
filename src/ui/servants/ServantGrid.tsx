@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BasicServant } from '../../data/atlasTypes'
 import { useKept } from '../shared/useKept'
-import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, Face, useBasicServants } from '../shared/common'
+import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
 
 /** クラスアイコン（Atlas の金枠アイコン）の ID */
 export const CLASS_ICON_ID: Record<string, number> = {
@@ -78,8 +78,6 @@ export function FilterChips<T extends string | number>({
   )
 }
 
-const classKey = (s: BasicServant) => (CLASS_ORDER.includes(s.className) ? s.className : 'other')
-
 /** 長押しとみなす時間（ミリ秒） */
 const LONG_PRESS_MS = 450
 
@@ -146,7 +144,7 @@ export function ServantGrid({
     const query = q.trim()
     const filtered = data
       .filter((s) => !rarities.length || rarities.includes(s.rarity))
-      .filter((s) => !classes.length || classes.includes(classKey(s)))
+      .filter((s) => !classes.length || classes.includes(classKey(s.className)))
       .filter((s) => !npCards.length || (s.npCard && npCards.includes(s.npCard)))
       .filter((s) => !npTargets.length || (s.npTarget && npTargets.includes(s.npTarget)))
       .filter((s) => !decks.length || (s.deck && decks.includes(s.deck)))
@@ -273,7 +271,7 @@ export function ServantGrid({
             <th>クラス</th>
             <td>
               <FilterChips
-                options={[...CLASS_ORDER.map((c): [string, ReactNode] => [c, <ClassIcon className={c} />]), ['other', 'その他']]}
+                options={CLASS_ORDER.map((c): [string, ReactNode] => [c, <ClassIcon className={c} />])}
                 value={classes}
                 onChange={setClasses}
               />
@@ -383,7 +381,7 @@ export function ServantGrid({
           {rarity >= 4 ? (
             <div className="class-rows">
               {[...CLASS_ORDER, 'other']
-                .map((c) => [c, list.filter((s) => classKey(s) === c)] as const)
+                .map((c) => [c, list.filter((s) => classKey(s.className) === c)] as const)
                 .filter(([, l]) => l.length)
                 .map(([c, l]) => (
                   // クラスアイコンは左の列（サーヴァントはその右だけに並ぶ）
