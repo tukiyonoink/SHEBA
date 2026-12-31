@@ -72,7 +72,10 @@ export interface Saved {
   starMode?: 'sure' | 'expected' | 'max'
   /** このタブだけ一時的に解放するクラススコアのマス（登録済みの分に足す） */
   classExtra?: number[]
+  /** 一度に出現するエネミーの上限（既定 3） */
+  fieldLimit?: number
 }
+export const DEFAULT_FIELD_LIMIT = 3
 export const MAX_MEMBERS = 6
 export const SLOT_LABEL = ['前衛1', '前衛2', '前衛3', '控え1', '控え2', '控え3']
 const DEFAULT_SUPPORT_SLOT = 2

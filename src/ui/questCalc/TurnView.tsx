@@ -1,7 +1,7 @@
 // クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
 import { useCallback, useState, type MouseEvent } from 'react'
 import type { CardSetting } from '../../calc/cardMod'
-import { MAX_SEALS, SEAL_SLOT, type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
+import { type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CommandCodeSummary } from '../../data/slim'
 import type { CardType, QuestSpec, SkillSpec } from '../../engine/types'
 import { Face } from '../shared/common'
@@ -14,14 +14,10 @@ import { EnemyList } from './EnemyList'
 import { pct, starText } from './format'
 import { ManualMenu } from './ManualMenu'
 import type { SavedMember } from './saved'
-import { CommandSeal } from './CommandSeal'
 import { SkillChooser, type Choosing } from './SkillChooser'
 import { StepList } from './StepList'
 import { useManualMenu } from './useManualMenu'
 import { useRowAnimation } from './useRowAnimation'
-
-/** 令呪（NP 100%）。スキルと同じ流れで対象を選ぶ */
-const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
   wide, ignoreNp, extended, showBuffs, showAoeTotal, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
@@ -82,7 +78,7 @@ export function TurnView({
   /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
-  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? (slot === SEAL_SLOT ? SEAL : mcSkills[slot]) : specOf(actor)?.skills[slot])
+  const skillOf = (actor: string | 'mc', slot: number) => (actor === 'mc' ? mcSkills[slot] : specOf(actor)?.skills[slot])
 
   const addSkill = (s: Omit<QcSkill, 'enemy'>, before = false) => {
     onUse((t) => {
@@ -121,13 +117,14 @@ export function TurnView({
   // CT中（使用済み）のスキルは、このターンで使っていれば取り消し、ほかのターンなら設定に従う
   const skillButton = (actor: string | 'mc', slot: number, sk: SkillSpec, ct: number, locked: boolean, before = false) => {
     const used = ct > 0 && !locked
-    const move = used && !turn.skills.some((s) => s.actor === actor && s.slot === slot)
+    const here = turn.skills.some((s) => s.actor === actor && s.slot === slot)
+    const move = used && !here
     const undo = used && !move && canUndo(actor, slot)
     const later = used || locked ? null : reservedAt(actor, slot)
     return (
       <button
         key={slot}
-        className={`qc-skill ${used ? 'used' : ''} ${later ? 'reserved' : ''}`}
+        className={`qc-skill ${used ? 'used' : ''} ${later ? 'reserved' : ''} ${here ? 'here' : ''}`}
         aria-label={sk.name}
         data-tip={sk.tip}
         disabled={locked || r.skipped || (used && !move && !undo)}
@@ -135,6 +132,7 @@ export function TurnView({
       >
         {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
         {used && <span className="qc-ct">CT{ct}</span>}
+        {here && <span className="qc-resv">使用</span>}
         {later && (
           <span className="qc-resv">
             {later}W
@@ -207,7 +205,7 @@ export function TurnView({
             const entry = saved.find((s) => s.entry.uid === uid)?.entry
             return (
               <div key={uid} className="qc-column">
-                <span className="qc-owner qc-manual-target" data-tip="右クリックでバフ・デバフを手で追加（このターンのみ）" {...manualHandlers(uid)}>
+                <span className="qc-owner qc-manual-target" data-tip="右クリックでバフ・デバフを手動で追加（このターンのみ）" {...manualHandlers(uid)}>
                   {face(uid, 36)}
                 </span>
                 <span className={`qc-np oc${Math.min(3, Math.floor(r.gauges[uid] / 10000))}`} role="meter" aria-label="NP" aria-valuenow={Math.floor(r.gauges[uid] / 100)} aria-valuemax={300}>
@@ -225,15 +223,9 @@ export function TurnView({
               <span className="step-mc">マスター</span>
             </span>
             {mcSkills.length > 0 && <span className="qc-skills">{mcSkills.map((sk, k) => skillButton('mc', k, sk, r.mcCooldowns[k], false))}</span>}
-            <button className="qc-seal-btn" data-tip={SEAL.tip} disabled={r.skipped || r.seals <= 0} onClick={() => tapSkill('mc', SEAL_SLOT)}>
-              <CommandSeal left={r.seals} />
-              <span>
-                令呪 <small>{r.seals}</small>
-              </span>
-            </button>
             <button
               className="qc-buff-btn"
-              data-tip="このターンだけのバフ・デバフを手で追加"
+              data-tip="このターンだけのバフ・デバフを手動で追加"
               onClick={(ev) => setManualMenu({ x: ev.clientX, y: ev.clientY, key: 'all' })}
             >
               ＋バフ

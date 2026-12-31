@@ -4,17 +4,37 @@ import { DEFAULT_ADD, type AddDefaults, type CeDefault, type CeEntry } from '../
 import { buildCe } from '../../engine/parse/ce'
 import { isRelevantEffect } from '../../engine/parse/effects'
 import { Face, useAsync } from '../shared/common'
+import { useKept } from '../shared/useKept'
 import { CeFilterTable, groupCes, tagsOf, type Tag } from './ceGroups'
 
+/** 概念礼装を選ぶポップアップ。選ぶと閉じる（中身は CePickerBody） */
+export function CePickerModal({ onClose, ...props }: Parameters<typeof CePickerBody>[0] & { onClose: () => void }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [onClose])
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" role="dialog" aria-label="概念礼装を選ぶ" onClick={(ev) => ev.stopPropagation()}>
+        <div className="modal-head">
+          <strong>概念礼装を選ぶ{props.owned || props.onDefaults ? '' : '（完凸・最大レベルとして計算）'}</strong>
+          <button onClick={onClose}>閉じる</button>
+        </div>
+        <CePickerBody {...props} />
+      </div>
+    </div>
+  )
+}
+
 /**
- * 概念礼装を選ぶポップアップ（礼装タブのチップと同じ画像の並び）。
- * お気に入りの礼装は一番上に並べる。選ぶと閉じる。
+ * 概念礼装の一覧（礼装タブのチップと同じ画像の並び）。お気に入りの礼装は一番上に並べる。
+ * 絞り込みは閉じても残す。
  */
-export function CePickerModal({
+export function CePickerBody({
   current,
   favorites,
   onPick,
-  onClose,
   owned,
   onPickOwned,
   onNone,
@@ -34,26 +54,20 @@ export function CePickerModal({
   onPickOwned?: (c: CeEntry) => void
   /** 渡すと「礼装なし」のボタンが出る */
   onNone?: () => void
-  onClose: () => void
   /** 所持サーヴァント（絆礼装はその持ち主のものを先に並べる） */
   ownedSvts?: Set<number>
   /** 渡すと、実在しない仮想礼装（NP のみ・ATK のみ・NP と ATK・自由）を一番上に出す */
   onPickVirtual?: (kind: 'np' | 'atk' | 'both' | 'free') => void
 }) {
   const { data, loading, error } = useAsync(getEquips, [])
-  const [q, setQ] = useState('')
-  const [rarities, setRarities] = useState<number[]>([])
-  const [usefulOnly, setUsefulOnly] = useState(true)
-  const [fromOwned, setFromOwned] = useState(false)
-  const [tags, setTags] = useState<Tag[]>([])
+  const [q, setQ] = useKept('ce:q', '')
+  const [rarities, setRarities] = useKept<number[]>('ce:rarities', [])
+  const [usefulOnly, setUsefulOnly] = useKept('ce:useful', true)
+  const [keptOwned, setFromOwned] = useKept('ce:owned', false)
+  const fromOwned = keptOwned && !!owned
+  const [tags, setTags] = useKept<Tag[]>('ce:tags', [])
   // 礼装タブと同じく、イベント礼装・絆礼装の枠は閉じておく
   const [opened, setOpened] = useState<Set<string>>(() => new Set())
-
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onClose])
 
   const infos = useMemo(
     () =>
@@ -106,12 +120,6 @@ export function CePickerModal({
       ))
 
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal" role="dialog" aria-label="概念礼装を選ぶ" onClick={(ev) => ev.stopPropagation()}>
-        <div className="modal-head">
-          <strong>概念礼装を選ぶ{fromOwned || onDefaults ? '' : '（完凸・最大レベルとして計算）'}</strong>
-          <button onClick={onClose}>閉じる</button>
-        </div>
         <div className="svt-grid-wrap">
           {onPickVirtual && (
             <div className="chips ce-virtual">
@@ -208,7 +216,5 @@ export function CePickerModal({
             )
           })}
         </div>
-      </div>
-    </div>
   )
 }

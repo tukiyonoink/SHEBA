@@ -60,30 +60,39 @@ export function StepList({
   /** ここから先のカードは出ない（敵がいない） */
   const stop = picked.findIndex((p) => p.attack?.skipped)
   const total = (a: QcTurnResult['attacks'][number]) => a.targets.reduce((s, t) => s + t.damage, 0).toLocaleString()
-  /** 攻撃した敵の下に、ダメージ・スター・NP を出す（敵の欄と同じ並びの枠） */
-  const hits = (a: QcTurnResult['attacks'][number] | undefined, row: number) =>
-    a &&
-    !a.skipped &&
-    a.targets.length > 0 && (
+  /** 攻撃した敵の下に、ダメージ・スター・NP をカードの色の枠で出す（敵の欄と同じ並び）。全体攻撃は全員を 1 つの枠で囲む */
+  const hits = (a: QcTurnResult['attacks'][number] | undefined, row: number, color: string, aoe: boolean) => {
+    if (!a || a.skipped || !a.targets.length) return null
+    const cells = (framed: boolean) =>
+      Array.from({ length: enemyCount }, (_, k) => {
+        const t = a.targets.find((x) => x.index === k)
+        return (
+          <span key={k} className={t && framed ? `qc-hitbox ${color}` : undefined}>
+            {t && (
+              <>
+                <b>{t.damage.toLocaleString()}</b>
+                <small>
+                  {t.stars > 0 && <span>★{starText(t.stars)}</span>}
+                  {t.np > 0 && <span>NP{Math.floor(t.np / 10) / 10}%</span>}
+                </small>
+              </>
+            )}
+          </span>
+        )
+      })
+    return (
       <div className="qc-enemies qc-hits" style={{ gridRow: row }}>
-        {Array.from({ length: enemyCount }, (_, k) => {
-          const t = a.targets.find((x) => x.index === k)
-          return (
-            <span key={k}>
-              {t && (
-                <>
-                  <b>{t.damage.toLocaleString()}</b>
-                  <small>
-                    {t.stars > 0 && <span>★{starText(t.stars)}</span>}
-                    {t.np > 0 && <span>NP{Math.floor(t.np / 10) / 10}%</span>}
-                  </small>
-                </>
-              )}
-            </span>
-          )
-        })}
+        {aoe ? (
+          <div className={`qc-hitbox aoe ${color}`} style={{ gridColumn: `1 / span ${Math.min(3, enemyCount)}` }}>
+            {showAoeTotal && <strong className="qc-total">{total(a)}</strong>}
+            <div className="qc-enemies">{cells(false)}</div>
+          </div>
+        ) : (
+          cells(true)
+        )}
       </div>
     )
+  }
   /** 全滅させたときの一言 */
   const wiped = (a: QcTurnResult['attacks'][number] | undefined) => a?.cleared && <small className="qc-wipe">全エネミー撃破</small>
   // 行の位置（PC の 2 列の並びで使う）：見出し、スキル、敵の欄の残りの高さ、カードの順
@@ -202,7 +211,6 @@ export function StepList({
                     クリ
                   </label>
                 )}
-                {np && showAoeTotal && specOf(p.c.actor)?.np.aoe && p.attack && p.attack.targets.length > 0 && <small className="muted qc-total">合計 {total(p.attack)}</small>}
                 {wiped(p.attack)}
                 {p.error && <small className="error">{p.error}</small>}
               </span>
@@ -213,7 +221,7 @@ export function StepList({
                 ×
               </button>
             </Sortable>
-            {hits(p.attack, cardRow(i))}
+            {hits(p.attack, cardRow(i), color, np && !!specOf(p.c.actor)?.np.aoe)}
           </Fragment>
         )
       })}
@@ -228,7 +236,7 @@ export function StepList({
               {wiped(extra)}
             </span>
           </div>
-          {hits(extra, exRow)}
+          {hits(extra, exRow, 'ex', false)}
         </>
       )}
     </div>

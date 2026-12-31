@@ -10,7 +10,7 @@ import { withExtra } from '../../state/classScore'
 import { classBoardInputs, loadQuest, toBuild } from '../../state/prepare'
 import type { AppState } from '../../state/store'
 import { useAsync } from '../shared/common'
-import { effectiveKs, normalizeTurns, type Saved, supportSlotOf } from './saved'
+import { effectiveKs, normalizeTurns, type Saved, supportSlotOf, DEFAULT_FIELD_LIMIT } from './saved'
 import { virtualToSpec } from './virtualCe'
 
 export function useQuestCalc(saved: Saved, state: AppState, autoCrit: AutoCrit) {
@@ -76,13 +76,13 @@ export function useQuestCalc(saved: Saved, state: AppState, autoCrit: AutoCrit) 
   /** 手順を 1 通り計算する（クエストと編成のデータが揃うまでは null） */
   const run =
     q && members && base.data
-      ? (list: QcTurn[]) => runQuestCalc(members, mc, q, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, autoCrit)
+      ? (list: QcTurn[]) => runQuestCalc(members, mc, { ...q, fieldLimit: saved.fieldLimit ?? DEFAULT_FIELD_LIMIT }, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, autoCrit)
       : null
 
   const results = useMemo(() => {
     return members?.length && run ? run(turns) : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, autoCrit])
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, saved.fieldLimit, autoCrit])
 
   return { questKey, q, base, codeList, members, mc, turns, run, results, error: quest.error ?? base.error ?? svts.error }
 }

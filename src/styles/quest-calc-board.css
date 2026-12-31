@@ -92,7 +92,7 @@
 .stepper { position: relative; display: inline-flex; }
 .stepper input { width: calc(var(--digits) * 1ch + 14px); min-width: 0; min-height: 0; box-sizing: border-box; padding: 3px 2px; text-align: center; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stepper-pop, .stepper-down { position: absolute; left: 0; z-index: 6; visibility: hidden; transition: visibility 0s 0.2s; }
-.stepper-pop { bottom: 100%; display: flex; flex-direction: column; align-items: flex-start; }
+.stepper-pop { bottom: 100%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .stepper-presets { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); white-space: nowrap; line-height: 1.3; }
 .stepper-arrows { display: flex; width: calc(var(--digits) * 1ch + 14px); }
 .stepper-arrow { flex: 1; min-width: 20px; min-height: 0; height: 20px; padding: 0; line-height: 18px; font-size: 0.7rem; border-radius: 4px; background: var(--panel); }
@@ -126,9 +126,7 @@
 /* カードの行：名前（全体・宝具は 2 段）を中央に、同じ行に OC と目 */
 .qc-card-body { justify-content: center; text-align: center; }
 .qc-card-name { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
-.qc-card-name small { font-weight: normal; font-size: 0.7rem; }
 .qc-oc { line-height: 1.1; font-size: 0.68rem; font-weight: 700; }
-.qc-total { flex-basis: 100%; font-size: 0.68rem; }
 .qc-step .qc-eye { flex: none; display: inline-flex; min-width: 0; min-height: 0; padding: 1px; border: 0; background: none; color: var(--text); }
 .qc-step .qc-eye[aria-pressed='true'] { color: var(--muted); }
 /* 目を閉じたカード：行を薄くする（目は読めるように残す） */
@@ -155,7 +153,15 @@
 .qc-attack > .qc-foes .qc-enemies { margin: 4px 0; }
 .qc-hits { align-items: start; }
 .qc-hits > span { direction: ltr; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.qc-hits b { font-size: 0.8rem; }
+.qc-hits b { font-size: 0.72rem; }
+.qc-hits .qc-hitbox { box-sizing: border-box; border: 2px solid var(--line); border-radius: 6px; padding: 1px 0; }
+.qc-hitbox.buster { border-color: #d9463b; }
+.qc-hitbox.arts { border-color: #3b76d9; }
+.qc-hitbox.quick { border-color: #3ba55c; }
+.qc-hitbox.aoe { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.qc-hitbox.aoe > .qc-enemies { align-self: stretch; }
+.qc-hitbox.aoe > .qc-enemies > span { direction: ltr; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.qc-total { font-size: 1rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .qc-hits small { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 3px; font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
 
 /* 右の列（騎の詳細）は幅を詰めるので、文字と星を小さめにする */
@@ -223,3 +229,27 @@
 .slot-mode { display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: 0.85rem; margin-left: auto; margin-right: 8px; }
 .qc-manual-menu .qc-targets { display: flex; flex-wrap: wrap; }
 .qc-targets button { min-width: 34px; white-space: nowrap; font-size: 0.7rem; }
+
+/* このターンで使ったスキルは「使用」を重ねる（画像だけ薄くして、文字は読めるように） */
+.qc-board .qc-skill.used.here, .qc-out .qc-skill.used.here { opacity: 1; }
+.qc-skill.here img { opacity: 0.35; }
+.qc-skill.here .qc-resv { color: var(--text); }
+
+/* 設定は 1 項目ずつ改行する */
+.modal label.qc-check { display: flex; align-items: center; gap: 4px; max-width: none; }
+
+/* 編成のポップアップ：サーヴァントと概念礼装のタブ、枠の下の礼装 */
+.slot-tabs { display: flex; gap: 2px; }
+.slot-tabs button { border-radius: 8px 8px 0 0; }
+.slot-tabs button.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.slot-picker-head .slot-mode { align-self: flex-start; margin-left: 0; }
+.slot-picker-title { gap: 6px; }
+.slot-picker-title button { white-space: nowrap; }
+@media (max-width: 480px) { .slot-tabs button { padding: 4px 6px; font-size: 0.8rem; } }
+.slot-ce { position: relative; width: 100%; max-width: 56px; }
+.slot-ce > button:first-child { display: block; width: 100%; min-width: 0; min-height: 26px; padding: 0; line-height: 0; }
+.slot-ce > button:first-child img { width: 100%; height: auto; border-radius: 4px; }
+.slot-ce > button:first-child small { display: block; line-height: 24px; font-size: 0.65rem; white-space: nowrap; }
+.slot-ce.current > button:first-child { border: 2px solid var(--accent); }
+.slot-ce .slot-remove { width: 16px; height: 16px; line-height: 13px; }
+

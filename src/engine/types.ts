@@ -398,6 +398,8 @@ export interface QuestSpec {
   name: string
   fieldTraits: number[]
   waves: EnemySpec[][]
+  /** 一度に出現する敵の上限（クエスト計算のタブの設定。あれば fieldSizes より優先） */
+  fieldLimit?: number
   /** wave ごとの、フィールドに同時に出る敵の数（省略は 3） */
   fieldSizes?: number[]
   /**

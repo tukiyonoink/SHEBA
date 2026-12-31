@@ -1,6 +1,6 @@
-// クエスト計算の編成で使う、サーヴァントを選ぶポップアップ。上に 6 枠を並べ、まとめて選べる。
+// クエスト計算の編成で使う、サーヴァントと概念礼装を選ぶポップアップ。上に 6 枠を並べ、まとめて選べる。
 // タップで選択中の枠に入り（次の空き枠へ進む）、ドラッグで好きな枠に入れる。枠どうしのドラッグは入れ替え。
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { BasicServant } from '../../data/atlasTypes'
 import { DEFAULT_ADD, type AddDefaults, type ServantEntry } from '../../state/store'
@@ -26,6 +26,8 @@ export function SlotPicker({
   initial,
   mode,
   onMode,
+  ce,
+  initialTab = 'svt',
   owned,
   supports,
   onPick,
@@ -44,7 +46,15 @@ export function SlotPicker({
   initial: number
   /** one = 1 騎選んだら閉じる、all = 続けて次の枠を選ぶ */
   mode: 'one' | 'all'
-  onMode: (m: 'one' | 'all') => void
+  /** 渡さなければ個別と一括の切り替えを出さない */
+  onMode?: (m: 'one' | 'all') => void
+  /** 枠の下の概念礼装と、「概念礼装を選ぶ」タブの中身 */
+  ce: {
+    slots: ({ face?: string; name: string } | null)[]
+    body: (slot: number, picked: () => void) => ReactNode
+    onRemove: (slot: number) => void
+  }
+  initialTab?: 'svt' | 'ce'
   defaults?: AddDefaults
   /** 渡すと、選んだときの宝具レベルの既定を変えられる */
   onDefaults?: (d: AddDefaults) => void
@@ -58,6 +68,19 @@ export function SlotPicker({
 }) {
   const { data, loading, error } = useBasicServants()
   const [active, setActive] = useState(initial)
+  const [tab, setTab] = useState(initialTab)
+  /** 礼装を持たせる枠を選ぶ（騎がいない枠なら、礼装のまだ無い騎の枠） */
+  const ceSlot = slots[active] ? active : ([...slots.keys()].find((i) => slots[i] && !ce.slots[i]) ?? slots.findIndex((m) => m))
+  const openCe = (i: number) => {
+    setActive(i)
+    setTab('ce')
+  }
+  /** 礼装を選んだ後。一括のときは、次の礼装の無い騎の枠へ進む */
+  const cePicked = () => {
+    if (mode === 'one') return onClose()
+    const bare = (i: number) => i !== ceSlot && !!slots[i] && !ce.slots[i]
+    setActive([...slots.keys()].find((i) => i > ceSlot && bare(i)) ?? [...slots.keys()].find(bare) ?? ceSlot)
+  }
   const [rarities, setRarities] = useKept<number[]>('slot:rarities', [])
   const [classes, setClasses] = useKept<string[]>('slot:classes', [])
   const [np, setNp] = useKept('slot:np', NO_NP_FILTER)
@@ -159,10 +182,19 @@ export function SlotPicker({
 
   return (
     <div className="modal-back" onClick={onClose}>
-      <div className="modal" role="dialog" aria-label="サーヴァントを選ぶ" onClick={(ev) => ev.stopPropagation()}>
+      <div className="modal" role="dialog" aria-label="編成を選ぶ" onClick={(ev) => ev.stopPropagation()}>
         <div className="modal-head sticky slot-picker-head">
           <div className="slot-picker-title">
-            <strong>サーヴァントを選ぶ</strong>
+            <span className="slot-tabs" role="tablist">
+              {([['svt', 'サーヴァントを選ぶ'], ['ce', '概念礼装を選ぶ']] as const).map(([v, l]) => (
+                <button key={v} role="tab" aria-selected={tab === v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>
+                  {l}
+                </button>
+              ))}
+            </span>
+            <button onClick={onClose}>完了</button>
+          </div>
+          {onMode && (
             <span className="slot-mode" role="radiogroup" aria-label="選び方">
               {([['one', '個別編成'], ['all', '一括編成']] as const).map(([v, l]) => (
                 <label key={v}>
@@ -171,8 +203,7 @@ export function SlotPicker({
                 </label>
               ))}
             </span>
-            <button onClick={onClose}>完了</button>
-          </div>
+          )}
           <div className="party-slots">
             {slots.map((m, i) => {
               const b = m && byId.get(m.svtId)
@@ -188,7 +219,11 @@ export function SlotPicker({
                         className="svt-tile on picker-tile party-member"
                         title={b?.name}
                         onPointerDown={(ev) => start(ev, m.svtId, i, b?.face)}
-                        onClick={() => !moved() && setActive(i)}
+                        onClick={() => {
+                          if (moved()) return
+                          setActive(i)
+                          setTab('svt')
+                        }}
                       >
                         <Face src={b?.face} size={52} />
                       </button>
@@ -204,15 +239,41 @@ export function SlotPicker({
                       </button>
                     </span>
                   ) : (
-                    <button className="slot-empty" aria-label={`${labels[i]}を選ぶ`} onClick={() => setActive(i)}>
+                    <button
+                      className="slot-empty"
+                      aria-label={`${labels[i]}を選ぶ`}
+                      onClick={() => {
+                        setActive(i)
+                        setTab('svt')
+                      }}
+                    >
                       ＋
                     </button>
                   )}
+                  <span className={`slot-ce ${tab === 'ce' && ceSlot === i ? 'current' : ''}`}>
+                    <button disabled={!m} aria-label={`${labels[i]}の概念礼装を選ぶ`} title={ce.slots[i]?.name} onClick={() => openCe(i)}>
+                      {ce.slots[i]?.face ? <img src={ce.slots[i].face} alt={ce.slots[i].name} /> : <small>{ce.slots[i] ? '礼装' : '礼装なし'}</small>}
+                    </button>
+                    {ce.slots[i] && (
+                      <button className="slot-remove" aria-label={`${labels[i]}の概念礼装を外す`} onClick={() => ce.onRemove(i)}>
+                        ×
+                      </button>
+                    )}
+                  </span>
                 </div>
               )
             })}
           </div>
         </div>
+        {tab === 'ce' ? (
+          slots[ceSlot] ? (
+            ce.body(ceSlot, cePicked)
+          ) : (
+            <div className="svt-grid-wrap">
+              <p className="muted">先にサーヴァントを選んでください。</p>
+            </div>
+          )
+        ) : (
         <div className="svt-grid-wrap">
           {onDefaults && (
             <div className="row wrap add-defaults">
@@ -268,6 +329,7 @@ export function SlotPicker({
           )}
           {!loading && !sections.some(([, l]) => l.length) && <p className="muted">該当するサーヴァントがいません。</p>}
         </div>
+        )}
       </div>
       {drag &&
         createPortal(

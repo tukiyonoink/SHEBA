@@ -1,4 +1,4 @@
-// クエスト計算の全体設定（どのタブにも効く）。
+// クエスト計算の全タブ共通設定（どのタブにも効く）。
 import type { AutoCrit } from '../../calc/questCalc'
 
 export interface GlobalSettings {
@@ -6,8 +6,6 @@ export interface GlobalSettings {
   showBuffs: boolean
   /** 説明のチップ：すぐ・少し遅れて・出さない */
   tip: 'now' | 'slow' | 'off'
-  /** 後のターンで使うスキルを、前のターンに「〇W 使用」と出す */
-  reserve: boolean
   /** 手順の通常カードに自動でクリティカルのチェックを入れる条件 */
   autoCrit: AutoCrit
   /** カードの説明チップにヒット数を出す */
@@ -16,10 +14,12 @@ export interface GlobalSettings {
   showAoeTotal: boolean
   /** タブを削除する前に確かめる */
   confirmTabDelete: boolean
+  /** 編成はいつも一括編成（個別編成との切り替えを出さない） */
+  alwaysBulk: boolean
 }
 
 export const GLOBAL_KEY = 'sheba:qcalc:global:v1'
-const DEFAULT: GlobalSettings = { showBuffs: true, tip: 'now', reserve: true, autoCrit: 'star', hitTip: true, showAoeTotal: true, confirmTabDelete: false }
+const DEFAULT: GlobalSettings = { showBuffs: true, tip: 'now', autoCrit: 'star', hitTip: true, showAoeTotal: true, confirmTabDelete: false, alwaysBulk: false }
 
 export function loadGlobal(): GlobalSettings {
   try {

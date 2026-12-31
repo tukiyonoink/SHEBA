@@ -9,7 +9,7 @@ import { defaultCeState } from '../../engine/parse/ce'
 import { VIRTUAL_ATK } from '../../search/virtualCe'
 import { defaultNpLevel } from '../../state/seed'
 import { newServantEntry, type AppState, type ServantEntry } from '../../state/store'
-import { CePickerModal } from '../ces/CePickerModal'
+import { CePickerBody } from '../ces/CePickerModal'
 import { SlotPicker, type PickSource } from '../servants/SlotPicker'
 import { Face } from '../shared/common'
 import { useSlotDrag, type DragKind } from './dnd'
@@ -34,7 +34,10 @@ export function Party({
   side,
   beside,
   cost,
+  alwaysBulk,
 }: {
+  /** 一括編成だけにする（切り替えを出さない） */
+  alwaysBulk: boolean
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
   saved: Saved
@@ -48,19 +51,18 @@ export function Party({
   cost: number | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  /** サーヴァントを選ぶポップアップ（開いたときに選んでいる枠の番号） */
-  const [picking, setPicking] = useState<number | null>(null)
+  /** 編成を選ぶポップアップ（開いたときに選んでいる枠とタブ） */
+  const [picking, setPicking] = useState<{ slot: number; tab: 'svt' | 'ce' } | null>(null)
   /** 選び方：one = 1 騎選んだら閉じる、all = 続けて次の枠を選ぶ */
   const [pickMode, setPickMode] = useState<'one' | 'all'>('one')
-  const pickOne = (slot: number) => {
+  const pickOne = (slot: number, tab: 'svt' | 'ce' = 'svt') => {
     setPickMode('one')
-    setPicking(slot)
+    setPicking({ slot, tab })
   }
   const pickAll = () => {
     setPickMode('all')
-    setPicking([...SLOT_LABEL.keys()].find((i) => !saved.members.some((m) => m.slot === i)) ?? 0)
+    setPicking({ slot: [...SLOT_LABEL.keys()].find((i) => !saved.members.some((m) => m.slot === i)) ?? 0, tab: 'svt' })
   }
-  const [cePicking, setCePicking] = useState<string | null>(null)
   const [mcPicking, setMcPicking] = useState(false)
   const supportSlot = supportSlotOf(saved)
   const isSupport = (m: SavedMember) => m.slot === supportSlot
@@ -97,10 +99,6 @@ export function Party({
   }
   const removeCe = (uid: string) => {
     patchMember(uid, (x) => ({ ...x, ce: null }))
-  }
-  const setCe = (ce: SavedCe | null) => {
-    if (cePicking) patchMember(cePicking, (m) => ({ ...m, ce }))
-    setCePicking(null)
   }
   /** ドラッグで入れ替える（from / to は枠の番号）：顔は騎ごと（礼装も一緒に動く）、礼装は礼装だけ */
   const drop = (kind: DragKind, from: number, to: number, copy: boolean) =>
@@ -139,7 +137,7 @@ export function Party({
       onPatch={patchOf(m)}
       onClose={() => setOpen(null)}
       onReselect={() => pickOne(m.slot)}
-      onCeTap={() => setCePicking(m.entry.uid)}
+      onCeTap={() => pickOne(m.slot, 'ce')}
       onCeRemove={() => removeCe(m.entry.uid)}
       onRemove={() => removeMember(m.entry.uid)}
     />
@@ -165,11 +163,13 @@ export function Party({
   return (
     <>
       <div className="qc-party-row">
-      <button className="qc-bulk" onClick={pickAll}>
-        一括
-        <br />
-        編成
-      </button>
+      {!alwaysBulk && (
+        <button className="qc-bulk" onClick={pickAll}>
+          一括
+          <br />
+          編成
+        </button>
+      )}
       <div className="qc-party-box">
       <div className="result-scroll">
         <table className="result-table qc-party">
@@ -203,7 +203,7 @@ export function Party({
                           ×
                         </button>
                         <div className="ce-wrap">
-                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && setCePicking(m.entry.uid)}>
+                          <button className="qc-ce" data-tip={e?.name ?? (m.ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[m.ce.virtual.kind]}）` : '概念礼装を選ぶ')} {...handlers('ce', i, e?.face)} onClick={() => !moved() && pickOne(m.slot, 'ce')}>
                             {e?.face ? <img className="ce-img" src={e.face} alt={e.name} draggable={false} /> : <span className="ce-img ce-none">{m.ce?.virtual ? '仮想' : m.ce ? '礼装' : '礼装なし'}</span>}
                           </button>
                           {m.ce?.mlb && <img className="ce-star" src={starOn} alt="限凸" />}
@@ -285,9 +285,48 @@ export function Party({
 
       {picking !== null && (
         <SlotPicker
-          initial={picking}
-          mode={pickMode}
-          onMode={setPickMode}
+          initial={picking.slot}
+          initialTab={picking.tab}
+          mode={alwaysBulk ? 'all' : pickMode}
+          onMode={alwaysBulk ? undefined : setPickMode}
+          ce={{
+            slots: SLOT_LABEL.map((_, i) => {
+              const c = saved.members.find((x) => x.slot === i)?.ce
+              if (!c) return null
+              const e = equip(c)
+              return { face: e?.face, name: e?.name ?? (c.virtual ? `仮想礼装（${VIRTUAL_LABEL[c.virtual.kind]}）` : '概念礼装') }
+            }),
+            onRemove: (slot) => {
+              const m = saved.members.find((x) => x.slot === slot)
+              if (m) removeCe(m.entry.uid)
+            },
+            body: (slot, picked) => {
+              const m = saved.members.find((x) => x.slot === slot)
+              if (!m) return null
+              const setCe = (ce: SavedCe | null) => {
+                patchMember(m.entry.uid, (x) => ({ ...x, ce }))
+                picked()
+              }
+              return (
+                <CePickerBody
+                  current={m.ce?.equipId}
+                  favorites={state.favorites?.ces ?? []}
+                  owned={state.ces}
+                  ownedSvts={new Set(state.owned.map((e) => e.svtId))}
+                  onPick={(equipId) => {
+                    const e = data?.equips.get(equipId)
+                    const d = e && defaultCeState(e, state.addDefaults)
+                    setCe(d ? { equipId, mlb: d.limit === 4, limit: d.limit, level: d.level } : { equipId, mlb: true })
+                  }}
+                  defaults={state.addDefaults}
+                  onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
+                  onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
+                  onNone={() => setCe(null)}
+                  onPickVirtual={(kind) => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } })}
+                />
+              )
+            },
+          }}
           slots={SLOT_LABEL.map((_, i) => {
             const m = saved.members.find((x) => x.slot === i)
             return m ? { svtId: m.entry.svtId } : null
@@ -305,25 +344,6 @@ export function Party({
           onClose={() => setPicking(null)}
           defaults={state.addDefaults}
           onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
-        />
-      )}
-      {cePicking && (
-        <CePickerModal
-          current={saved.members.find((m) => m.entry.uid === cePicking)?.ce?.equipId}
-          favorites={state.favorites?.ces ?? []}
-          owned={state.ces}
-          ownedSvts={new Set(state.owned.map((e) => e.svtId))}
-          onPick={(equipId) => {
-            const e = data?.equips.get(equipId)
-            const d = e && defaultCeState(e, state.addDefaults)
-            setCe(d ? { equipId, mlb: d.limit === 4, limit: d.limit, level: d.level } : { equipId, mlb: true })
-          }}
-          defaults={state.addDefaults}
-          onDefaults={(d) => update((s) => ({ ...s, addDefaults: d }))}
-          onPickOwned={(c) => setCe({ equipId: c.equipId, mlb: c.mlb, limit: c.limit, level: c.level })}
-          onNone={() => setCe(null)}
-          onPickVirtual={(kind) => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } })}
-          onClose={() => setCePicking(null)}
         />
       )}
       {mcPicking && (

@@ -133,7 +133,7 @@ export function QuestCalcTab({
             </div>
             {error && <p className="error">読み込み失敗: {error}</p>}
 
-            <Party state={state} update={update} saved={saved} setSaved={setSaved} data={base.data}
+            <Party alwaysBulk={global.alwaysBulk} state={state} update={update} saved={saved} setSaved={setSaved} data={base.data}
               cost={members && planCost({ units: members.map((m) => m.spec), ces: members.map((m) => m.ce) })}
               side={wide ? side : null}
               beside={<QuestCalcOptions saved={saved} setSaved={setSaved} global={global} setGlobal={setGlobal} />} />
@@ -155,7 +155,6 @@ export function QuestCalcTab({
               autoCrit={global.autoCrit}
               hitTip={global.hitTip}
               reservedAt={(actor, slot) => {
-                if (!global.reserve) return null
                 const later = turns.slice(i + 1).find((t) => t.skills.some((s) => s.actor === actor && s.slot === slot))
                 return later ? later.wave + 1 : null
               } }

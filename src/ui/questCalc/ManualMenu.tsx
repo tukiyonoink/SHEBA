@@ -49,7 +49,7 @@ export function ManualMenu({
         ]
         const values = turn.manual?.[at.key]
         return (
-          <div className="qc-card-menu qc-manual-menu" role="dialog" aria-label="バフ・デバフを手で追加" style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 260)), top: Math.max(4, Math.min(at.y, window.innerHeight - 480)) }}>
+          <div className="qc-card-menu qc-manual-menu" role="dialog" aria-label="バフ・デバフを手動で追加" style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 260)), top: Math.max(4, Math.min(at.y, window.innerHeight - 480)) }}>
             <div className="qc-row qc-targets">
               {targets.map((t) => (
                 <button key={t.key} className={`mini ${at.key === t.key ? 'active' : ''}`} aria-label={t.label} title={t.label} aria-pressed={at.key === t.key} onClick={() => onSelect(t.key)}>

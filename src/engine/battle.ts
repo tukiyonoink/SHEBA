@@ -133,7 +133,7 @@ export class Battle {
       const traits = new Set(spec.traits)
       return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits), tempTraits: [] }
     })
-    this.fieldSize = Math.max(3, this.quest.fieldSizes?.[w] ?? 3)
+    this.fieldSize = this.quest.fieldLimit ?? Math.max(3, this.quest.fieldSizes?.[w] ?? 3)
     this.enemies = states.slice(0, this.fieldSize)
     this.reserve = states.slice(this.fieldSize)
   }

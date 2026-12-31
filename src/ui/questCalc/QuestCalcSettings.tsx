@@ -1,11 +1,11 @@
-// クエスト計算の設定（全体設定と、このタブだけの設定）。
+// クエスト計算の設定（全タブ共通設定と、このタブだけの設定）。
 import type { getClassBoards } from '../../data/atlas'
 import { openSquares, squareKey } from '../../state/classScore'
 import type { AppState } from '../../state/store'
 import { ClassScoreBoards } from '../master/ClassScore'
 import { Modal } from '../shared/Modal'
 import type { GlobalSettings } from './global'
-import type { Saved } from './saved'
+import { DEFAULT_FIELD_LIMIT, type Saved } from './saved'
 
 export function QuestCalcSettings({
   saved,
@@ -26,7 +26,16 @@ export function QuestCalcSettings({
 }) {
   return (
     <Modal title="クエスト計算設定" onClose={onClose}>
-      <h3 className="qc-setting-head">全体設定</h3>
+      <h3 className="qc-setting-head">全タブ共通設定</h3>
+      <fieldset className="qc-radios">
+        <legend>説明の表示</legend>
+        {([['now', '即'], ['slow', '少し遅れて'], ['off', 'なし']] as const).map(([v, l]) => (
+          <label key={v} className="qc-check">
+            <input type="radio" name="qc-tip" checked={global.tip === v} onChange={() => setGlobal({ tip: v })} />
+            {l}
+          </label>
+        ))}
+      </fieldset>
       <label className="qc-check">
         <input type="checkbox" checked={global.showAoeTotal} onChange={(ev) => setGlobal({ showAoeTotal: ev.target.checked })} />
         全体宝具の全体ダメージも表示する
@@ -38,6 +47,10 @@ export function QuestCalcSettings({
       <label className="qc-check">
         <input type="checkbox" checked={global.confirmTabDelete} onChange={(ev) => setGlobal({ confirmTabDelete: ev.target.checked })} />
         タブ削除時に警告を出す
+      </label>
+      <label className="qc-check">
+        <input type="checkbox" checked={global.alwaysBulk} onChange={(ev) => setGlobal({ alwaysBulk: ev.target.checked })} />
+        いつでも一括編成
       </label>
       <fieldset className="qc-radios">
         <legend>手順のクリ殴りのチェック</legend>
@@ -55,8 +68,19 @@ export function QuestCalcSettings({
         ))}
       </fieldset>
       <h3 className="qc-setting-head">このタブの設定</h3>
+      <label className="qc-check">
+        一度に出現するエネミーの上限を
+        <select aria-label="一度に出現するエネミーの上限" value={saved.fieldLimit ?? DEFAULT_FIELD_LIMIT} onChange={(ev) => setSaved((s) => ({ ...s, fieldLimit: Number(ev.target.value) }))}>
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        体とする
+      </label>
       <div className="qc-class-score">
-        <b>クラススコア（このタブだけ追加）</b>
+        <b>クラススコア</b>
         <small className="muted">「クラススコア」タブで登録したマスは最初から反映されています。一時的に伸ばしたいマスを押してください。</small>
         {!!saved.classExtra?.length && (
           <button className="mini" onClick={() => setSaved((s) => ({ ...s, classExtra: undefined }))}>

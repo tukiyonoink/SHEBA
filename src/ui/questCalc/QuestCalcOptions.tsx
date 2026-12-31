@@ -13,21 +13,9 @@ export function QuestCalcOptions({ saved, setSaved, global, setGlobal }: { saved
         <input type="checkbox" checked={global.showBuffs} onChange={(ev) => setGlobal({ showBuffs: ev.target.checked })} />
         バフを表示
       </label>
-      <label className="qc-ignore">
-        <input type="checkbox" checked={global.reserve} onChange={(ev) => setGlobal({ reserve: ev.target.checked })} />
-        スキル使用予約
-      </label>
       <label className="qc-ignore" title="控えも含めた 6 騎のスキルを使える（ゲームには無い使い方）">
         <input type="checkbox" checked={!!saved.extended} onChange={(ev) => setSaved((s) => ({ ...s, extended: ev.target.checked }))} />
         拡張モード
-      </label>
-      <label className="qc-ignore">
-        説明の表示
-        <select value={global.tip} onChange={(ev) => setGlobal({ tip: ev.target.value as GlobalSettings['tip'] })}>
-          <option value="now">即</option>
-          <option value="slow">少し遅れて</option>
-          <option value="off">なし</option>
-        </select>
       </label>
     </div>
   )
