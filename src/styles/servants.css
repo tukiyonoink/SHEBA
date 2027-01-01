@@ -118,7 +118,7 @@ button.mini { padding: 2px 7px; font-size: 0.8rem; }
 /* レベルごとの効果量の表 */
 .info-levels { width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed; font-size: 10px; font-variant-numeric: tabular-nums; }
 .info-levels th, .info-levels td { padding: 1px 0; text-align: center; border: 1px solid var(--line); }
-.info-levels td { white-space: nowrap; letter-spacing: -0.04em; }
+.info-levels td { white-space: pre-line; overflow-wrap: anywhere; letter-spacing: -0.04em; }
 .info-levels .info-levels-label { padding: 1px 3px; text-align: left; font-weight: normal; }
 .info-levels .on { background: var(--accent-soft); font-weight: 700; }
 .info-deck { display: inline-flex; gap: 2px; }

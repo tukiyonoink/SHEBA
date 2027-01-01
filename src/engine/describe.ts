@@ -267,7 +267,13 @@ function levelRows(detail: string, entries: Entry[], count: number): LevelRow[] 
     // 「確率」は見出しに回す（100% になるレベルは値が空になるので埋める）
     const chance = values.some((v) => v.includes('確率'))
     if (chance) values = values.map((v) => v.replace('確率', '') || '100%')
-    return new Set(values).size > 1 ? [{ label: chance && !text.includes('確率') ? `${text}（確率）` : text, values }] : []
+    if (new Set(values).size < 2) return []
+    // どのレベルでも同じ値（特攻の倍率など）は見出しに出し、変わる値だけを表に並べる
+    const parts = values.map((v) => v.split('・'))
+    const same = parts[0].filter((x) => x && parts.every((p) => p.includes(x)))
+    const cells = parts.map((p) => p.filter((x) => !same.includes(x)).join('\n'))
+    const notes = [...(chance && !text.includes('確率') ? ['確率'] : []), ...same]
+    return [{ label: notes.length ? `${text}（${notes.join('・')}）` : text, values: cells }]
   })
   // 対象違いで同じ内容の行は 1 つにする
   return [...new Map(rows.map((r) => [`${r.label}:${r.values.join()}`, r])).values()]
