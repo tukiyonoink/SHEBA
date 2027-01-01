@@ -208,12 +208,12 @@ export const CATEGORY_GROUPS: [string, string[]][] = [
 export const EX_KEY = 'EX性能アップ'
 /** 累計で「特攻付与」をまとめて足すキー */
 export const SPECIAL_ALL = '特攻'
-/** 累計のカードの色ごとの効果（ボタン 1 つ分） */
-export const CARD_COLORS: { label: 'B' | 'Q' | 'A' | 'EX'; icon: number; keys: string[] }[] = [
-  { label: 'B', icon: 306, keys: ['バスター性能アップ', 'バスター耐性ダウン'] },
-  { label: 'Q', icon: 304, keys: ['クイック性能アップ', 'クイック耐性ダウン'] },
-  { label: 'A', icon: 305, keys: ['アーツ性能アップ', 'アーツ耐性ダウン'] },
-  { label: 'EX', icon: 300, keys: [EX_KEY] },
+/** 累計のカードの色ごとの効果 */
+export const CARD_COLORS: { label: 'B' | 'Q' | 'A' | 'EX'; keys: string[] }[] = [
+  { label: 'B', keys: ['バスター性能アップ', 'バスター耐性ダウン'] },
+  { label: 'Q', keys: ['クイック性能アップ', 'クイック耐性ダウン'] },
+  { label: 'A', keys: ['アーツ性能アップ', 'アーツ耐性ダウン'] },
+  { label: 'EX', keys: [EX_KEY] },
 ]
 /** カードの合計のしかた：main = いちばん大きい色 + EX、one = 色と EX のうちいちばん大きいもの、all = すべて */
 export type CardMode = 'main' | 'one' | 'all'
@@ -591,4 +591,42 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
     total: [...total.values()].sort((a, b) => Number(b.unit === '%') - Number(a.unit === '%')),
     parts: [...parts.values()].sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)),
   }
+}
+
+/** 累計の区切り線より下の行は、合計せずに絞り込みだけに使う */
+export const SUM_FILTER_ROWS: string[][] = SUM_ROWS.slice(SUM_ROWS.indexOf(null) + 1).flatMap((r) => (r ? [r[1]] : []))
+
+/** 数値で絞る範囲（どちらかだけでもよい） */
+export type Bounds = Record<string, { min?: number; max?: number }>
+
+/**
+ * 選んだ効果の条件を 1 騎ぶんの行が満たすか。効果を持ち、範囲があれば合計（特攻は大きいもの）がその中、を「当てはまる」とする。
+ * - filterRows の行：選んだものがあれば、どれか 1 つが当てはまる
+ * - それ以外（累計）の効果：どれか 1 つが当てはまる。範囲を入れたものは必ず当てはまる
+ * - groups（攻撃力・カード）：and なら選んだものすべて、or なら範囲を入れていてもどれか 1 つでよい
+ */
+export function matchesSelection(
+  rows: { k: EffectRow['k']; e: EffectRow['e'] }[],
+  selected: string[],
+  { groups = [], filterRows = [], bounds = {} }: { groups?: { keys: string[]; all: boolean }[]; filterRows?: string[][]; bounds?: Bounds } = {},
+): boolean {
+  const has = (key: string) => {
+    if (!rows.some((r) => r.e.some((item) => isSumKey(item[0], [key])))) return false
+    const b = bounds[key]
+    if (!b || (b.min === undefined && b.max === undefined)) return true
+    const value = sumEffects(rows, [key]).total[0]?.value
+    return value !== undefined && (b.min === undefined || value >= b.min) && (b.max === undefined || value <= b.max)
+  }
+  const chosen = (keys: string[]) => keys.filter((k) => selected.includes(k))
+  const bounded = (key: string) => bounds[key]?.min !== undefined || bounds[key]?.max !== undefined
+  const filterKeys = filterRows.flat()
+  const summed = selected.filter((k) => !filterKeys.includes(k))
+  if (summed.length && !summed.some(has)) return false
+  for (const g of groups) {
+    const own = chosen(g.keys)
+    if (!own.length) continue
+    if (g.all ? !own.every(has) : own.some(bounded) && !own.some(has)) return false
+  }
+  if (summed.some((k) => bounded(k) && !groups.some((g) => g.keys.includes(k)) && !has(k))) return false
+  return filterRows.every((row) => !chosen(row).length || chosen(row).some(has))
 }

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { skillIconUrl } from '../../data/assets'
 import { getEffectIndex } from '../../data/atlas'
-import { amountValue, CARD_COLORS, CATEGORY_GROUPS, EFFECT_CATEGORIES, isSumKey, keyIcon, largestAmount, matchCategory, MULTI_COLOR, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, SUM_ROWS, sumEffects, TARGET_LABEL, VALUELESS_KEYS, type CardMode, type EffectRow, type EffectTarget } from '../../data/effectIndex'
+import { amountValue, CARD_COLORS, matchesSelection, CATEGORY_GROUPS, EFFECT_CATEGORIES, isSumKey, keyIcon, largestAmount, matchCategory, MULTI_COLOR, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, SUM_FILTER_ROWS, SUM_ROWS, sumEffects, TARGET_LABEL, VALUELESS_KEYS, type Bounds, type CardMode, type EffectRow, type EffectTarget } from '../../data/effectIndex'
 import type { AppState } from '../../state/store'
 import { AssetImg, CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
 import { ClassIcon, FilterChips } from './ServantGrid'
@@ -42,17 +42,75 @@ const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
 const RANGE_LABEL = { all: '全体', one: '単体', support: '補助' } as const
 /** 効果の選択肢の表示（アイコンがあれば付ける） */
-const keyChip = (key: string): [string, React.ReactNode] => {
+const keyChip = (key: string) => {
   const icon = keyIcon(key)
-  return [
-    key,
-    <span key={key} className="key-chip">
+  return (
+    <span className="key-chip">
       {icon !== undefined && <AssetImg src={skillIconUrl(icon)} alt="" width={18} height={18} loading="lazy" />}
       {keyLabel(key)}
-    </span>,
-  ]
+    </span>
+  )
 }
 const PAGE = 60
+/** 数値で絞る入力欄の値 [以上, 以下]（空は指定なし） */
+type RangeText = Record<string, [string, string]>
+const toBounds = (ranges: RangeText): Bounds =>
+  Object.fromEntries(Object.entries(ranges).map(([k, [min, max]]) => [k, { min: min === '' ? undefined : Number(min), max: max === '' ? undefined : Number(max) }]))
+/** 効果の選択肢。数値入力をするときは、右に以上・以下の欄を出す */
+function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: string[]; value: string[]; onChange: (v: string[]) => void; ranges: RangeText | null; onRange: (key: string, v: [string, string]) => void }) {
+  return (
+    <div className="chips">
+      {keys.map((key) => {
+        const on = value.includes(key)
+        const range = ranges?.[key] ?? ['', '']
+        return (
+          <span key={key} className="effect-chip">
+            <button type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== key) : [...value, key])}>
+              {keyChip(key)}
+            </button>
+            {ranges && !VALUELESS_KEYS.includes(key) && (
+              <span className="effect-range">
+                {(['以上', '以下'] as const).map((side, i) => (
+                  <label key={side}>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      aria-label={`${keyLabel(key)} ${side}`}
+                      value={range[i]}
+                      onChange={(ev) => {
+                        onRange(key, i ? [range[0], ev.target.value] : [ev.target.value, range[1]])
+                        // 数値を入れた効果は、選んだことにする
+                        if (ev.target.value !== '' && !on) onChange([...value, key])
+                      }}
+                    />
+                    {side}
+                  </label>
+                ))}
+              </span>
+            )}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+/** 計算式の B・Q・A・EX に色を付ける。その色の効果を選んでいれば明るく、いなければ薄くする */
+function Formula({ text, selected }: { text: string; selected: string[] }) {
+  return (
+    <small className="card-formula">
+      {text.split(/(EX|B|Q|A)/).map((part, i) => {
+        const color = CARD_COLORS.find((c) => c.label === part)
+        if (!color) return part
+        return (
+          <span key={i} className={`formula-${part} ${color.keys.some((k) => selected.includes(k)) ? 'on' : ''}`}>
+            {part}
+          </span>
+        )
+      })}
+    </small>
+  )
+}
 const CARD_MODES: [CardMode, string, string][] = [
   ['main', '最大量の1色（とEX）', '(B or Q or A) + EX'],
   ['one', '色とEXの中から最大量', 'B or Q or A or EX'],
@@ -65,7 +123,7 @@ const BUFF_TARGETS: EffectTarget[] = ['party', 'others', 'one']
 const DEBUFF_TARGETS: EffectTarget[] = ['enemyAll', 'enemy']
 
 /** 枠で囲んだ選択肢。枠（見出し）を押すと中身をまとめて選ぶ・外す */
-function ChipBox({ title, all, value, onChange, children }: { title: string; all: string[]; value: string[]; onChange: (v: string[]) => void; children: React.ReactNode }) {
+function ChipBox({ title, all, value, onChange, extra, children }: { title: string; all: string[]; value: string[]; onChange: (v: string[]) => void; extra?: React.ReactNode; children: React.ReactNode }) {
   const on = all.every((k) => value.includes(k))
   const rest = value.filter((k) => !all.includes(k))
   const toggle = () => onChange(on ? rest : [...rest, ...all])
@@ -78,9 +136,12 @@ function ChipBox({ title, all, value, onChange, children }: { title: string; all
         if (hit === ev.currentTarget) toggle()
       }}
     >
-      <button type="button" className="chip-box-title" aria-pressed={on} onClick={toggle}>
-        {title}
-      </button>
+      <div className="chip-box-head">
+        <button type="button" className="chip-box-title" aria-pressed={on} onClick={toggle}>
+          {title}
+        </button>
+        {extra}
+      </div>
       {children}
     </div>
   )
@@ -111,6 +172,11 @@ export function EffectTab({ state }: { state: AppState }) {
   const [order, setOrder] = useState<'amount' | 'rarity'>('amount')
   /** 防御・回復系より下を開く */
   const [showMore, setShowMore] = useState(false)
+  /** 累計の攻撃力・カードは、選んだ効果をすべて持つ騎に絞る（and）か、どれかでよい（or） */
+  const [allOf, setAllOf] = useState<Record<string, boolean>>({})
+  /** 効果を数値でも絞る */
+  const [numeric, setNumeric] = useState(false)
+  const [amounts, setAmounts] = useState<RangeText>({})
   /** 累計のカードの合計のしかた */
   const [cardMode, setCardMode] = useState<CardMode>('main')
   /** カードの中で、複合色バフだけに絞る */
@@ -133,11 +199,13 @@ export function EffectTab({ state }: { state: AppState }) {
   const owned = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const results = useMemo(() => {
     if (summing ? !sumKeys.length : !category) return []
+    const bounds = numeric ? toBounds(amounts) : {}
+    const filterKeys = SUM_FILTER_ROWS.flat()
     const matched = new Map<number, { row: EffectRow; hit: EffectRow['e'] }[]>()
     for (const r of index.data ?? []) {
       if (kinds.length && !kinds.includes(r.k)) continue
       if (cts.length && !(r.ct !== undefined && cts.includes(r.ct))) continue
-      const own = summing ? r.e.filter((e) => isSumKey(e[0], sumKeys) && (VALUELESS_KEYS.includes(e[0]) || amountValue(e))) : matchCategory(r, multiColor && category!.label === MULTI_COLOR.label ? MULTI_COLOR : category!).filter(([k]) => !picked.length || picked.includes(k))
+      const own = summing ? r.e.filter((e) => isSumKey(e[0], sumKeys) && (filterKeys.includes(e[0]) || amountValue(e))) : matchCategory(r, multiColor && category!.label === MULTI_COLOR.label ? MULTI_COLOR : category!).filter(([k]) => !picked.length || picked.includes(k))
       const hit = own.filter(([, t, turn]) => (!targets.length || (t && targets.includes(t))) && (!turns.length || turns.includes(turn)))
       if (!hit.length) continue
       matched.set(r.s, [...(matched.get(r.s) ?? []), { row: r, hit }])
@@ -151,14 +219,23 @@ export function EffectTab({ state }: { state: AppState }) {
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
-        const sum = summing ? sumEffects(m.map((x) => ({ k: x.row.k, e: x.hit })), sumKeys, cardMode) : null
+        const own = m.map((x) => ({ k: x.row.k, e: x.hit }))
+        const selection = summing
+          ? { groups: SUM_ROWS.flatMap((row) => (row && (row[0] === '攻撃力' || row[0] === 'カード') ? [{ keys: row[1], all: !!allOf[row[0]] }] : [])), filterRows: SUM_FILTER_ROWS, bounds }
+          : { filterRows: [subKeys], bounds }
+        if (!matchesSelection(own, summing ? sumKeys : picked, selection)) return []
+        // 区切り線より下は絞り込みだけで、累計には含めない
+        const summed = sumKeys.filter((k) => !filterKeys.includes(k))
+        const sum = summing && summed.length ? sumEffects(own, summed, cardMode) : null
         const score: [number, number] = sum
           ? [sum.total.find((t) => t.unit === '%')?.value ?? 0, sum.total.find((t) => t.unit !== '%')?.value ?? 0]
-          : largestAmount(m.flatMap((x) => x.hit))
+          : summing
+            ? [0, 0]
+            : largestAmount(m.flatMap((x) => x.hit))
         return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k), sum, score }]
       })
       .sort((x, y) => (order === 'amount' ? y.score[0] - x.score[0] || y.score[1] - x.score[1] : 0) || y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
-  }, [index.data, byId, summing, sumKeys, category, multiColor, cardMode, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, order])
+  }, [index.data, byId, summing, sumKeys, category, multiColor, cardMode, allOf, numeric, amounts, subKeys, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, order])
 
   const choose = (label: string) => {
     setLimit(PAGE)
@@ -181,13 +258,17 @@ export function EffectTab({ state }: { state: AppState }) {
     setPicked([])
     setMultiColor(false)
     setSumKeys([])
+    setAllOf({})
+    setNumeric(false)
+    setAmounts({})
   }
   const targetChips = (keys: EffectTarget[]) => (
     <FilterChips options={keys.map((k): [EffectTarget, string] => [k, TARGET_LABEL[k]])} value={targets.filter((t) => keys.includes(t))} onChange={(next) => setTargets([...targets.filter((t) => !keys.includes(t)), ...next])} />
   )
-  const sumChips = (keys: string[]) => (
-    <FilterChips options={keys.map(keyChip)} value={sumKeys.filter((k) => keys.includes(k))} onChange={(next) => chooseSum([...sumKeys.filter((k) => !keys.includes(k)), ...next])} />
+  const effectChips = (keys: string[], value: string[], onChange: (v: string[]) => void) => (
+    <EffectChips keys={keys} value={value} onChange={onChange} ranges={numeric ? amounts : null} onRange={(key, v) => setAmounts((a) => ({ ...a, [key]: v }))} />
   )
+  const sumChips = (keys: string[]) => effectChips(keys, sumKeys.filter((k) => keys.includes(k)), (next) => chooseSum([...sumKeys.filter((k) => !keys.includes(k)), ...next]))
   const filterRow = (label: string, chips: React.ReactNode) => (
     <tr>
       <th>{label}</th>
@@ -260,33 +341,32 @@ export function EffectTab({ state }: { state: AppState }) {
                     row && (row[0] === '攻撃力' || row[0] === 'カード') ? (
                       <tr key={row[0]}>
                         <td colSpan={2}>
-                          <ChipBox title={row[0]} all={row[1]} value={sumKeys} onChange={chooseSum}>
-                            {row[0] !== 'カード' ? (
-                              sumChips(row[1])
-                            ) : (
-                              <>
-                                <div className="card-mode">
-                                  {CARD_MODES.map(([mode, label, formula]) => (
-                                    <label key={mode}>
-                                      <input type="radio" name="card-mode" checked={cardMode === mode} onChange={() => setCardMode(mode)} />
-                                      {label}
-                                      <small className="muted">{formula}</small>
-                                    </label>
-                                  ))}
-                                </div>
-                                <div className="card-colors">
-                                  {CARD_COLORS.map((c) => {
-                                    const on = c.keys.some((k) => sumKeys.includes(k))
-                                    const rest = sumKeys.filter((k) => !c.keys.includes(k))
-                                    return (
-                                      <button key={c.label} type="button" className={`card-color card-color-${c.label} ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => chooseSum(on ? rest : [...rest, ...c.keys])}>
-                                        <AssetImg src={skillIconUrl(c.icon)} alt="" width={24} height={24} />
-                                        {c.label}
-                                      </button>
-                                    )
-                                  })}
-                                </div>
-                              </>
+                          <ChipBox
+                            title={row[0]}
+                            all={row[1]}
+                            value={sumKeys}
+                            onChange={chooseSum}
+                            extra={
+                              <span className="and-or">
+                                {([false, true] as const).map((all) => (
+                                  <button key={String(all)} type="button" className={`chip ${!!allOf[row[0]] === all ? 'on' : ''}`} aria-pressed={!!allOf[row[0]] === all} onClick={() => setAllOf((a) => ({ ...a, [row[0]]: all }))}>
+                                    {all ? 'and' : 'or'}
+                                  </button>
+                                ))}
+                              </span>
+                            }
+                          >
+                            {sumChips(row[1])}
+                            {row[0] === 'カード' && (
+                              <div className="card-mode">
+                                {CARD_MODES.map(([mode, label, formula]) => (
+                                  <label key={mode}>
+                                    <input type="radio" name="card-mode" checked={cardMode === mode} onChange={() => setCardMode(mode)} />
+                                    {label}
+                                    <Formula text={formula} selected={sumKeys} />
+                                  </label>
+                                ))}
+                              </div>
                             )}
                           </ChipBox>
                         </td>
@@ -311,7 +391,7 @@ export function EffectTab({ state }: { state: AppState }) {
                     </td>
                   </tr>
                 )}
-                {!summing && subKeys.length > 1 && filterRow('効果', <FilterChips options={subKeys.map(keyChip)} value={picked} onChange={setPicked} />)}
+                {!summing && subKeys.length > 1 && filterRow('効果', effectChips(subKeys, picked, setPicked))}
                 {!summing &&
                   category!.label === MULTI_COLOR.label &&
                   filterRow('複合色', <FilterChips options={[[1, '複合色バフだけ']]} value={multiColor ? [1] : []} onChange={(v) => setMultiColor(v.length > 0)} />)}
@@ -349,6 +429,14 @@ export function EffectTab({ state }: { state: AppState }) {
               <input type="checkbox" checked={ownedOnly} onChange={(e) => setOwnedOnly(e.target.checked)} />
               所持サーヴァントだけ
             </label>
+            <div className="numeric-mode">
+              {([false, true] as const).map((v) => (
+                <label key={String(v)}>
+                  <input type="radio" name="numeric-mode" checked={numeric === v} onChange={() => setNumeric(v)} />
+                  {v ? '数値入力をする' : '数値入力をしない'}
+                </label>
+              ))}
+            </div>
           </Section>
 
           <Section title={`${summing ? SUM : category!.label}：サーヴァント（${results.length}）`}>
@@ -363,7 +451,7 @@ export function EffectTab({ state }: { state: AppState }) {
             <p className="muted">
               <small>
                 {summing
-                  ? '累計は、スキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。カードは選んだ色ごとに性能アップと耐性ダウンを足し、上の選択に従って数えます。'
+                  ? '累計は、スキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。カードは色ごとに性能アップと耐性ダウンを足し、上の選択に従って数えます。区切り線より下の効果は絞り込みだけで、累計に含めません。数値の範囲は、効果ごとの合計で比べます。'
                   : '効果量の順は、当てはまる効果のうちいちばん大きい値で比べます（スキル Lv10、宝具 Lv1・OC1）。'}
               </small>
             </p>

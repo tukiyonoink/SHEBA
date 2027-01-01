@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATEGORY_GROUPS, EFFECT_CATEGORIES, effectKeys, largestAmount, sumEffects } from '../effectIndex'
+import { CATEGORY_GROUPS, EFFECT_CATEGORIES, effectKeys, largestAmount, matchesSelection, sumEffects } from '../effectIndex'
 import type { NiceFunction } from '../atlasTypes'
 
 const func = (funcType: string, funcTargetType: string, buff?: { type: string; name: string; self?: number[] }): NiceFunction => ({
@@ -63,6 +63,24 @@ describe('sumEffects の特攻', () => {
       { k: 0, e: [['特攻付与:竜', 'self', 3, '30%']] },
     ]
     expect(sumEffects(rows, ['特攻', '攻撃力アップ']).total).toEqual([{ value: 75, unit: '%' }])
+  })
+})
+
+describe('matchesSelection', () => {
+  const rows: Parameters<typeof matchesSelection>[0] = [{ k: 0, e: [['攻撃力アップ', 'self', 3, '20%'], ['必中', 'self', 1, '']] }]
+  const atk = { keys: ['攻撃力アップ', '防御力ダウン'], all: false }
+  const keys = ['攻撃力アップ', '防御力ダウン']
+  it('or はどれか、and はすべて', () => {
+    expect(matchesSelection(rows, keys, { groups: [atk] })).toBe(true)
+    expect(matchesSelection(rows, keys, { groups: [{ ...atk, all: true }] })).toBe(false)
+  })
+  it('区切り線より下は、持っているものに絞る', () => {
+    expect(matchesSelection(rows, ['攻撃力アップ', '必中'], { filterRows: [['必中']] })).toBe(true)
+    expect(matchesSelection(rows, ['攻撃力アップ', 'OC増加'], { filterRows: [['OC増加']] })).toBe(false)
+  })
+  it('数値は以上・以下のどちらかだけでもよい', () => {
+    const match = (min?: number, max?: number) => matchesSelection(rows, ['攻撃力アップ'], { bounds: { 攻撃力アップ: { min, max } } })
+    expect([match(20), match(21), match(undefined, 20), match(undefined, 19), match()]).toEqual([true, false, true, false, true])
   })
 })
 
