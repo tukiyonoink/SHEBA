@@ -13,7 +13,7 @@ import { newServantEntry, type AppState, type ServantEntry } from '../../state/s
 import type { SavedCe } from '../questCalc/saved'
 import { virtualToSpec } from '../questCalc/virtualCe'
 import { classKey, useAsync } from '../shared/common'
-import type { PartyColor, PartyKey, RankParty, RankTab } from './saved'
+import { DEFAULT_OC, type PartyColor, type PartyKey, type RankParty, type RankTab } from './saved'
 
 const CHUNK = 24
 
@@ -136,6 +136,7 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
         allowBenchSkills: true,
         overkillOnKillingHit: view.settings.overkillOnKillingHit,
         randomRate: rate,
+        minOc: saved.oc ?? DEFAULT_OC,
       },
     }
     /** 宝具と殴りの、それぞれの出し方（指定が「なし」のほうは除く） */
@@ -161,7 +162,7 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
         const best = results.sort((a, b) => b[saved.sort] - a[saved.sort])[0]
         return best ? [{ ...best, b, spec, owned: owned.has(b.id) }] : []
       })
-  }, [quest, attackers, parties, d, saved.mode, saved.split, saved.self, saved.selfOff, saved.npCards, saved.hitCards, saved.crit, saved.sort, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
+  }, [quest, attackers, parties, d, saved.mode, saved.split, saved.self, saved.selfOff, saved.npCards, saved.hitCards, saved.crit, saved.oc, saved.sort, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
 
   const rows = useMemo(
     () =>

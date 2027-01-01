@@ -730,7 +730,7 @@ export class Battle {
     const used = new Set<ActiveBuff>()
     const ocUp = Math.floor(sumBuffs(u.buffs, ['upChagetd'], npTraits, new Set(), holderT, t, this.ctx.stars, used))
     // ゲージが 100% 未満で撃つ場合（クエスト計算の「NP を無視」）も、1 段階目から数える
-    const oc = clamp(Math.max(1, Math.floor(u.gauge / GAUGE_FULL)) + chainPos + ocUp, 1, 5)
+    const oc = clamp(Math.max(this.ctx.opts.minOc ?? 1, Math.floor(u.gauge / GAUGE_FULL)) + chainPos + ocUp, 1, 5)
     const gaugeBefore = u.gauge
     u.gauge = 0
     // 好感度：有効なコマンドカード +3、オーバーチャージ 2 段階目から 1 段階ごとに +5

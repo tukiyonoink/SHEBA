@@ -470,6 +470,8 @@ export interface SimOptions {
   randomRate?: number
   /** 宝具の前に通常カード 2 枚、後に Extra Attack を付けるブレイブチェインを使えるか（配られたカードは問わない前提） */
   allowBrave?: boolean
+  /** 宝具の OC の最低段階（1〜5。ランキングの指定。ゲージや OC アップで上がる分は上に足される） */
+  minOc?: number
   /** 宝具を撃たない wave を、通常カード 3 枚＋Extra Attack で倒すことを許すか（配られたカードは問わない前提） */
   allowCardWave?: boolean
   /** 敵への即死（確殺のときだけ）を使うか */

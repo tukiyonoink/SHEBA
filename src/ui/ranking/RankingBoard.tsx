@@ -10,7 +10,7 @@ import { Tips } from '../shared/Tips'
 import { RankEnemies } from './RankEnemies'
 import { RankList } from './RankList'
 import { RankParty } from './RankParty'
-import { copyParty, HIT_CARDS, NP_CARDS, PARTY_COLORS, type PartyKey, type RankTab } from './saved'
+import { copyParty, DEFAULT_OC, HIT_CARDS, NP_CARDS, PARTY_COLORS, type PartyKey, type RankTab } from './saved'
 import { useRanking } from './useRanking'
 
 const NP_LEVELS = [['np5', '★5'], ['np4', '★4'], ['npLow', '★3以下'], ['npJunrei', '巡霊の祝祭']] as const
@@ -85,6 +85,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
           {(
             [
               ['宝具', NP_CARDS, saved.npCards, (v: RankTab['npCards']) => ({ npCards: v })],
+              ['OC', [[1, '100%'], [2, '200%'], [3, '300%'], [4, '400%'], [5, '500%']], saved.oc ?? DEFAULT_OC, (v: number) => ({ oc: v })],
               ['殴り', HIT_CARDS, saved.hitCards, (v: RankTab['hitCards']) => ({ hitCards: v })],
               ['クリ殴り', [[true, '確定クリティカル'], [false, '非クリティカル']], saved.crit, (v: boolean) => ({ crit: v })],
             ] as const

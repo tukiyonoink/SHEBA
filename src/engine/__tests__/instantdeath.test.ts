@@ -96,4 +96,12 @@ describe('即死の表示とランキング', () => {
     expect(normal.parts.length).toBe(4)
     expect(crit.main).toBeGreaterThan(normal.main)
   })
+  it('OC の指定で、宝具の OC の最低段階が変わる', () => {
+    const base = shooter()
+    const spec = { ...base, np: { ...base.np, effectsByOc: base.np.effectsByOc.map((list, i) => list.map((e) => (e.kind === 'damage' ? { ...e, multiplier: e.multiplier * (i + 1) } : e))) } }
+    const input = { helpers: [], mc: null, mcSel: {}, quest: quest(1000), wave: 0, target: 0, rel, opts: { ...opts, allowInstantDeath: false } }
+    const oc1 = rankNp(input, spec, null, {})!
+    const oc5 = rankNp({ ...input, opts: { ...input.opts, minOc: 5 } }, spec, null, {})!
+    expect(oc5.main).toBeGreaterThan(oc1.main)
+  })
 })
