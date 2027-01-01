@@ -1,7 +1,7 @@
 // ゲームデータの取得とキャッシュ。
 // サーヴァント・礼装などは、ビルド時に生成した同じサイト内の data/ を優先して読み、
 // 無い場合（開発中やテスト）は Atlas Academy API から直接取得する。
-// クエスト（敵編成）は種類が多く更新も頻繁なので、常に API から取得する。
+// クエスト（敵編成）は種類が多いので、メインのフリクエと奏章だけを同梱し、ほかは API から取得する。
 // ブラウザでは IndexedDB (idb-keyval) に保存し、使えない環境ではメモリのみ。
 import { clear, get, set } from 'idb-keyval'
 import type {
@@ -15,6 +15,7 @@ import type {
   NiceWarQuest,
 } from './atlasTypes'
 import { type EffectRow, buildEffectIndex } from './effectIndex'
+import { useBundledFormFaces } from './skillForms'
 import {
   isPlayableServant,
   slimBasicServant,
@@ -22,13 +23,14 @@ import {
   slimEquip,
   slimEventWars,
   slimGrandWars,
+  slimQuestPhase,
+  slimWarQuests,
   type GrandWar,
   type DropItem,
   type QuestInfo,
   slimCommandCode,
   slimMysticCode,
   slimServant,
-  slimSkill,
   type CommandCodeSummary,
   type ClassBoardSummary,
   type EquipSummary,
@@ -42,7 +44,7 @@ export type { DropItem, QuestInfo, GrandWar, CommandCodeSummary, ClassBoardSumma
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 38
+const CACHE_VERSION = 39
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -127,15 +129,23 @@ async function fetchJson<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
-/** 同梱データがあればそれを、無ければ API から取得して変換したものを返す */
-async function staticOrApi<T>(file: string, fromApi: () => Promise<T>): Promise<T> {
+/** 同梱データのファイル。無い・読めないときは null */
+async function bundled<T>(file: string): Promise<T | null> {
   const meta = await getDataMeta()
   const base = staticBase()
-  if (meta && base) {
+  if (!meta || !base) return null
+  try {
     const res = await fetch(`${base}${file}`)
-    if (res.ok) return (await res.json()) as T
+    return res.ok ? ((await res.json()) as T) : null
+  } catch {
+    // 開発サーバーは無いファイルに index.html を返すので、JSON として読めないことがある
+    return null
   }
-  return fromApi()
+}
+
+/** 同梱データがあればそれを、無ければ API から取得して変換したものを返す */
+async function staticOrApi<T>(file: string, fromApi: () => Promise<T>): Promise<T> {
+  return (await bundled<T>(file)) ?? fromApi()
 }
 
 /** スクショ取り込み用の顔アイコンの特徴量（同梱データのみ。生成は scripts/face-refs.ts） */
@@ -165,13 +175,16 @@ export async function clearCache(): Promise<void> {
   if (hasIdb) await clear()
 }
 
-export const getBasicServants = () =>
-  cached('basic_servant', () =>
+export const getBasicServants = async () => {
+  // 再臨ごとの姿の顔も、同梱データがあればサイト内のものを使う
+  if (await getDataMeta()) useBundledFormFaces()
+  return cached('basic_servant', () =>
     staticOrApi('basic_servant.json', async () => {
       const all = await fetchJson<BasicServant[]>(`/export/${REGION}/basic_servant.json`)
       return all.filter(isPlayableServant).map((b) => slimBasicServant(b))
     }),
   )
+}
 
 export const getServant = (id: number) =>
   cached(`servant_${id}`, () =>
@@ -276,67 +289,20 @@ export const getWars = () =>
 
 /** 指定した章・イベントのクエスト（フリークエスト等）一覧 */
 export const getWarQuests = (warId: number) =>
-  cached(`war2_${warId}`, async () => {
-    const war = await fetchJson<{ spots: { name: string; image?: string; quests: NiceWarQuest[] }[] }>(`/nice/${REGION}/war/${warId}`)
-    const out: NiceWarQuest[] = []
-    for (const spot of war.spots)
-      for (const q of spot.quests)
-        out.push({
-          id: q.id,
-          name: q.name,
-          type: q.type,
-          afterClear: q.afterClear,
-          phases: q.phases,
-          phasesWithEnemies: q.phasesWithEnemies,
-          spotName: spot.name,
-          image: spot.image,
-          recommendLv: q.recommendLv,
-        })
-    return out
-  })
+  cached(`war2_${warId}`, async () => slimWarQuests(await fetchJson<Parameters<typeof slimWarQuests>[0]>(`/nice/${REGION}/war/${warId}`))).catch(
+    async (e: unknown) => {
+      // API が落ちているときだけ、同梱している一覧（奏章）を使う
+      const list = await bundled<NiceWarQuest[]>(`wars/${warId}.json`)
+      if (!list) throw e
+      return list
+    },
+  )
 
+/** メインのフリクエ（最後の進行度）と奏章のクエストは同梱データを読み、ほかは API から取る */
 export const getQuestPhase = (questId: number, phase: number) =>
-  cached(`quest_${questId}_${phase}`, async () => {
-    const q = await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${questId}/${phase}`)
-    return {
-      id: q.id,
-      name: q.name,
-      phase: q.phase,
-      warLongName: q.warLongName,
-      warId: q.warId,
-      recommendLv: q.recommendLv,
-      consumeType: q.consumeType,
-      consume: q.consume,
-      consumeItem: q.consumeItem?.map((c) => ({ item: { id: c.item.id, name: c.item.name, icon: c.item.icon }, amount: c.amount })),
-      bond: q.bond,
-      exp: q.exp,
-      gifts: q.gifts?.map((g) => ({ type: g.type, objectId: g.objectId, num: g.num })),
-      drops: q.drops?.map((d) => ({ type: d.type, objectId: d.objectId, num: d.num, dropExpected: d.dropExpected, runs: d.runs })),
-      spotName: q.spotName,
-      individuality: q.individuality,
-      phaseIndividuality: q.phaseIndividuality,
-      stages: q.stages.map((st) => ({
-        wave: st.wave,
-        enemyFieldPosCount: st.enemyFieldPosCount,
-        enemies: st.enemies.map((e) => ({
-          deck: e.deck,
-          deckId: e.deckId,
-          name: e.name,
-          hp: e.hp,
-          deathRate: e.deathRate,
-          lv: e.lv,
-          roleType: e.roleType,
-          svt: { id: e.svt.id, name: e.svt.name, className: e.svt.className, attribute: e.svt.attribute, face: e.svt.face },
-          traits: e.traits,
-          serverMod: e.serverMod,
-          classPassive: {
-            classPassive: (e.classPassive?.classPassive ?? []).map((s) => slimSkill(s)),
-            addPassive: (e.classPassive?.addPassive ?? []).map((s) => slimSkill(s)),
-          },
-        })),
-      })),
-    } satisfies NiceQuestPhase
-  })
+  cached(`quest_${questId}_${phase}`, () =>
+    staticOrApi(`quests/${questId}_${phase}.json`, async () => slimQuestPhase(await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${questId}/${phase}`))),
+  )
 
 /** 「検索」タブの索引（同梱データ。無いとき＝開発中は API の全サーヴァントから作る） */
 export function getEffectIndex(): Promise<EffectRow[]> {

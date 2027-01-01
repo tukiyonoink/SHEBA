@@ -6,7 +6,10 @@
   - 同梱データ：サーヴァント、概念礼装、マスター礼装、クラススコア、相性、フリクエの章（ID ≥1000 のイベント戦争は除外）、スクショ取り込み用の顔アイコン特徴量（サーヴァント `faces.json` / `faces.bin`、礼装 `ce_faces.json` / `ce_faces.bin`）。
   - 顔アイコン（サーヴァントの全再臨・霊衣 約 2000 枚と礼装 約 2700 枚）は `.cache/faces/` に保存して再利用する（gitignore 済み。CI は actions/cache）。礼装の顔アイコンは 96px の JPEG に縮小して `public/data/JP/ce/<id>.jpg` に同梱する（約 14 MB、`face-refs.ts` の `writeIcons`）。同梱したものは `EquipSummary.localIcon` が立ち、`getEquips` が `face` をサイト内の URL に差し替える。
   - サーヴァントの `pool`（普通の召喚＝恒常・フレポで出る。ストーリー限定は除く）は Atlas に無いので、Chaldea のデータ（`data.chaldea.center` の `wiki.servants.*.json` の `obtains`）から付ける。取れなくても生成は続ける。
-  - クエストの詳細と戦争一覧は実行時に API から取得し、IndexedDB にキャッシュする。
+  - 敵の情報：メインストーリーのフリクエ（章の ID < 1000 の `free_quest_wars`。画面の既定の＝最後の進行度）と奏章（フリクエ・高難易度などの `free` / `event`）は `quests/<クエストID>_<進行度>.json` に同梱する。`getQuestPhase` は同梱を先に読み、無ければ API。整形は `slim.ts` の `slimQuestPhase`。
+  - 奏章のクエスト一覧は `wars/<章ID>.json` に控えを同梱する。`getWarQuests` は API を先に読み、失敗したときだけ控えを使う。
+  - ほかのクエストと章の一覧は実行時に API から取得し、IndexedDB にキャッシュする。
+  - 顔アイコン：サーヴァントの全再臨・霊衣（128px の JPEG）と、同梱するクエストの敵（透過があるので PNG のまま）を `face/` に置く（`face-refs.ts` の `faceStore`）。生成する JSON の URL はサイト内の相対パス `data/JP/face/…` に差し替える。`skillForms.ts` の顔は読み込み時に差し替える（`useBundledFormFaces`）。Atlas に画像が無いもの（敵の一部）は元の URL のまま。
 - `src/data/`
   - `atlas.ts`：ローダーとキャッシュ（形式を変えたら `CACHE_VERSION` を上げる）
   - `slim.ts`：データの軽量化

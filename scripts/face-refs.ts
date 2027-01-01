@@ -136,3 +136,53 @@ export async function writeIcons(sources: FaceSource[], dir: string, size = 96):
   }
   return { ids, bytes }
 }
+
+/**
+ * 画面に出す顔アイコンをサイトに同梱する（`${outDir}/face/`）。返す関数は URL をサイト内の相対パスに差し替える。
+ * サーヴァントの顔（Faces）は不透明なので JPEG に、敵の顔（Enemys）は透過があるので PNG のままにする。
+ * 取れない画像は元の URL のまま
+ */
+export function faceStore(outDir: string) {
+  const done = new Map<string, Promise<string>>()
+  const stats = { count: 0, bytes: 0 }
+  // 同時に取りに行く数を抑える
+  let active = 0
+  const waiting: (() => void)[] = []
+  const save = async (url: string, name: string, enemy: boolean) => {
+    while (active >= 16) await new Promise<void>((r) => waiting.push(r))
+    active++
+    try {
+      await mkdir(CACHE, { recursive: true })
+      await mkdir(join(outDir, 'face'), { recursive: true })
+      const file = join(CACHE, `${name}.png`)
+      if (!existsSync(file)) await download(url, file)
+      let data = await readFile(file)
+      if (!enemy) {
+        const png = PNG.sync.read(data)
+        data = jpeg.encode({ width: png.width, height: png.width, data: resize(png, png.width) }, 85).data
+      }
+      const out = `${name}.${enemy ? 'png' : 'jpg'}`
+      await writeFile(join(outDir, 'face', out), data)
+      stats.count++
+      stats.bytes += data.length
+      return `data/JP/face/${out}`
+    } catch (e) {
+      console.warn(`face ${url}: ${e}`)
+      return url
+    } finally {
+      active--
+      waiting.shift()?.()
+    }
+  }
+  const local = (url: string): Promise<string> => {
+    const m = url.match(/\/(Faces|Enemys)\/([^/]+)\.png$/)
+    if (!m) return Promise.resolve(url)
+    const enemy = m[1] === 'Enemys'
+    // 名前が重ならないように分ける
+    const name = enemy ? `enemy_${m[2]}` : m[2]
+    let p = done.get(name)
+    if (!p) done.set(name, (p = save(url, name, enemy)))
+    return p
+  }
+  return { local, stats }
+}

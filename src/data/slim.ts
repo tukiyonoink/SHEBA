@@ -9,6 +9,8 @@ import type {
   NiceServant,
   NiceSkill,
   Trait,
+  NiceQuestPhase,
+  NiceWarQuest,
 } from './atlasTypes'
 
 /** コマンドコード：刻印したカードに付く効果のうち、ダメージ・NP・スターに関わるものだけを残す */
@@ -486,4 +488,63 @@ export function slimEventWars(
       startedAt: start.get(w.eventId)!,
     }))
     .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id)
+}
+
+/** クエストの詳細のうち、使う項目だけ（アプリと同梱データの生成で共通） */
+export function slimQuestPhase(q: NiceQuestPhase): NiceQuestPhase {
+  return {
+    id: q.id,
+    name: q.name,
+    phase: q.phase,
+    warLongName: q.warLongName,
+    warId: q.warId,
+    recommendLv: q.recommendLv,
+    consumeType: q.consumeType,
+    consume: q.consume,
+    consumeItem: q.consumeItem?.map((c) => ({ item: { id: c.item.id, name: c.item.name, icon: c.item.icon }, amount: c.amount })),
+    bond: q.bond,
+    exp: q.exp,
+    gifts: q.gifts?.map((g) => ({ type: g.type, objectId: g.objectId, num: g.num })),
+    drops: q.drops?.map((d) => ({ type: d.type, objectId: d.objectId, num: d.num, dropExpected: d.dropExpected, runs: d.runs })),
+    spotName: q.spotName,
+    individuality: q.individuality,
+    phaseIndividuality: q.phaseIndividuality,
+    stages: q.stages.map((st) => ({
+      wave: st.wave,
+      enemyFieldPosCount: st.enemyFieldPosCount,
+      enemies: st.enemies.map((e) => ({
+        deck: e.deck,
+        deckId: e.deckId,
+        name: e.name,
+        hp: e.hp,
+        deathRate: e.deathRate,
+        lv: e.lv,
+        roleType: e.roleType,
+        svt: { id: e.svt.id, name: e.svt.name, className: e.svt.className, attribute: e.svt.attribute, face: e.svt.face },
+        traits: e.traits,
+        serverMod: e.serverMod,
+        classPassive: {
+          classPassive: (e.classPassive?.classPassive ?? []).map((s) => slimSkill(s)),
+          addPassive: (e.classPassive?.addPassive ?? []).map((s) => slimSkill(s)),
+        },
+      })),
+    })),
+  } satisfies NiceQuestPhase
+}
+
+/** 章のクエスト一覧（アプリと同梱データの生成で共通） */
+export function slimWarQuests(war: { spots: { name: string; image?: string; quests: NiceWarQuest[] }[] }): NiceWarQuest[] {
+  return war.spots.flatMap((spot) =>
+    spot.quests.map((q) => ({
+      id: q.id,
+      name: q.name,
+      type: q.type,
+      afterClear: q.afterClear,
+      phases: q.phases,
+      phasesWithEnemies: q.phasesWithEnemies,
+      spotName: spot.name,
+      image: spot.image,
+      recommendLv: q.recommendLv,
+    })),
+  )
 }

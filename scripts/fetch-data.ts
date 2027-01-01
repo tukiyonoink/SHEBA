@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
 import { buildEffectIndex } from '../src/data/effectIndex.ts'
-import { buildFaceRefs, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
+import { buildFaceRefs, faceStore, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
 import type {
   BasicServant,
   NiceClassBoard,
@@ -36,6 +36,8 @@ import {
   slimFunc,
   slimCommandCode,
   slimMysticCode,
+  slimQuestPhase,
+  slimWarQuests,
   slimServant,
 } from '../src/data/slim.ts'
 
@@ -175,7 +177,13 @@ async function attachTransforms(servants: NiceServant[]) {
 const RECENT_EVENTS = 6
 
 /** クエストを選ぶ画面で出す情報（報酬と、奏章の敵の画像）。取れないクエストは飛ばす */
-async function questInfo(wars: NiceWarFull[], free: FreeQuestWar[], events: EventWar[], items: Record<number, DropItem>): Promise<Record<number, QuestInfo>> {
+async function questInfo(
+  wars: NiceWarFull[],
+  free: FreeQuestWar[],
+  events: EventWar[],
+  items: Record<number, DropItem>,
+  localFace: (url: string) => Promise<string>,
+): Promise<{ info: Record<number, QuestInfo>; bytes: number }> {
   const targets = new Map<number, number>()
   const recent = new Set(events.filter((w) => !isGrandWar(w.name)).slice(0, RECENT_EVENTS).map((w) => w.id))
   const grand = new Set(slimGrandWars(wars).map((w) => w.id))
@@ -183,6 +191,20 @@ async function questInfo(wars: NiceWarFull[], free: FreeQuestWar[], events: Even
   for (const w of wars)
     if (isOrdealCall(w.id) || recent.has(w.id) || grand.has(w.id))
       for (const q of w.spots.flatMap((s) => s.quests)) if ((q.type === 'free' || q.type === 'event') && q.phases.length) targets.set(q.id, Math.max(...q.phases))
+  // 敵の情報を同梱するもの：メインのフリクエ（期間限定の章は ID 1000 以上）と奏章。進行度は画面の既定に合わせる
+  const bundle = new Set(free.filter((w) => w.id < 1000).flatMap((w) => w.quests.map((q) => q.id)))
+  for (const w of wars)
+    if (isOrdealCall(w.id))
+      for (const q of slimWarQuests(w)) {
+        if (q.type !== 'free' && q.type !== 'event') continue
+        const phases = q.phasesWithEnemies?.length ? q.phasesWithEnemies : q.phases
+        if (!phases.length) continue
+        targets.set(q.id, Math.max(...phases))
+        bundle.add(q.id)
+      }
+  await mkdir(join(OUT, 'quests'), { recursive: true })
+  let bytes = 0
+  let saved = 0
   const ordeal = new Set(wars.filter((w) => isOrdealCall(w.id)).flatMap((w) => w.spots.flatMap((s) => s.quests.map((q) => q.id))))
   const queue = [...targets]
   const out: Record<number, QuestInfo> = {}
@@ -191,7 +213,14 @@ async function questInfo(wars: NiceWarFull[], free: FreeQuestWar[], events: Even
       const [id, phaseNo] = next
       try {
         const phase = await fetchJson<NiceQuestPhase>(`/nice/${REGION}/quest/${id}/${phaseNo}`)
-        const face = ordeal.has(id) ? strongestFace(phase.stages) : undefined
+        if (bundle.has(id)) {
+          const quest = slimQuestPhase(phase)
+          for (const e of quest.stages.flatMap((s) => s.enemies)) if (e.svt.face) e.svt.face = await localFace(e.svt.face)
+          bytes += await save(`quests/${id}_${phaseNo}.json`, quest)
+          saved++
+        }
+        const strongest = ordeal.has(id) ? strongestFace(phase.stages) : undefined
+        const face = strongest && (await localFace(strongest))
         const drops = mainDrops(phase.drops ?? [], items)
         if (face || drops.length) out[id] = { ...(face ? { face } : {}), ...(drops.length ? { drops } : {}) }
       } catch (e) {
@@ -200,8 +229,8 @@ async function questInfo(wars: NiceWarFull[], free: FreeQuestWar[], events: Even
     }
   }
   await Promise.all(Array.from({ length: 8 }, worker))
-  console.log(`quest info: ${Object.keys(out).length} / ${targets.size}`)
-  return out
+  console.log(`quest info: ${Object.keys(out).length} / ${targets.size}、敵の情報 ${saved} / ${bundle.size}`)
+  return { info: out, bytes }
 }
 
 async function save(name: string, data: unknown) {
@@ -226,17 +255,25 @@ async function main() {
   const { pool, fp } = await summonPool()
   const junrei = await junreiServants()
   console.log(`summon pool: ${pool.size} (フレポ ${fp.size}) / 巡霊の祝祭: ${junrei.size}`)
-  total += await save('basic_servant.json', playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) })))
+  const { local: localFace, stats: faceStats } = faceStore(OUT)
+  const basicOut = playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) }))
+  await Promise.all(basicOut.map(async (b) => void (b.face = await localFace(b.face))))
+  total += await save('basic_servant.json', basicOut)
   const released = servants.filter((s) => ids.has(s.id))
   await attachTransforms(released)
   const slimmed = released.map(slimServant)
   await attachRankUps(released, slimmed)
   await attachSubSkills(slimmed)
-  for (const s of slimmed) total += await save(`servants/${s.id}.json`, s)
+  for (const s of slimmed) {
+    for (const x of [s, s.transform]) if (x?.face) x.face = await localFace(x.face)
+    total += await save(`servants/${s.id}.json`, s)
+  }
   total += await save('effects.json', buildEffectIndex(slimmed))
 
   console.log('faces…')
-  total += await buildFaceRefs(servantFaces(servants.filter((s) => ids.has(s.id))), OUT, 'faces')
+  const svtFaces = servantFaces(servants.filter((s) => ids.has(s.id)))
+  total += await buildFaceRefs(svtFaces, OUT, 'faces')
+  await Promise.all(svtFaces.map((f) => localFace(f.url)))
 
   console.log('equips…')
   const equips = await fetchJson<NiceEquip[]>(`/export/${REGION}/nice_equip.json`)
@@ -300,6 +337,9 @@ async function main() {
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
   const freeWars = slimFreeQuestWars(wars)
   total += await save('free_quest_wars.json', freeWars)
+  // 奏章の一覧は API から取るので、落ちているときの控えを同梱する
+  await mkdir(join(OUT, 'wars'), { recursive: true })
+  for (const w of wars) if (isOrdealCall(w.id)) total += await save(`wars/${w.id}.json`, slimWarQuests(w))
   total += await save('grand_wars.json', slimGrandWars(wars))
   const events = await fetchJson<{ id: number; startedAt: number }[]>(`/export/${REGION}/basic_event.json`)
   const eventWars = slimEventWars(wars, events)
@@ -312,7 +352,10 @@ async function main() {
   ])
   const items = slimItems(niceItems, svts)
   total += await save('items.json', items)
-  total += await save('quest_info.json', await questInfo(wars, freeWars, eventWars, items))
+  const quests = await questInfo(wars, freeWars, eventWars, items, localFace)
+  total += quests.bytes + (await save('quest_info.json', quests.info))
+  total += faceStats.bytes
+  console.log(`face icons: ${faceStats.count}（${(faceStats.bytes / 1e6).toFixed(1)} MB）`)
 
   const meta = {
     region: REGION,
