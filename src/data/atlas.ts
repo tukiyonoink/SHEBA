@@ -15,7 +15,7 @@ import type {
   NiceWarQuest,
 } from './atlasTypes'
 import { type EffectRow, buildEffectIndex } from './effectIndex'
-import { useBundledFormFaces } from './skillForms'
+import { localizeFormFaces } from './skillForms'
 import {
   isPlayableServant,
   slimBasicServant,
@@ -177,7 +177,7 @@ export async function clearCache(): Promise<void> {
 
 export const getBasicServants = async () => {
   // 再臨ごとの姿の顔も、同梱データがあればサイト内のものを使う
-  if (await getDataMeta()) useBundledFormFaces()
+  if (await getDataMeta()) localizeFormFaces()
   return cached('basic_servant', () =>
     staticOrApi('basic_servant.json', async () => {
       const all = await fetchJson<BasicServant[]>(`/export/${REGION}/basic_servant.json`)

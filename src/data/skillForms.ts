@@ -37,7 +37,7 @@ export const SKILL_FORMS: Record<number, SkillForm[]> = {
 
 /** 選んでいる姿の番号（保存しているのはスキル ID なので、全部一致するもの。無ければ既定） */
 /** 顔をサイト内の画像に差し替える（同梱データがあるとき。scripts/fetch-data.ts が全再臨の顔を同梱する） */
-export function useBundledFormFaces(): void {
+export function localizeFormFaces(): void {
   for (const form of Object.values(SKILL_FORMS).flat())
     if (form.face) form.face = form.face.replace(/^https:\/\/static\.atlasacademy\.io\/JP\/Faces\/(.+)\.png$/, 'data/JP/face/$1.jpg')
 }

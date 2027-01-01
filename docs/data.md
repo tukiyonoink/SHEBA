@@ -9,7 +9,7 @@
   - 敵の情報：メインストーリーのフリクエ（章の ID < 1000 の `free_quest_wars`。画面の既定の＝最後の進行度）と奏章（フリクエ・高難易度などの `free` / `event`）は `quests/<クエストID>_<進行度>.json` に同梱する。`getQuestPhase` は同梱を先に読み、無ければ API。整形は `slim.ts` の `slimQuestPhase`。
   - 奏章のクエスト一覧は `wars/<章ID>.json` に控えを同梱する。`getWarQuests` は API を先に読み、失敗したときだけ控えを使う。
   - ほかのクエストと章の一覧は実行時に API から取得し、IndexedDB にキャッシュする。
-  - 顔アイコン：サーヴァントの全再臨・霊衣（128px の JPEG）と、同梱するクエストの敵（透過があるので PNG のまま）を `face/` に置く（`face-refs.ts` の `faceStore`）。生成する JSON の URL はサイト内の相対パス `data/JP/face/…` に差し替える。`skillForms.ts` の顔は読み込み時に差し替える（`useBundledFormFaces`）。Atlas に画像が無いもの（敵の一部）は元の URL のまま。
+  - 顔アイコン：サーヴァントの全再臨・霊衣（128px の JPEG）と、同梱するクエストの敵（透過があるので PNG のまま）を `face/` に置く（`face-refs.ts` の `faceStore`）。生成する JSON の URL はサイト内の相対パス `data/JP/face/…` に差し替える。`skillForms.ts` の顔は読み込み時に差し替える（`localizeFormFaces`）。Atlas に画像が無いもの（敵の一部）は元の URL のまま。
 - `src/data/`
   - `atlas.ts`：ローダーとキャッシュ（形式を変えたら `CACHE_VERSION` を上げる）
   - `slim.ts`：データの軽量化
