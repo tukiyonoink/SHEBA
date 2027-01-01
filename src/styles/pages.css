@@ -59,10 +59,11 @@ summary.effect-head { cursor: pointer; }
 .cat-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 1px; min-height: 62px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--accent); font-size: 0.68rem; font-weight: bold; line-height: 1.2; }
 .cat-btn img, .cat-btn .cat-noicon { width: 30px; height: 30px; }
 .cat-btn.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-.effect-values { margin: 2px 0 0; padding: 0; list-style: none; }
-.effect-values li { font-weight: bold; }
-.effect-values small { margin-right: 4px; font-weight: normal; }
-.effect-total { margin: 4px 0 0; padding: 0; list-style: none; text-align: left; }
+.effect-total { margin-top: 4px; }
+.effect-total ul { margin: 2px 0 0; padding: 0; list-style: none; text-align: left; }
+.effect-text { margin-top: 2px; white-space: pre-line; }
+.cat-group { margin: 10px 0 4px; font-size: 0.85rem; text-align: left; }
+.sum-box { margin-top: 14px; border-top: 1px solid var(--line); }
 
 /* クラススコア */
 .score { display: flex; flex-direction: column; gap: 8px; }

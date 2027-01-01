@@ -1,8 +1,9 @@
 // 検索タブ：系統を選ぶと、詳細絞り込みと、その効果を持つサーヴァント（数値つき）が下に出る。
+// 「累計」で効果を選ぶと、その値を足し合わせた順に出る。
 import { useMemo, useState } from 'react'
 import { skillIconUrl } from '../../data/assets'
 import { getEffectIndex } from '../../data/atlas'
-import { buffTotals, EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL, type EffectRow, type EffectTarget } from '../../data/effectIndex'
+import { amountValue, CATEGORY_GROUPS, EFFECT_CATEGORIES, largestAmount, matchCategory, SPECIAL_BUFF, SPECIAL_NP, sumEffects, TARGET_LABEL, type EffectRow, type EffectTarget } from '../../data/effectIndex'
 import type { AppState } from '../../state/store'
 import { AssetImg, CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
 import { ClassIcon, FilterChips } from './ServantGrid'
@@ -33,8 +34,9 @@ export function EffectTab({ state }: { state: AppState }) {
   const [ranges, setRanges] = useState<string[]>([])
   const [ownedOnly, setOwnedOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
-  /** 累計が多い順に並べる（既定はレア度順） */
-  const [byTotal, setByTotal] = useState(false)
+  /** 累計で足し合わせる効果（選んでいるときは系統の代わりにこれで探す） */
+  const [sumKeys, setSumKeys] = useState<string[]>([])
+  const [order, setOrder] = useState<'amount' | 'rarity'>('amount')
 
   const category = EFFECT_CATEGORIES.find((c) => c.label === catLabel)
   // 持つサーヴァントがいない系統は押せない（宝具だけの系統はアイコンが無いので、アイコンの有無では決めない）
@@ -47,14 +49,29 @@ export function EffectTab({ state }: { state: AppState }) {
     return [...count].sort((a, b) => b[1] - a[1]).map(([k]) => k)
   }, [index.data, category])
 
+  /** 累計に選べる効果（値を持つもの）。系統の大分けごと */
+  const sumGroups = useMemo(() => {
+    const valued = new Set((index.data ?? []).flatMap((r) => r.e.filter((e) => amountValue(e)).map((e) => e[0])))
+    const seen = new Set<string>()
+    return CATEGORY_GROUPS.flatMap(([group, labels]) => {
+      const keys = labels
+        .flatMap((label) => EFFECT_CATEGORIES.find((c) => c.label === label)!.keys)
+        .filter((k) => valued.has(k) && !seen.has(k) && !!seen.add(k))
+      return keys.length ? [{ group, keys }] : []
+    })
+  }, [index.data])
+  const summing = sumKeys.length > 0
+  const active = summing || !!category
+
   const owned = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const results = useMemo(() => {
-    if (!category) return []
+    if (!summing && !category) return []
     const matched = new Map<number, { row: EffectRow; hit: EffectRow['e'] }[]>()
     for (const r of index.data ?? []) {
       if (kinds.length && !kinds.includes(r.k)) continue
       if (cts.length && !(r.ct !== undefined && cts.includes(r.ct))) continue
-      const hit = matchCategory(r, category).filter(([k, t, turn]) => (!picked.length || picked.includes(k)) && (!targets.length || (t && targets.includes(t))) && (!turns.length || turns.includes(turn)))
+      const own = summing ? r.e.filter((e) => sumKeys.includes(e[0]) && amountValue(e)) : matchCategory(r, category!).filter(([k]) => !picked.length || picked.includes(k))
+      const hit = own.filter(([, t, turn]) => (!targets.length || (t && targets.includes(t))) && (!turns.length || turns.includes(turn)))
       if (!hit.length) continue
       matched.set(r.s, [...(matched.get(r.s) ?? []), { row: r, hit }])
     }
@@ -67,16 +84,26 @@ export function EffectTab({ state }: { state: AppState }) {
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
-        const totals = buffTotals(m.map((x) => ({ k: x.row.k, e: x.hit }))).sort((x, y) => subKeys.indexOf(x.key) - subKeys.indexOf(y.key))
-        return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k), totals, score: totals.reduce((sum, t) => sum + t.value, 0) }]
+        const sum = summing ? sumEffects(m.map((x) => ({ k: x.row.k, e: x.hit })), sumKeys) : null
+        const score: [number, number] = sum
+          ? [sum.total.find((t) => t.unit === '%')?.value ?? 0, sum.total.find((t) => t.unit !== '%')?.value ?? 0]
+          : largestAmount(m.flatMap((x) => x.hit))
+        return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k), sum, score }]
       })
-      .sort((x, y) => (byTotal ? y.score - x.score : 0) || y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
-  }, [index.data, byId, category, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, byTotal, subKeys])
+      .sort((x, y) => (order === 'amount' ? y.score[0] - x.score[0] || y.score[1] - x.score[1] : 0) || y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
+  }, [index.data, byId, summing, sumKeys, category, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, order])
 
   const choose = (label: string) => {
     setLimit(PAGE)
     setPicked([])
+    setSumKeys([])
     setCatLabel((c) => (c === label ? null : label))
+  }
+  const chooseSum = (keys: string[]) => {
+    setLimit(PAGE)
+    setCatLabel(null)
+    setPicked([])
+    setSumKeys(keys)
   }
   const clearFilters = () => {
     for (const set of [setKinds, setTurns, setCts, setRarities]) set([])
@@ -98,17 +125,50 @@ export function EffectTab({ state }: { state: AppState }) {
       <Section title="効果で探す">
         {index.loading && <p className="muted">読み込み中…</p>}
         {index.error && <p className="error">読み込み失敗: {index.error}</p>}
-        <div className="cat-grid">
-          {EFFECT_CATEGORIES.map((c) => (
-            <button key={c.label} className={`cat-btn ${catLabel === c.label ? 'on' : ''}`} aria-pressed={catLabel === c.label} disabled={!!index.data && !present.has(c.label)} onClick={() => choose(c.label)}>
-              <AssetImg src={skillIconUrl(c.icon)} alt="" loading="lazy" />
-              {c.label}
+        {CATEGORY_GROUPS.map(([group, labels]) => (
+          <div key={group}>
+            <h4 className="cat-group">{group}</h4>
+            <div className="cat-grid">
+              {labels.map((label) => {
+                const c = EFFECT_CATEGORIES.find((x) => x.label === label)!
+                return (
+                  <button key={label} className={`cat-btn ${catLabel === label ? 'on' : ''}`} aria-pressed={catLabel === label} disabled={!!index.data && !present.has(label)} onClick={() => choose(label)}>
+                    <AssetImg src={skillIconUrl(c.icon)} alt="" loading="lazy" />
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+
+        <div className="sum-box">
+          <h4 className="cat-group">累計（選んだ効果の値を足し合わせる）</h4>
+          <table className="filter-table">
+            <tbody>
+              {sumGroups.map(({ group, keys }) => (
+                <tr key={group}>
+                  <th>{group}</th>
+                  <td>
+                    <FilterChips
+                      options={keys.map((k): [string, string] => [k, keyLabel(k)])}
+                      value={sumKeys.filter((k) => keys.includes(k))}
+                      onChange={(next) => chooseSum([...sumKeys.filter((k) => !keys.includes(k)), ...next])}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {summing && (
+            <button className="mini" onClick={() => chooseSum([])}>
+              累計の選択を解除
             </button>
-          ))}
+          )}
         </div>
       </Section>
 
-      {category && (
+      {active && (
         <>
           <Section
             title="詳細絞り込み"
@@ -120,7 +180,7 @@ export function EffectTab({ state }: { state: AppState }) {
           >
             <table className="filter-table">
               <tbody>
-                {subKeys.length > 1 && filterRow('効果', <FilterChips options={subKeys.map((k): [string, string] => [k, keyLabel(k)])} value={picked} onChange={setPicked} />)}
+                {!summing && subKeys.length > 1 && filterRow('効果', <FilterChips options={subKeys.map((k): [string, string] => [k, keyLabel(k)])} value={picked} onChange={setPicked} />)}
                 {filterRow('スキル/宝具', <FilterChips options={KIND_LABEL.map((l, i) => [i, l])} value={kinds} onChange={setKinds} />)}
                 {filterRow('対象範囲', <FilterChips options={Object.entries(TARGET_LABEL) as [EffectTarget, string][]} value={targets} onChange={setTargets} />)}
                 {filterRow('持続', <FilterChips options={[6, 5, 3, 2, 1].map((n) => [n, `${n}T`])} value={turns} onChange={setTurns} />)}
@@ -140,19 +200,22 @@ export function EffectTab({ state }: { state: AppState }) {
             </label>
           </Section>
 
-          <Section title={`${category.label}：サーヴァント（${results.length}）`}>
+          <Section title={`${summing ? '累計' : category!.label}：サーヴァント（${results.length}）`}>
             {results.length === 0 && !index.loading && <p className="muted">該当するサーヴァントがいません。</p>}
-            {results.some((r) => r.totals.length > 0) && (
-              <>
-                <label>
-                  <input type="checkbox" checked={byTotal} onChange={(e) => setByTotal(e.target.checked)} />
-                  累計が多い順に並べる
-                </label>
-                <p className="muted">
-                  <small>累計は、絞り込みに合うスキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。</small>
-                </p>
-              </>
-            )}
+            <label>
+              並び順{' '}
+              <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)}>
+                <option value="amount">効果量が多い順</option>
+                <option value="rarity">レア度順</option>
+              </select>
+            </label>
+            <p className="muted">
+              <small>
+                {summing
+                  ? '累計は、スキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。'
+                  : '効果量の順は、当てはまる効果のうちいちばん大きい値で比べます（スキル Lv10、宝具 Lv1・OC1）。'}
+              </small>
+            </p>
             <table className="effect-result">
               <thead>
                 <tr>
@@ -161,7 +224,7 @@ export function EffectTab({ state }: { state: AppState }) {
                 </tr>
               </thead>
               <tbody>
-                {results.slice(0, limit).map(({ b, rows, totals }) => (
+                {results.slice(0, limit).map(({ b, rows, sum }) => (
                   <tr key={b.id}>
                     <td className="effect-svt">
                       <Face src={b.face} size={52} />
@@ -173,45 +236,42 @@ export function EffectTab({ state }: { state: AppState }) {
                         ★{b.rarity}
                         {owned.has(b.id) ? '・所持' : ''}
                       </small>
-                      {totals.length > 0 && (
-                        <ul className="effect-total">
-                          {totals.map((t) => (
-                            <li key={t.key + t.unit}>
-                              <small className="muted">累計</small> {keyLabel(t.key)}{' '}
+                      {sum && (
+                        <div className="effect-total">
+                          {sum.total.map((t) => (
+                            <div key={t.unit}>
+                              <small className="muted">累計</small>{' '}
                               <strong>
                                 {t.value}
                                 {t.unit}
                               </strong>
-                            </li>
+                            </div>
                           ))}
-                        </ul>
+                          {sumKeys.length > 1 && (
+                            <ul>
+                              {sum.parts.map((t) => (
+                                <li key={t.key + t.unit}>
+                                  <small className="muted">
+                                    {keyLabel(t.key)} {t.value}
+                                    {t.unit}
+                                  </small>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td>
-                      {rows.map(({ row: r, hit }, i) => (
+                      {rows.map(({ row: r }, i) => (
                         <div key={i} className="effect-skill">
                           <strong>
                             【{r.c && <span className={`c-${r.c[0]}`}>{NP_CARD_LABEL[r.c]} </span>}
                             {r.n}】
                           </strong>
-                          <small className="muted">
-                            {KIND_LABEL[r.k]}
-                            {r.ct !== undefined ? `・CT${r.ct}` : ''}
-                          </small>
-                          <ul className="effect-values">
-                            {hit
-                              .filter(([, t, , v]) => t || v)
-                              .map(([k, t, turn, v], j) => (
-                                <li key={j}>
-                                  {keyLabel(k)} {v}
-                                  <small className="muted">
-                                    {' '}
-                                    {[t && TARGET_LABEL[t], turn ? `${turn}T` : ''].filter(Boolean).join('・')}
-                                  </small>
-                                </li>
-                              ))}
-                          </ul>
-                          <div className="muted">{r.d}</div>
+                          {r.ct !== undefined && <span>(CT{r.ct1 !== undefined && r.ct1 !== r.ct ? `${r.ct1}〜` : ''}{r.ct})</span>}
+                          <small className="muted">{KIND_LABEL[r.k]}</small>
+                          <div className="effect-text">{r.d}</div>
                         </div>
                       ))}
                     </td>

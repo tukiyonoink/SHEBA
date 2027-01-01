@@ -151,6 +151,11 @@ export function splitEffects(detail: string): { mark: string; text: string }[] {
 /** 行に値を書き足す。「(3ターン)」「(1回)」があれば、その中に「/値」で入れる */
 function withAmount(text: string, amount: string): string {
   if (!amount) return text
+  // 「HPを1000減らす」のように、値がもう文にあるときは書き足さない
+  if (/^\d+$/.test(amount) && new RegExp(`(?<!\\d)${amount}(減|回復|増)`).test(text)) return text
+  // 末尾の「【デメリット】」などは値の後ろに置く
+  const tail = /(?:【[^】]*】)+$/.exec(text)
+  if (tail?.index) return withAmount(text.slice(0, tail.index), amount) + tail[0]
   const spans = [...text.matchAll(/[(（][^()（）]*(?:ターン|回)[)）]/g)]
   const last = spans[spans.length - 1]
   if (!last) return `${text}(${amount})`
@@ -245,7 +250,33 @@ function matchLines(detail: string, entries: Entry[]): { mark: string; text: str
   return out
 }
 
-const lines = (detail: string, entries: Entry[]) => matchLines(detail, entries).map(({ mark, text, used }) => mark + (used ? withAmount(text, amountOf(used, text)) : text))
+const lines = (detail: string, entries: Entry[], amount: (e: Entry, text: string) => string = amountOf) =>
+  matchLines(detail, entries).map(({ mark, text, used }) => mark + (used ? withAmount(text, amount(used, text)) : text))
+
+/** 2 つの値の「30/50%」を、幅の「30〜50%」にする */
+const asRange = (amount: string) => amount.replace(/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)/g, '$1〜$2')
+/** レベルで変わる値の幅（最初と最後のレベル） */
+const levelRange = ({ f, levels }: Entry, text: string) => asRange(amountOf({ f, levels: [levels[0], levels[levels.length - 1]] }, text))
+
+/** 検索の索引用：スキル Lv1〜最大の値を幅で書き足した説明（見出しは含まない） */
+export function skillRangeText(skill: NiceSkill): string {
+  if (!skill.detail) return ''
+  if (skill.detail.includes('{{')) return fillDetail(skill.detail, skill.functions, skill.functions[0]?.svals.length)
+  return lines(formDetail(skill.detail, skill.id), entriesOf(skill, (f) => f.svals), levelRange).join('\n')
+}
+
+/** 検索の索引用：宝具 Lv1〜5 の値を幅で書き足した説明。オーバーチャージで変わる値は OC1〜5 を並べる */
+export function npRangeText(np: NiceNP): string {
+  if (!np.detail) return ''
+  const entries = np.functions.map((f) => ({ f, levels: f.svals.slice(0, 5) }))
+  return lines(formDetail(np.detail, np.id), entries, (e, text) => {
+    const { f } = e
+    const byOc = amountOf({ f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[0]) }, text)
+    const byLevel = levelRange(e, text)
+    if (!byOc.includes('/')) return byLevel
+    return byLevel.includes('〜') ? `${byLevel}・OC ${byOc}` : byOc
+  }).join('\n')
+}
 
 /** レベルで値が変わる効果の表の 1 行 */
 export interface LevelRow {

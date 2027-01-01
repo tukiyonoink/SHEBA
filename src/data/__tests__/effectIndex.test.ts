@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buffTotals, effectKeys } from '../effectIndex'
+import { CATEGORY_GROUPS, EFFECT_CATEGORIES, effectKeys, largestAmount, sumEffects } from '../effectIndex'
 import type { NiceFunction } from '../atlasTypes'
 
 const func = (funcType: string, funcTargetType: string, buff?: { type: string; name: string; self?: number[] }): NiceFunction => ({
@@ -25,18 +25,33 @@ describe('効果の分類', () => {
   })
 })
 
-describe('buffTotals', () => {
-  it('スキルは足し、宝具は大きいほうだけを足す', () => {
-    expect(
-      buffTotals([
-        { k: 0, e: [['攻撃力アップ', 'party', 3, '20%'], ['無敵', 'self', 1, ''], ['防御力ダウン', 'self', 3, '10%']] },
-        { k: 2, e: [['攻撃力アップ', 'self', 0, '10%']] },
-        { k: 1, e: [['攻撃力アップ', 'party', 3, '30/40/45%'], ['特攻宝具:竜', '', 0, '400%']] },
-        { k: 1, e: [['攻撃力アップ', 'self', 3, 'OC 15/20%'], ['スター獲得', 'self', 0, '15個'], ['必中', 'self', 1, '確率80%']] },
-      ]),
-    ).toEqual([
-      { key: '攻撃力アップ', value: 60, unit: '%' },
-      { key: 'スター獲得', value: 15, unit: '個' },
-    ])
+describe('sumEffects', () => {
+  const rows: Parameters<typeof sumEffects>[0] = [
+    { k: 0, e: [['攻撃力アップ', 'party', 3, '20%'], ['バスター性能アップ', 'self', 1, '30%'], ['防御力ダウン', 'self', 3, '10%']] },
+    { k: 2, e: [['攻撃力アップ', 'self', 0, '10%']] },
+    { k: 1, e: [['宝具威力アップ', 'party', 3, '30/40/45%'], ['特攻宝具:竜', '', 0, '400%']] },
+    { k: 1, e: [['宝具威力アップ', 'self', 3, 'OC 15/20%'], ['必中', 'self', 1, '確率80%']] },
+  ]
+  it('選んだ効果を足す。宝具は大きいほうだけ', () => {
+    expect(sumEffects(rows, ['攻撃力アップ', 'バスター性能アップ', '宝具威力アップ', '防御力ダウン'])).toEqual({
+      total: [{ value: 90, unit: '%' }],
+      parts: [
+        { key: '攻撃力アップ', value: 30, unit: '%' },
+        { key: 'バスター性能アップ', value: 30, unit: '%' },
+        { key: '宝具威力アップ', value: 30, unit: '%' },
+      ],
+    })
+  })
+})
+
+describe('largestAmount', () => {
+  it('いちばん大きい値（割合とそのほかは分ける）', () => {
+    expect(largestAmount([['ダメージカット', 'self', 1, '1000'], ['防御力アップ', 'self', 3, '20%'], ['防御力アップ', 'party', 3, '30%']])).toEqual([30, 1000])
+  })
+})
+
+describe('系統の大分け', () => {
+  it('どの系統も 1 つの大分けに入る', () => {
+    expect(CATEGORY_GROUPS.flatMap(([, labels]) => labels).sort()).toEqual(EFFECT_CATEGORIES.map((c) => c.label).sort())
   })
 })

@@ -2,7 +2,7 @@
 // データ生成スクリプト（node）からも読むので、型以外の依存は増やさない。
 import type { NiceFunction, NiceServant, NiceSkill, NiceNP } from './atlasTypes'
 import { SKILL_FORMS } from './skillForms.ts'
-import { amountOf, forPlayer } from '../engine/describe.ts'
+import { amountOf, forPlayer, npRangeText, skillRangeText } from '../engine/describe.ts'
 
 /** 効果の対象（絞り込みの「対象範囲」） */
 export type EffectTarget = 'party' | 'others' | 'one' | 'self' | 'enemyAll' | 'enemy'
@@ -22,12 +22,14 @@ export interface EffectRow {
   k: 0 | 1 | 2
   /** 名前 */
   n: string
-  /** 効果の説明文 */
+  /** 説明文を 1 効果 1 行にして、値の幅を書き足したもの */
   d: string
   /** 宝具のカード */
   c?: 'arts' | 'buster' | 'quick'
   /** スキル Lv10 の CT */
   ct?: number
+  /** スキル Lv1 の CT */
+  ct1?: number
   /** スキルのアイコン */
   i?: string
   /** 効果：[分類キー, 対象, 持続ターン（0 = 永続・即時）, 数値（スキルは Lv10、宝具は Lv1〜5 や OC の並び）] */
@@ -160,6 +162,16 @@ export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('自爆', '自爆'),
   cat('デメリット', 'デメリット'),
 ] as Omit<EffectCategory, 'icon'>[]).map((c) => ({ ...c, icon: CATEGORY_ICON[c.label] }))
+
+/** 系統の大分け（検索タブの見出し） */
+export const CATEGORY_GROUPS: [string, string[]][] = [
+  ['攻撃系', ['攻撃力', 'Bバフ', 'Aバフ', 'Qバフ', '複合色バフ', 'EXバフ', '宝具威力', 'クリ威力', '特攻', '与ダメ上昇', 'OC増加', 'Hit数増加', '必中/無敵貫通', '防御無視/ダメカ貫通']],
+  ['NP・スター・CT系', ['NPチャージ', 'NP獲得量', 'スター獲得', 'スター発生', 'スター集中', 'CT短縮']],
+  ['防御・回復系', ['防御力/ダメカ', '無敵/回避/対粛正', 'ガッツ', 'タゲ集中', 'HP回復', 'クリデバフ']],
+  ['耐性・解除系', ['弱体解除', '弱体無効/耐性', '強化解除耐性', '即死無効/耐性']],
+  ['妨害系（敵への効果）', ['カード耐性', '強化解除', '強化無効', '弱体ダウン', 'スキル封印', 'チャー減/宝具封印', '行動不能', '精神異常', 'スリップ', '即死付与/成功率']],
+  ['その他', ['相性変更', '強化成功率', 'カード操作', 'フィールドセット', 'フィールド発動', '特性付与', '効果延長', 'マスター強化', '自爆', 'デメリット']],
+]
 
 /** 系統に当てはまる効果（当てはまらなければ空） */
 export function matchCategory(row: EffectRow, c: EffectCategory): EffectRow['e'] {
@@ -378,7 +390,8 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
     const add = (k: 0 | 1 | 2, x: NiceSkill | NiceNP, extra: Partial<EffectRow>) => {
       const seen = new Set<string>()
       const e: EffectRow['e'] = []
-      for (const f of x.functions) {
+      // 対象で分かれる効果（branches）も含める
+      for (const f of [...x.functions, ...('branches' in x ? (x.branches ?? []).flatMap((b) => b.functions) : [])]) {
         // 敵が使うときの効果は除く
         if (!forPlayer(f)) continue
         const turn = f.svals[0]?.Turn
@@ -394,44 +407,73 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
       if (detail.includes('【デメリット】')) e.push(['デメリット', '', 0, ''])
       if (/自身に即死効果|後に戦闘不能/.test(detail) && !e.some(([key]) => key === '自爆')) e.push(['自爆', 'self', 0, ''])
       const icon = 'icon' in x ? x.icon : undefined
-      if (e.length) rows.push({ s: s.id, k, n: x.name, d: detail, e, ...(icon ? { i: icon } : {}), ...extra })
+      const text = k === 1 ? npRangeText(x as NiceNP) : skillRangeText(x as NiceSkill)
+      if (e.length) rows.push({ s: s.id, k, n: x.name, d: text || detail, e, ...(icon ? { i: icon } : {}), ...extra })
     }
-    for (const sk of latest(s.skills, s.id)) add(0, sk, { ct: sk.coolDown[sk.coolDown.length - 1] })
+    for (const sk of latest(s.skills, s.id)) add(0, sk, { ct: sk.coolDown[sk.coolDown.length - 1], ct1: sk.coolDown[0] })
     for (const np of latestNps(s.noblePhantasms)) add(1, np, { c: NP_CARD[np.card] })
     for (const sk of s.classPassive) add(2, sk, {})
   }
   return rows
 }
 
-export interface BuffTotal {
-  key: string
+/** 合計や並べ替えに使う値（単位ごと） */
+export interface Amount {
   value: number
   /** '%' '個' など。単位の無い値（ダメージプラスなど）は空 */
   unit: string
 }
 
+/** 効果の値（段階で変わるものは最初の値）。値の無いもの・確率だけのもの・特攻宝具（威力の倍率）・味方にかかるダウンは無し */
+export function amountValue([key, target, , text]: EffectRow['e'][number]): Amount | null {
+  // 味方にかかる「〜ダウン」はデメリットなので数えない
+  if (key.startsWith(SPECIAL_NP) || (key.endsWith('ダウン') && target && !target.startsWith('enemy'))) return null
+  const m = /^(?:OC )?(\d+(?:\.\d+)?)(?:\/[\d.]+)*(%|個|段階|ターン)?/.exec(text)
+  return m ? { value: Number(m[1]), unit: m[2] ?? '' } : null
+}
+
+/** 並べ替え用：いちばん大きい効果量。割合（%）を先に比べ、同じならそのほかの値で比べる */
+export function largestAmount(effects: EffectRow['e']): [number, number] {
+  const max: [number, number] = [0, 0]
+  for (const a of effects.map(amountValue)) {
+    if (!a) continue
+    const i = a.unit === '%' ? 0 : 1
+    max[i] = Math.max(max[i], a.value)
+  }
+  return max
+}
+
+export interface BuffSum {
+  /** 単位ごとの合計（割合が先） */
+  total: Amount[]
+  /** 効果ごとの内訳 */
+  parts: (Amount & { key: string })[]
+}
+
 /**
- * 累計：1 騎の効果の値を分類ごとに合計する。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
- * 段階で変わる値は最初の値（宝具 Lv1・OC1）。値の無い効果と確率だけのもの、特攻宝具（値が威力の倍率）、味方にかかるダウンは数えない
+ * 累計：選んだ効果の値を 1 騎ぶん足し合わせる。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
+ * スキルは Lv10、宝具は宝具 Lv1・OC1。持続ターンや条件は考えない
  */
-export function buffTotals(rows: { k: EffectRow['k']; e: EffectRow['e'] }[]): BuffTotal[] {
-  const total = new Map<string, BuffTotal>()
-  const npMax = new Map<string, BuffTotal>()
-  const add = (to: Map<string, BuffTotal>, t: BuffTotal) => {
-    const id = `${t.key}\n${t.unit}`
+export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[]): BuffSum {
+  const add = <T extends Amount>(to: Map<string, T>, id: string, a: T) => {
     const cur = to.get(id)
-    to.set(id, cur ? { ...cur, value: Math.round((cur.value + t.value) * 100) / 100 } : t)
+    to.set(id, cur ? { ...cur, value: Math.round((cur.value + a.value) * 100) / 100 } : { ...a })
   }
+  const parts = new Map<string, Amount & { key: string }>()
+  const npMax = new Map<string, Amount & { key: string }>()
   for (const row of rows) {
-    const own = new Map<string, BuffTotal>()
-    for (const [key, target, , text] of row.e) {
-      // 味方にかかる「〜ダウン」はデメリットなので足さない
-      if (key.endsWith('ダウン') && target && !target.startsWith('enemy')) continue
-      const m = /^(?:OC )?(\d+(?:\.\d+)?)(?:\/[\d.]+)*(%|個|段階|ターン)?/.exec(text)
-      if (m && !key.startsWith(SPECIAL_NP)) add(row.k === 1 ? own : total, { key, value: Number(m[1]), unit: m[2] ?? '' })
+    const own = new Map<string, Amount & { key: string }>()
+    for (const item of row.e) {
+      const a = keys.includes(item[0]) ? amountValue(item) : null
+      if (a) add(row.k === 1 ? own : parts, `${item[0]}\n${a.unit}`, { ...a, key: item[0] })
     }
-    for (const [id, t] of own) if (!(npMax.get(id)?.value! >= t.value)) npMax.set(id, t)
+    for (const [id, a] of own) if (!(npMax.get(id)?.value! >= a.value)) npMax.set(id, a)
   }
-  for (const t of npMax.values()) add(total, t)
-  return [...total.values()]
+  for (const [id, a] of npMax) add(parts, id, a)
+  const total = new Map<string, Amount>()
+  for (const { value, unit } of parts.values()) add(total, unit, { value, unit })
+  return {
+    total: [...total.values()].sort((a, b) => Number(b.unit === '%') - Number(a.unit === '%')),
+    parts: [...parts.values()].sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)),
+  }
 }
