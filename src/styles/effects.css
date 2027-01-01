@@ -1,0 +1,86 @@
+/* === 検索の絞り込み（検索タブ・プレイグラウンド） === */
+/* 1 項目ずつ区切り、見出しを左に（狭い画面では上に）置く */
+.fx-table { display: flex; flex-direction: column; margin-bottom: 8px; }
+.fx-field { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.fx-label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 6px; font-size: 0.85rem; font-weight: bold; }
+.fx-control { min-width: 0; }
+.fx-effects { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.fx-effects:empty { display: none; }
+.fx-effects .fx-field { padding: 0; border: 0; }
+.fx-sub { margin: 6px 0 0; font-size: 0.85rem; font-weight: bold; }
+.fx-numeric { align-self: flex-start; font-size: 0.85rem; }
+.fx-table > label { margin-top: 10px; align-self: flex-start; }
+.pick-mode { display: inline-flex; gap: 10px; font-weight: normal; font-size: 0.8rem; }
+.pick-mode input { margin: 0; }
+.fx-note { margin: 4px 0 8px; }
+.fx-note summary { cursor: pointer; }
+.fx-note p { margin: 4px 0; }
+.cond-label { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.25; }
+.cond-label small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.68rem; opacity: 0.85; }
+.effect-tab .calc-tabbar .calc-tab > button:first-child { overflow: hidden; }
+@media (max-width: 600px) {
+  .fx-field { grid-template-columns: minmax(0, 1fr); }
+  .fx-label { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0; }
+}
+
+/* === プレイグラウンド === */
+.pg-switch, .pg-seg { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
+.pg-switch button, .pg-seg button { flex: 1; border: 0; border-radius: 0; padding: 8px 4px; font-size: 0.85rem; }
+.pg-switch button.active, .pg-seg button.active { background: var(--accent); color: #fff; }
+.pg-note { margin: 0 0 10px; }
+.pg-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pg-bar > .pg-tags { flex: 1; margin: 0; }
+.pg-bar > .mini { margin-left: auto; }
+.pg-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.pg-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); border-color: var(--accent); font-size: 0.78rem; text-align: left; }
+
+/* 案A */
+.section.pg-step { padding-top: 0; padding-bottom: 0; margin-bottom: 8px; }
+.pg-step-head { display: flex; width: 100%; align-items: center; gap: 8px; padding: 10px 0; border: 0; background: transparent; text-align: left; }
+.pg-step-no { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.75rem; font-weight: bold; }
+.pg-step-head strong { white-space: nowrap; }
+.pg-step-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; text-align: right; }
+.pg-step-body { border-top: 1px solid var(--line); padding-bottom: 8px; }
+.pg-step-body .fx-table > :last-child { border-bottom: 0; }
+
+/* 案B */
+@media (min-width: 900px) {
+  .pg-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .pg-side { position: sticky; top: 48px; max-height: calc(100vh / var(--z) - 64px); overflow-y: auto; }
+}
+.pg-panel .fx-field { grid-template-columns: minmax(0, 1fr); }
+.pg-panel .fx-label { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0; }
+.pg-panel .cat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pg-current { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.85rem; font-weight: bold; }
+.pg-main .effect-result, .pg-main .effect-result tbody { display: block; border: 0; }
+.pg-main .effect-result thead { display: none; }
+.pg-main .effect-result tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; margin-bottom: 8px; }
+.pg-main .effect-result tr { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pg-main .effect-result td { display: block; border: 0; }
+.pg-main .effect-result td.effect-svt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-items: center; text-align: left; padding: 8px; background: var(--accent-soft); font-size: 0.85rem; }
+.pg-main .effect-svt > .face { grid-row: span 2; }
+.pg-main .effect-name { font-weight: bold; }
+.pg-main .effect-svt .effect-total { grid-column: 1 / -1; }
+.pg-fab { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40; min-width: 180px; padding: 10px 24px; border-radius: 999px; font-weight: bold; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
+@media (max-width: 899px) { .pg-main { margin-bottom: 70px; } }
+.modal.pg-sheet { align-self: flex-end; max-height: calc(85vh / var(--z)); border-radius: 14px 14px 0 0; }
+.modal-back:has(.pg-sheet) { padding: 0; }
+.pg-apply { position: sticky; bottom: 0; width: 100%; margin-top: 8px; font-weight: bold; }
+
+/* 案C */
+.section.pg-card { padding-top: 8px; padding-bottom: 10px; margin-bottom: 8px; }
+.pg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pg-card-actions { display: inline-flex; gap: 4px; }
+.pg-card-actions .mini { font-size: 0.75rem; padding: 2px 10px; }
+.pg-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-pill { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; min-width: 6.5em; padding: 3px 10px; text-align: left; line-height: 1.3; }
+.pg-pill small { font-size: 0.65rem; color: var(--muted); }
+.pg-pill span { font-size: 0.85rem; color: var(--muted); }
+.pg-pill.set { background: var(--accent-soft); border-color: var(--accent); }
+.pg-pill.set span { color: var(--text); font-weight: bold; }
+.pg-pill.open { box-shadow: inset 0 0 0 2px var(--accent); }
+.pg-editor { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); gap: 8px; }
+.pg-editor > .fx-field { padding: 0; border: 0; }
+.pg-editor > .mini { align-self: flex-end; }
+.pg-add { display: block; width: 100%; margin-bottom: 8px; border-style: dashed; font-weight: bold; color: var(--accent); }
+.pg-editor .fx-effects { padding: 0; border: 0; }

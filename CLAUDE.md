@@ -30,7 +30,7 @@ FGO（JPサーバー）の **クエスト計算** Web ツール。個人利用�
 | 場所 | 中身 |
 | --- | --- |
 | `src/App.tsx` | タブの並び（先頭のクエスト計算がホーム画面） |
-| `src/ui/` | 画面。`questCalc`（主機能）・`quest`（クエストを選ぶ）・`servants`・`ces`・`master`・`search`・`damageCalc`（手動計算）・`settings`・`shared`（共通の部品） |
+| `src/ui/` | 画面。`questCalc`（主機能）・`quest`（クエストを選ぶ）・`servants`・`effects`（検索タブ）・`playground`（レイアウト案）・`ces`・`master`・`search`・`damageCalc`（手動計算）・`settings`・`shared`（共通の部品） |
 | `src/styles/` | CSS。`src/index.css` が順に読み込む（順番を変えない） |
 | `src/calc/` | クエスト計算・手動計算の実行（`questCalc.ts`・`manualCalc.ts`・`cardMod.ts`） |
 | `src/engine/` | 戦闘シミュレータ（`battle.ts`）、式（`formula.ts`）、Atlas データの変換（`parse/`）、クエスト（`quest.ts`） |
