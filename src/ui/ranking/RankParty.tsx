@@ -1,6 +1,5 @@
-// ランキングの味方の編成：5 枠と、ランキングする騎の礼装、マスター礼装。枠の下で使うスキルを選ぶ。
+// ランキングの味方の編成（共通か色ごと）：5 枠とマスター礼装、ランキングする騎の礼装（凸・レベル）。枠の下で使うスキルを選ぶ。
 import { useState } from 'react'
-import { HELPER_FRONT } from '../../calc/npRanking'
 import type { QcMember } from '../../calc/questCalc'
 import type { BasicServant } from '../../data/atlasTypes'
 import { formOf } from '../../data/skillForms'
@@ -11,13 +10,14 @@ import { VIRTUAL_ATK } from '../../search/virtualCe'
 import { defaultNpLevel } from '../../state/seed'
 import { newServantEntry, type AppState, type ServantEntry } from '../../state/store'
 import { CePickerBody, CePickerModal } from '../ces/CePickerModal'
+import { CeInputs } from '../questCalc/CeControls'
 import { McPickerModal } from '../questCalc/McPickerModal'
 import { MemberEditor } from '../questCalc/MemberEditor'
 import { bySlot, type SavedCe, type SavedMember } from '../questCalc/saved'
 import { VIRTUAL_LABEL } from '../questCalc/virtualCe'
 import { SlotPicker, type PickSource } from '../servants/SlotPicker'
 import { Face } from '../shared/common'
-import { HELPER_LABEL, type RankTab } from './saved'
+import { HELPER_LABEL, type RankParty as Party } from './saved'
 import { SkillToggles } from './SkillToggles'
 
 type PartyData = { basics: Map<number, BasicServant>; mcs: MysticCodeSummary[]; equips: Map<number, EquipSummary> }
@@ -33,8 +33,8 @@ export function RankParty({
 }: {
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
-  saved: RankTab
-  setSaved: (fn: (s: RankTab) => RankTab) => void
+  saved: Party
+  setSaved: (fn: (s: Party) => Party) => void
   data?: PartyData
   /** 計算用の形にした味方（読み込み中は null） */
   helpers: QcMember[] | null
@@ -89,7 +89,6 @@ export function RankParty({
     onPickVirtual: (kind: 'np' | 'atk' | 'both' | 'free') => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } }),
   })
 
-  const front = (helpers ?? []).slice(0, HELPER_FRONT).map((m) => ({ uid: m.uid, name: m.spec.name }))
   const current = saved.members.find((m) => m.entry.uid === open)
   const ceButton = (ce: SavedCe | null, label: string, onClick: () => void) => {
     const e = equip(ce)
@@ -124,7 +123,7 @@ export function RankParty({
                   <button type="button" className={`mini ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
                     詳細
                   </button>
-                  {built && <SkillToggles skills={built.spec.skills} sel={saved.sel[m.entry.uid] ?? {}} targets={front.filter((t) => t.uid !== m.entry.uid)} onChange={(sel) => setSaved((s) => ({ ...s, sel: { ...s.sel, [m.entry.uid]: sel } }))} />}
+                  {built && <SkillToggles skills={built.spec.skills} sel={saved.sel[m.entry.uid] ?? {}} onChange={(sel) => setSaved((s) => ({ ...s, sel: { ...s.sel, [m.entry.uid]: sel } }))} />}
                 </>
               ) : (
                 <button type="button" className="qc-empty" aria-label={`${label}にサーヴァントを追加`} onClick={() => setPicking({ slot: i, tab: 'svt' })}>
@@ -134,10 +133,6 @@ export function RankParty({
             </div>
           )
         })}
-        <div className="rank-slot rank-slot-side">
-          <small className="muted">対象の礼装</small>
-          {ceButton(saved.ce, 'ランキングする騎の概念礼装を選ぶ', () => setCePicking(true))}
-        </div>
         <div className="rank-slot">
           <small className="muted">マスター</small>
           <button type="button" className="qc-mc" title="マスター礼装を選ぶ" onClick={() => setMcPicking(true)}>
@@ -146,8 +141,14 @@ export function RankParty({
               return mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc?.name ?? 'なし'}</small>
             })()}
           </button>
-          {saved.mc && <SkillToggles skills={mcSkills} sel={saved.mcSel} targets={front} onChange={(mcSel) => setSaved((s) => ({ ...s, mcSel }))} />}
+          {saved.mc && <SkillToggles skills={mcSkills} sel={saved.mcSel} onChange={(mcSel) => setSaved((s) => ({ ...s, mcSel }))} />}
         </div>
+      </div>
+      <div className="rank-ce">
+        <small className="muted">対象の礼装</small>
+        {ceButton(saved.ce, 'ランキングする騎の概念礼装を選ぶ', () => setCePicking(true))}
+        <span className="rank-ce-name">{saved.ce ? ceName(saved.ce) : 'なし'}</span>
+        <CeInputs ce={saved.ce} equip={equip(saved.ce)} onChange={(ce) => setSaved((s) => ({ ...s, ce }))} />
       </div>
       {current && (
         <MemberEditor

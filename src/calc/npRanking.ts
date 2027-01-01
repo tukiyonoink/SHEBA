@@ -13,8 +13,6 @@ export const HELPER_FRONT = 2
 export interface SkillSel {
   /** 使わないスキル枠 */
   off?: number[]
-  /** 単体対象のスキルの対象（uid。無ければランキングする騎） */
-  target?: Record<number, string>
   /** 選択式のスキルの選択肢 */
   pick?: Record<number, number>
 }
@@ -23,6 +21,9 @@ export interface RankHelper {
   member: QcMember
   sel: SkillSel
 }
+
+/** 宝具のほかに切るカードの枚数（2 枚なら同じ騎の 3 枚になるので Extra Attack も出る） */
+export type ExtraCards = 0 | 1 | 2
 
 export interface RankInput {
   helpers: RankHelper[]
@@ -34,6 +35,9 @@ export interface RankInput {
   target: number
   rel: Relations
   opts: SimOptions
+  cards?: ExtraCards
+  /** 切るカードを選ぶ基準（既定は狙った敵へのダメージ） */
+  by?: 'main' | 'total'
 }
 
 export interface RankResult {
@@ -45,46 +49,80 @@ export interface RankResult {
   /** スキルを使ったあとの宝具 */
   np: UnitSpec['np']
   card: CardType
+  /** 出した順（Extra Attack は含まない） */
+  order: (CardType | 'np')[]
+  extra: boolean
 }
 
 /** 使うスキルの枠（取り消した枠と、オーダーチェンジは除く） */
 const usable = (skills: SkillSpec[], sel: SkillSel) =>
   skills.map((s, slot) => ({ s, slot })).filter(({ s, slot }) => s && s.relevant && !s.orderChange && !sel.off?.includes(slot))
 
-function skillUses(actor: string | 'mc', skills: SkillSpec[], sel: SkillSel, allies: Set<string>): QcSkill[] {
+// 単体対象のスキルは、すべてランキングする騎に使う
+function skillUses(actor: string | 'mc', skills: SkillSpec[], sel: SkillSel): QcSkill[] {
   return usable(skills, sel).map(({ s, slot }) => ({
     actor,
     slot,
     enemy: 0,
-    // 対象にできるのは前衛だけ（外した騎・控えを指していたら、ランキングする騎にする）
-    ...(s.needsTarget ? { target: allies.has(sel.target?.[slot] ?? '') ? sel.target![slot] : ATTACKER } : {}),
+    ...(s.needsTarget ? { target: ATTACKER } : {}),
     ...(s.choices ? { pick: sel.pick?.[slot] ?? s.defaultPick ?? 0 } : {}),
   }))
 }
 
-/** 対象の騎 1 騎の宝具ダメージ。宝具で攻撃しないなら null */
+/** 宝具と、手持ちのカードから選んだ n 枚の、すべての出し方 */
+function cardOrders(deck: CardType[], n: ExtraCards): (CardType | 'np')[][] {
+  let picks: { cards: CardType[]; rest: CardType[] }[] = [{ cards: [], rest: deck }]
+  for (let i = 0; i < n; i++)
+    picks = picks.flatMap((p) => [...new Set(p.rest)].map((c) => {
+      const rest = [...p.rest]
+      rest.splice(rest.indexOf(c), 1)
+      return { cards: [...p.cards, c], rest }
+    }))
+  return picks.flatMap((p) => Array.from({ length: p.cards.length + 1 }, (_, at) => [...p.cards.slice(0, at), 'np' as const, ...p.cards.slice(at)]))
+}
+
+/** 対象の騎 1 騎の宝具ダメージ（カードを切るときは、いちばんダメージが出る出し方）。宝具で攻撃しないなら null */
 export function rankNp(input: RankInput, spec: UnitSpec, ce: CeSpec | null, self: SkillSel): RankResult | null {
   const enemies = input.quest.waves[input.wave].map((e) => ({ ...e, hp: ENDLESS_HP }))
   const members: QcMember[] = [
     { uid: ATTACKER, spec, ce, front: true },
     ...input.helpers.map((h, i) => ({ ...h.member, front: i < HELPER_FRONT })),
   ]
-  const allies = new Set([ATTACKER, ...input.helpers.slice(0, HELPER_FRONT).map((h) => h.member.uid)])
   const skills = [
-    ...input.helpers.flatMap((h) => skillUses(h.member.uid, h.member.spec.skills, h.sel, allies)),
-    ...(input.mc ? skillUses('mc', input.mc.skills, input.mcSel, allies) : []),
-    ...skillUses(ATTACKER, spec.skills, self, allies),
+    ...input.helpers.flatMap((h) => skillUses(h.member.uid, h.member.spec.skills, h.sel)),
+    ...(input.mc ? skillUses('mc', input.mc.skills, input.mcSel) : []),
+    ...skillUses(ATTACKER, spec.skills, self),
   ]
-  const turn: QcTurn = { wave: 0, skills, cards: [{ actor: ATTACKER, card: 'np' }], target: input.target }
-  const [r] = runQuestCalc(members, input.mc, { ...input.quest, waves: [enemies] }, input.rel, input.opts, [turn], true)
-  const hits = r.attacks.find((a) => a.card === 'np')?.targets.map((t) => ({ index: t.index, damage: t.damage })) ?? []
-  if (!hits.length) return null
-  const np = (r.specs[ATTACKER] ?? spec).np
-  return {
-    hits,
-    main: hits.find((h) => h.index === input.target)?.damage ?? 0,
-    total: hits.reduce((s, h) => s + h.damage, 0),
-    np,
-    card: np.card,
+  const quest = { ...input.quest, waves: [enemies] }
+  const run = (order: (CardType | 'np')[]) => {
+    const turn: QcTurn = { wave: 0, skills, cards: order.map((card) => ({ actor: ATTACKER, card, crit: false })), target: input.target }
+    return runQuestCalc(members, input.mc, quest, input.rel, input.opts, [turn], true)[0]
   }
+  const result = (order: (CardType | 'np')[], r: ReturnType<typeof run>): RankResult | null => {
+    // 宝具で攻撃しない騎は、ランキングに入れない
+    if (!r.attacks.some((a) => a.card === 'np' && a.targets.length)) return null
+    const sum = new Map<number, number>()
+    for (const a of r.attacks) for (const t of a.targets) sum.set(t.index, (sum.get(t.index) ?? 0) + t.damage)
+    const hits = [...sum].sort((a, b) => a[0] - b[0]).map(([index, damage]) => ({ index, damage }))
+    const np = (r.specs[ATTACKER] ?? spec).np
+    return {
+      hits,
+      main: sum.get(input.target) ?? 0,
+      total: hits.reduce((s, h) => s + h.damage, 0),
+      np,
+      card: np.card,
+      order,
+      extra: r.attacks.some((a) => a.card === 'extra'),
+    }
+  }
+  const first = run(['np'])
+  const alone = result(['np'], first)
+  if (!alone || !input.cards) return alone
+  const by = input.by ?? 'main'
+  let best: RankResult | null = null
+  for (const order of cardOrders((first.specs[ATTACKER] ?? spec).cards, input.cards)) {
+    const r = result(order, run(order))
+    if (r && (!best || r[by] > best[by] || (r[by] === best[by] && r.total > best.total))) best = r
+  }
+  return best ?? alone
 }

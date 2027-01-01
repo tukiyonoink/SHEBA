@@ -78,4 +78,14 @@ describe('即死の表示とランキング', () => {
     expect(res.main).toBeGreaterThan(0)
     expect(res.total).toBe(res.hits[0].damage + res.hits[1].damage)
   })
+  it('カードを切るときは、宝具とカードの出し方から最大を選ぶ。2 枚なら Extra Attack も出る', () => {
+    const input = { helpers: [], mc: null, mcSel: {}, quest: quest(1000), wave: 0, target: 0, rel, opts: { ...opts, allowInstantDeath: false } }
+    const alone = rankNp(input, shooter(), null, {})!
+    const one = rankNp({ ...input, cards: 1 }, shooter(), null, {})!
+    const two = rankNp({ ...input, cards: 2 }, shooter(), null, {})!
+    expect([alone.order.length, one.order.length, two.order.length]).toEqual([1, 2, 3])
+    expect([one.extra, two.extra]).toEqual([false, true])
+    expect(one.main).toBeGreaterThan(alone.main)
+    expect(two.main).toBeGreaterThan(one.main)
+  })
 })

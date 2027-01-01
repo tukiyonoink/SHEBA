@@ -1,20 +1,19 @@
 // ランキングに使うデータを読み込み、全サーヴァントの宝具ダメージを計算する。
 import { useEffect, useMemo, useState } from 'react'
-import { ATTACKER, rankNp, type RankResult } from '../../calc/npRanking'
+import { ATTACKER, rankNp, type RankInput, type RankResult } from '../../calc/npRanking'
 import type { QcMember } from '../../calc/questCalc'
 import { getBasicServants, getClassBoards, getEquips, getMysticCodes, getRelations, getServant } from '../../data/atlas'
 import type { BasicServant, NiceServant } from '../../data/atlasTypes'
 import type { EquipSummary } from '../../data/slim'
 import { buildCe, buildMc } from '../../engine/parse/ce'
 import { buildUnit } from '../../engine/parse/unit'
-import type { SkillSpec, UnitSpec } from '../../engine/types'
+import type { UnitSpec } from '../../engine/types'
 import { classBoardInputs, loadQuest, toBuild } from '../../state/prepare'
-import { defaultNpLevel } from '../../state/seed'
 import { newServantEntry, type AppState, type ServantEntry } from '../../state/store'
 import type { SavedCe } from '../questCalc/saved'
 import { virtualToSpec } from '../questCalc/virtualCe'
 import { classKey, useAsync } from '../shared/common'
-import type { RankTab } from './saved'
+import { PARTY_COLORS, type PartyKey, type RankTab } from './saved'
 
 const CHUNK = 24
 
@@ -69,51 +68,64 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
   // クラススコアと育成の登録は、クエストを変えても同じ
   const boards = useMemo(() => d && classBoardInputs(view, d.boards), [d, view.classBoards, view.classLocked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** ランキングする騎（所持は登録した育成、ほかは追加するときの既定） */
+  const { npLv, ownedNp } = saved
+  /** ランキングする騎（所持は登録した育成、ほかは追加するときの既定。宝具レベルはこのタブの指定） */
   const attackers = useMemo(() => {
     if (!d || !svts || !boards) return null
     return d.list.flatMap((b) => {
       const svt = svts.get(b.id)
       if (!svt) return []
-      const entry: ServantEntry = owned.get(b.id) ?? newServantEntry(b.id, false, defaultNpLevel(b, view.addDefaults), b.rarity)
+      const mine = owned.get(b.id)
+      const np = b.junrei ? npLv.npJunrei : b.rarity >= 5 ? npLv.np5 : b.rarity === 4 ? npLv.np4 : npLv.npLow
+      const entry: ServantEntry = mine ? (ownedNp ? mine : { ...mine, npLevel: np }) : newServantEntry(b.id, false, np, b.rarity)
       return [{ b, spec: buildUnit(ATTACKER, svt, toBuild(entry, view, b.collectionNo), false, boards, b.face) }]
     })
-  }, [d, svts, boards, owned, view.addDefaults, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, svts, boards, owned, npLv, ownedNp, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** 味方（枠の順） */
-  const helpers = useMemo((): QcMember[] | null => {
+  /** 編成（共通か色ごと）ごとの、味方（枠の順）・マスター礼装・対象の礼装 */
+  const parties = useMemo(() => {
     if (!d || !svts || !boards) return null
-    return [...saved.members]
-      .sort((a, b) => a.slot - b.slot)
-      .flatMap((m) => {
-        const svt = svts.get(m.entry.svtId)
-        const b = d.basics.get(m.entry.svtId)
-        if (!svt) return []
-        const spec = buildUnit(m.entry.uid, svt, toBuild(m.entry, view, b?.collectionNo), saved.supports.includes(m.slot), boards, b?.face)
-        return [{ uid: m.entry.uid, spec, ce: toCeSpec(m.ce, d.equips), manual: m.manual }]
-      })
-  }, [d, svts, boards, saved.members, saved.supports, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
+    const build = (key: PartyKey) => {
+      const p = saved.parties[key]
+      const helpers = [...p.members]
+        .sort((a, b) => a.slot - b.slot)
+        .flatMap((m): QcMember[] => {
+          const svt = svts.get(m.entry.svtId)
+          const b = d.basics.get(m.entry.svtId)
+          if (!svt) return []
+          const spec = buildUnit(m.entry.uid, svt, toBuild(m.entry, view, b?.collectionNo), p.supports.includes(m.slot), boards, b?.face)
+          return [{ uid: m.entry.uid, spec, ce: toCeSpec(m.ce, d.equips), manual: m.manual }]
+        })
+      const found = p.mc && d.mcs.find((m) => m.id === p.mc!.mcId)
+      return { helpers, mc: found ? buildMc(found, p.mc!.level) : null, ce: toCeSpec(p.ce, d.equips), sel: p.sel, mcSel: p.mcSel }
+    }
+    return { all: build('all'), buster: build('buster'), arts: build('arts'), quick: build('quick') }
+  }, [d, svts, boards, saved.parties, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mc = useMemo(() => {
-    const found = saved.mc && d?.mcs.find((m) => m.id === saved.mc!.mcId)
-    return found ? buildMc(found, saved.mc!.level) : null
-  }, [d, saved.mc])
-  const mcSkills: SkillSpec[] = mc?.skills ?? []
-
-  const wave = quest ? Math.min(saved.wave, quest.waves.length - 1) : 0
-  const target = quest ? Math.min(saved.target, quest.waves[wave].length - 1) : 0
+  // 狙う敵（指定が無ければ、全ウェーブでいちばん HP の高い敵）
+  let wave = 0
+  let target = 0
+  if (quest) {
+    const picked = saved.target && quest.waves[saved.target.wave]?.[saved.target.index]
+    if (picked) ({ wave, index: target } = saved.target!)
+    else {
+      let hp = -1
+      quest.waves.forEach((list, w) => list.forEach((e, i) => {
+        if (e.hp > hp) [hp, wave, target] = [e.hp, w, i]
+      }))
+    }
+  }
   const { rarities, classes, ownedOnly, cards, ranges } = saved.filter
 
   const computed = useMemo((): RankRow[] | null => {
-    if (!quest || !attackers || !helpers || !d) return null
-    const input = {
-      helpers: helpers.map((member) => ({ member, sel: saved.sel[member.uid] ?? {} })),
-      mc,
-      mcSel: saved.mcSel,
+    if (!quest || !attackers || !parties || !d) return null
+    const shared = {
       quest,
       wave,
       target,
       rel: d.rel,
+      cards: saved.cards,
+      by: saved.sort,
       opts: {
         allowPunch: false,
         allowCrit: true,
@@ -127,14 +139,24 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
         randomRate: rate,
       },
     }
-    const ce = toCeSpec(saved.ce, d.equips)
+    const inputOf = (key: PartyKey): [RankInput, typeof parties.all] => {
+      const p = parties[key]
+      return [{ ...shared, helpers: p.helpers.map((member) => ({ member, sel: p.sel[member.uid] ?? {} })), mc: p.mc, mcSel: p.mcSel }, p]
+    }
+    const inputs = { all: inputOf('all'), ...(Object.fromEntries(PARTY_COLORS.map(([c]) => [c, inputOf(c)])) as Record<Exclude<PartyKey, 'all'>, ReturnType<typeof inputOf>>) }
     return attackers
       .filter(({ b }) => (!rarities.length || rarities.includes(b.rarity)) && (!classes.length || classes.includes(classKey(b.className))) && (!ownedOnly || owned.has(b.id)))
       .flatMap(({ b, spec }) => {
-        const r = rankNp(input, spec, ce, saved.self[b.id] ?? { off: saved.selfOff })
+        const calc = (color: Exclude<PartyKey, 'all'>) => {
+          const [input, p] = inputs[saved.mode === 'color' ? color : 'all']
+          return rankNp(input, spec, p.ce, saved.self[b.id] ?? { off: saved.selfOff })
+        }
+        let r = calc(spec.np.card)
+        // スキルで宝具の色が変わる騎は、変わった色の編成で計算し直す
+        if (r && saved.mode === 'color' && r.card !== spec.np.card) r = calc(r.card)
         return r ? [{ ...r, b, spec, owned: owned.has(b.id) }] : []
       })
-  }, [quest, attackers, helpers, d, mc, saved.sel, saved.mcSel, saved.self, saved.selfOff, saved.ce, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
+  }, [quest, attackers, parties, d, saved.mode, saved.self, saved.selfOff, saved.cards, saved.sort, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
 
   const rows = useMemo(
     () =>
@@ -144,5 +166,5 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
     [computed, cards, ranges, saved.sort],
   )
 
-  return { questKey, quest, wave, target, base: d, helpers, mcSkills, rows, progress: { done: all.done, total: d?.list.length ?? 0 }, error: loaded.error ?? base.error }
+  return { questKey, quest, wave, target, base: d, parties, rows, progress: { done: all.done, total: d?.list.length ?? 0 }, error: loaded.error ?? base.error }
 }
