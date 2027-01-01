@@ -1,4 +1,5 @@
-// ランキングの味方の編成（共通か色ごと）：5 枠とマスター礼装、ランキングする騎の礼装（凸・レベル）。枠の下で使うスキルを選ぶ。
+// ランキングの味方の編成（共通の 1 行か、宝具の色ごとの 3 行）：味方 5 枠・マスター礼装・ランキングする騎の礼装。
+// 味方の顔の右クリック（指は長押し）で詳細を開く。選ぶポップアップは全部の行の枠をまとめて扱う。
 import { useState } from 'react'
 import type { QcMember } from '../../calc/questCalc'
 import type { BasicServant } from '../../data/atlasTypes'
@@ -14,62 +15,109 @@ import { CeInputs } from '../questCalc/CeControls'
 import { McPickerModal } from '../questCalc/McPickerModal'
 import { MemberEditor } from '../questCalc/MemberEditor'
 import { bySlot, type SavedCe, type SavedMember } from '../questCalc/saved'
+import { useManualMenu } from '../questCalc/useManualMenu'
 import { VIRTUAL_LABEL } from '../questCalc/virtualCe'
 import { SlotPicker, type PickSource } from '../servants/SlotPicker'
 import { Face } from '../shared/common'
-import { HELPER_LABEL, type RankParty as Party } from './saved'
+import { HELPER_LABEL, PARTY_COLORS, type PartyKey, type RankParty as Party } from './saved'
 import { SkillToggles } from './SkillToggles'
 
 type PartyData = { basics: Map<number, BasicServant>; mcs: MysticCodeSummary[]; equips: Map<number, EquipSummary> }
+type Parties = Record<PartyKey, Party>
+/** 1 行の枠の数 */
+const SIZE = HELPER_LABEL.length
 
 export function RankParty({
   state,
   update,
-  saved,
-  setSaved,
+  keys,
+  parties,
+  setParties,
   data,
-  helpers,
-  mcSkills,
+  built,
 }: {
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
-  saved: Party
-  setSaved: (fn: (s: Party) => Party) => void
+  /** 出す編成（共通なら all、色ごとなら 3 色） */
+  keys: PartyKey[]
+  parties: Parties
+  setParties: (fn: (p: Parties) => Parties) => void
   data?: PartyData
-  /** 計算用の形にした味方（読み込み中は null） */
-  helpers: QcMember[] | null
-  mcSkills: SkillSpec[]
+  /** 計算用の形にした味方とマスター礼装（読み込み中は null） */
+  built: Record<PartyKey, { helpers: QcMember[]; mc: { skills: SkillSpec[] } | null }> | null
 }) {
   const [picking, setPicking] = useState<{ slot: number; tab: 'svt' | 'ce' } | null>(null)
   const [pickMode, setPickMode] = useState<'one' | 'all'>('all')
-  const [open, setOpen] = useState<string | null>(null)
-  const [mcPicking, setMcPicking] = useState(false)
-  const [cePicking, setCePicking] = useState(false)
+  const [mcPicking, setMcPicking] = useState<PartyKey | null>(null)
+  const [cePicking, setCePicking] = useState<PartyKey | null>(null)
+  const { manualMenu: detail, setManualMenu: setDetail, manualHandlers, press } = useManualMenu()
 
-  const at = (slot: number) => saved.members.find((m) => m.slot === slot)
+  // 枠は、行をまたいで通しの番号で扱う
+  const keyOf = (g: number) => keys[Math.floor(g / SIZE)]
+  const globals = keys.flatMap((_, row) => HELPER_LABEL.map((_, i) => row * SIZE + i))
+  const colorName = (key: PartyKey) => PARTY_COLORS.find(([c]) => c === key)?.[1] ?? ''
+  const labels = globals.map((g) => `${colorName(keyOf(g)).slice(0, 1)}${HELPER_LABEL[g % SIZE]}`)
+  const at = (g: number) => parties[keyOf(g)].members.find((m) => m.slot === g % SIZE)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const ceName = (ce: SavedCe | null) => equip(ce)?.name ?? (ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[ce.virtual.kind]}）` : '概念礼装')
-  const patchMember = (uid: string, fn: (m: SavedMember) => SavedMember) => setSaved((s) => ({ ...s, members: s.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
-  const remove = (uid: string) => {
-    setSaved((s) => {
-      const slot = s.members.find((m) => m.entry.uid === uid)?.slot
-      const sel = { ...s.sel }
+  const setParty = (key: PartyKey, fn: (p: Party) => Party) => setParties((all) => ({ ...all, [key]: fn(all[key]) }))
+  const patchMember = (key: PartyKey, uid: string, fn: (m: SavedMember) => SavedMember) => setParty(key, (p) => ({ ...p, members: p.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
+  const remove = (g: number) => {
+    const uid = at(g)?.entry.uid
+    if (!uid) return
+    setParty(keyOf(g), (p) => {
+      const sel = { ...p.sel }
       delete sel[uid]
-      return { ...s, sel, supports: s.supports.filter((x) => x !== slot), members: s.members.filter((m) => m.entry.uid !== uid) }
+      return { ...p, sel, supports: p.supports.filter((x) => x !== g % SIZE), members: p.members.filter((m) => m.entry.uid !== uid) }
     })
-    setOpen(null)
+    setDetail(null)
   }
   // 入れた騎のスキルは、すべて使う状態で登録する
-  const pick = (slot: number, b: BasicServant, source: PickSource, registered?: ServantEntry) => {
+  const pick = (g: number, b: BasicServant, source: PickSource, registered?: ServantEntry) => {
+    const slot = g % SIZE
     const uid = `r-${b.id}-${Math.random().toString(36).slice(2, 8)}`
     const entry = registered ? { ...registered, uid } : { ...newServantEntry(b.id, false, defaultNpLevel(b, state.addDefaults), b.rarity), uid }
     const supportCe = source === 'supports' && registered?.ceId ? { equipId: registered.ceId, mlb: true } : null
-    setSaved((s) => {
-      const prev = s.members.find((m) => m.slot === slot)
-      const sel = { ...s.sel, [uid]: {} }
+    setParty(keyOf(g), (p) => {
+      const prev = p.members.find((m) => m.slot === slot)
+      const sel = { ...p.sel, [uid]: {} }
       if (prev) delete sel[prev.entry.uid]
-      const rest = s.supports.filter((x) => x !== slot)
-      return { ...s, sel, supports: source === 'supports' ? [...rest, slot] : rest, members: bySlot([...s.members.filter((m) => m.slot !== slot), { slot, entry, ce: supportCe ?? prev?.ce ?? null }]) }
+      const rest = p.supports.filter((x) => x !== slot)
+      return { ...p, sel, supports: source === 'supports' ? [...rest, slot] : rest, members: bySlot([...p.members.filter((m) => m.slot !== slot), { slot, entry, ce: supportCe ?? prev?.ce ?? null }]) }
+    })
+  }
+  /** 2 つの枠の中身を入れ替える（行をまたぐときは、使うスキルとサポートの指定も移す） */
+  const swap = (from: number, to: number) => {
+    const [ka, kb, a, b] = [keyOf(from), keyOf(to), from % SIZE, to % SIZE]
+    setParties((all) => {
+      const next = { ...all }
+      const take = (key: PartyKey, slot: number) => {
+        const p = all[key]
+        const m = p.members.find((x) => x.slot === slot)
+        return { m, sel: m && p.sel[m.entry.uid], support: p.supports.includes(slot) }
+      }
+      const put = (key: PartyKey, slot: number, v: ReturnType<typeof take>, out: ReturnType<typeof take>) => {
+        const p = next[key]
+        const sel = { ...p.sel }
+        if (out.m) delete sel[out.m.entry.uid]
+        if (v.m) sel[v.m.entry.uid] = v.sel ?? {}
+        next[key] = {
+          ...p,
+          sel,
+          supports: [...p.supports.filter((x) => x !== slot), ...(v.support ? [slot] : [])],
+          members: bySlot([...p.members.filter((x) => x.slot !== slot && x.entry.uid !== out.m?.entry.uid), ...(v.m ? [{ ...v.m, slot }] : [])]),
+        }
+      }
+      const va = take(ka, a)
+      const vb = take(kb, b)
+      if (ka === kb) {
+        const swapped = (x: number) => (x === a ? b : x === b ? a : x)
+        next[ka] = { ...all[ka], supports: all[ka].supports.map(swapped), members: bySlot(all[ka].members.map((m) => ({ ...m, slot: swapped(m.slot) }))) }
+      } else {
+        put(ka, a, vb, va)
+        put(kb, b, va, vb)
+      }
+      return next
     })
   }
   const cePickProps = (setCe: (ce: SavedCe | null) => void, current: SavedCe | null) => ({
@@ -89,125 +137,134 @@ export function RankParty({
     onPickVirtual: (kind: 'np' | 'atk' | 'both' | 'free') => setCe({ equipId: 0, mlb: true, virtual: { kind, atk: kind === 'np' ? 0 : VIRTUAL_ATK, np: kind === 'atk' ? 0 : 100 } }),
   })
 
-  const current = saved.members.find((m) => m.entry.uid === open)
-  const ceButton = (ce: SavedCe | null, label: string, onClick: () => void) => {
-    const e = equip(ce)
-    return (
-      <button type="button" className="qc-ce" aria-label={label} title={ce ? ceName(ce) : label} onClick={onClick}>
-        {e?.face ? <img className="ce-img" src={e.face} alt={e.name} /> : <span className="ce-img ce-none">{ce?.virtual ? '仮想' : ce ? '礼装' : '礼装なし'}</span>}
-      </button>
-    )
-  }
+  const detailAt = detail ? globals.find((g) => at(g)?.entry.uid === detail.key) : undefined
+  const current = detailAt === undefined ? undefined : at(detailAt)
 
   return (
     <div className="rank-party">
-      <div className="rank-slots">
-        {HELPER_LABEL.map((label, i) => {
-          const m = at(i)
-          const built = helpers?.find((h) => h.uid === m?.entry.uid)
-          const b = m && data?.basics.get(m.entry.svtId)
-          return (
-            <div key={label} className="rank-slot">
-              <small className="muted">{label}</small>
-              {m ? (
-                <>
-                  <span className="rank-face">
-                    <button type="button" className="qc-face" title={b?.name} onClick={() => setPicking({ slot: i, tab: 'svt' })}>
-                      <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? b?.face} size={48} />
-                    </button>
-                    <button type="button" className="qc-remove" aria-label={`${label}を外す`} onClick={() => remove(m.entry.uid)}>
-                      ×
-                    </button>
-                  </span>
-                  {ceButton(m.ce, `${label}の概念礼装を選ぶ`, () => setPicking({ slot: i, tab: 'ce' }))}
-                  <button type="button" className={`mini ${open === m.entry.uid ? 'active' : ''}`} onClick={() => setOpen((o) => (o === m.entry.uid ? null : m.entry.uid))}>
-                    詳細
-                  </button>
-                  {built && <SkillToggles skills={built.spec.skills} sel={saved.sel[m.entry.uid] ?? {}} onChange={(sel) => setSaved((s) => ({ ...s, sel: { ...s.sel, [m.entry.uid]: sel } }))} />}
-                </>
-              ) : (
-                <button type="button" className="qc-empty" aria-label={`${label}にサーヴァントを追加`} onClick={() => setPicking({ slot: i, tab: 'svt' })}>
-                  ＋
+      {keys.map((key, row) => {
+        const party = parties[key]
+        const mc = data?.mcs.find((x) => x.id === party.mc?.mcId)
+        const ce = equip(party.ce)
+        return (
+          <div key={key} className="rank-line">
+            {key !== 'all' && <strong className={`rank-color c-${key[0]}`}>{colorName(key)}</strong>}
+            <div className="rank-slots">
+              {HELPER_LABEL.map((label, i) => {
+                const g = row * SIZE + i
+                const m = at(g)
+                const unit = built?.[key].helpers.find((h) => h.uid === m?.entry.uid)
+                const b = m && data?.basics.get(m.entry.svtId)
+                const e = equip(m?.ce ?? null)
+                return (
+                  <div key={label} className="rank-slot">
+                    {row === 0 && <small className="muted">{label}</small>}
+                    {m ? (
+                      <>
+                        <span className="rank-face">
+                          <button
+                            type="button"
+                            className="qc-face"
+                            title={`${b?.name ?? ''}（右クリックで詳細）`}
+                            {...manualHandlers(m.entry.uid)}
+                            onClick={() => !press.current.fired && setPicking({ slot: g, tab: 'svt' })}
+                          >
+                            <Face src={formOf(m.entry.svtId, m.entry.skillIds)?.face ?? b?.face} size={56} />
+                          </button>
+                          <button type="button" className="rank-face-ce" aria-label={`${labels[g]}の概念礼装を選ぶ`} title={m.ce ? ceName(m.ce) : '概念礼装を選ぶ'} onClick={() => setPicking({ slot: g, tab: 'ce' })}>
+                            {e?.face ? <img src={e.face} alt={e.name} /> : <span>{m.ce ? '仮想' : '礼装なし'}</span>}
+                          </button>
+                          {party.supports.includes(i) && <span className="tag rank-sup">サポ</span>}
+                          <button type="button" className="qc-remove" aria-label={`${labels[g]}を外す`} onClick={() => remove(g)}>
+                            ×
+                          </button>
+                        </span>
+                        {unit && <SkillToggles skills={unit.spec.skills} sel={party.sel[m.entry.uid] ?? {}} onChange={(sel) => setParty(key, (p) => ({ ...p, sel: { ...p.sel, [m.entry.uid]: sel } }))} />}
+                      </>
+                    ) : (
+                      <button type="button" className="qc-empty" aria-label={`${labels[g]}にサーヴァントを追加`} onClick={() => setPicking({ slot: g, tab: 'svt' })}>
+                        ＋
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              <div className="rank-slot">
+                {row === 0 && <small className="muted">マスター</small>}
+                <button type="button" className="qc-mc" title={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(key)}>
+                  {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc?.name ?? 'なし'}</small>}
                 </button>
-              )}
+                {party.mc && <SkillToggles skills={built?.[key].mc?.skills ?? []} sel={party.mcSel} onChange={(mcSel) => setParty(key, (p) => ({ ...p, mcSel }))} />}
+              </div>
             </div>
-          )
-        })}
-        <div className="rank-slot">
-          <small className="muted">マスター</small>
-          <button type="button" className="qc-mc" title="マスター礼装を選ぶ" onClick={() => setMcPicking(true)}>
-            {(() => {
-              const mc = data?.mcs.find((x) => x.id === saved.mc?.mcId)
-              return mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc?.name ?? 'なし'}</small>
-            })()}
-          </button>
-          {saved.mc && <SkillToggles skills={mcSkills} sel={saved.mcSel} onChange={(mcSel) => setSaved((s) => ({ ...s, mcSel }))} />}
-        </div>
-      </div>
-      <div className="rank-ce">
-        <small className="muted">対象の礼装</small>
-        {ceButton(saved.ce, 'ランキングする騎の概念礼装を選ぶ', () => setCePicking(true))}
-        <span className="rank-ce-name">{saved.ce ? ceName(saved.ce) : 'なし'}</span>
-        <CeInputs ce={saved.ce} equip={equip(saved.ce)} onChange={(ce) => setSaved((s) => ({ ...s, ce }))} />
-      </div>
-      {current && (
+            <div className="rank-ce">
+              <small className="muted">対象の礼装</small>
+              <button type="button" className="qc-ce" aria-label={`${colorName(key)}ランキングする騎の概念礼装を選ぶ`} title={party.ce ? ceName(party.ce) : '概念礼装を選ぶ'} onClick={() => setCePicking(key)}>
+                {ce?.face ? <img className="ce-img" src={ce.face} alt={ce.name} /> : <span className="ce-img ce-none">{party.ce?.virtual ? '仮想' : party.ce ? '礼装' : '礼装なし'}</span>}
+              </button>
+              <span>{party.ce ? ceName(party.ce) : 'なし'}</span>
+              <CeInputs ce={party.ce} equip={ce} onChange={(next) => setParty(key, (p) => ({ ...p, ce: next }))} />
+            </div>
+          </div>
+        )
+      })}
+      {current && detailAt !== undefined && (
         <MemberEditor
+          key={current.entry.uid}
           member={current}
-          support={saved.supports.includes(current.slot)}
-          others={saved.members.filter((x) => x.entry.uid !== current.entry.uid && !saved.supports.includes(x.slot))}
+          support={parties[keyOf(detailAt)].supports.includes(current.slot)}
+          others={parties[keyOf(detailAt)].members.filter((x) => x.entry.uid !== current.entry.uid && !parties[keyOf(detailAt)].supports.includes(x.slot))}
           state={state}
           update={update}
           basics={data?.basics}
           equip={equip(current.ce)}
           wide={false}
-          onSupport={(on) => setSaved((s) => ({ ...s, supports: on ? [...s.supports, current.slot] : s.supports.filter((x) => x !== current.slot) }))}
-          onPatch={(fn) => patchMember(current.entry.uid, fn)}
-          onClose={() => setOpen(null)}
-          onReselect={() => setPicking({ slot: current.slot, tab: 'svt' })}
-          onCeTap={() => setPicking({ slot: current.slot, tab: 'ce' })}
-          onCeRemove={() => patchMember(current.entry.uid, (x) => ({ ...x, ce: null }))}
-          onRemove={() => remove(current.entry.uid)}
+          onSupport={(on) => setParty(keyOf(detailAt), (p) => ({ ...p, supports: on ? [...p.supports, current.slot] : p.supports.filter((x) => x !== current.slot) }))}
+          onPatch={(fn) => patchMember(keyOf(detailAt), current.entry.uid, fn)}
+          onClose={() => setDetail(null)}
+          onReselect={() => setPicking({ slot: detailAt, tab: 'svt' })}
+          onCeTap={() => setPicking({ slot: detailAt, tab: 'ce' })}
+          onCeRemove={() => patchMember(keyOf(detailAt), current.entry.uid, (x) => ({ ...x, ce: null }))}
+          onRemove={() => remove(detailAt)}
         />
       )}
       {picking && (
         <SlotPicker
           duplicates
+          columns={SIZE}
           initial={picking.slot}
           initialTab={picking.tab}
           mode={pickMode}
           onMode={setPickMode}
-          slots={HELPER_LABEL.map((_, i) => {
-            const m = at(i)
+          slots={globals.map((g) => {
+            const m = at(g)
             return m ? { svtId: m.entry.svtId } : null
           })}
-          supportSlots={saved.supports}
-          onMoveSupport={(from, to) => setSaved((s) => ({ ...s, supports: [...s.supports.filter((x) => x !== from && x !== to), to] }))}
-          labels={HELPER_LABEL}
-          onRemove={(slot) => {
-            const m = at(slot)
-            if (m) remove(m.entry.uid)
+          supportSlots={globals.filter((g) => parties[keyOf(g)].supports.includes(g % SIZE))}
+          onMoveSupport={(from, to) => {
+            setParty(keyOf(from), (p) => ({ ...p, supports: p.supports.filter((x) => x !== from % SIZE) }))
+            setParty(keyOf(to), (p) => ({ ...p, supports: [...p.supports.filter((x) => x !== to % SIZE), to % SIZE] }))
           }}
-          onSwap={(from, to) => {
-            const swap = (x: number) => (x === from ? to : x === to ? from : x)
-            setSaved((s) => ({ ...s, supports: s.supports.map(swap), members: bySlot(s.members.map((m) => ({ ...m, slot: swap(m.slot) }))) }))
-          }}
+          labels={labels}
+          onRemove={remove}
+          onSwap={swap}
           ce={{
-            slots: HELPER_LABEL.map((_, i) => {
-              const c = at(i)?.ce
+            slots: globals.map((g) => {
+              const c = at(g)?.ce
               return c ? { face: equip(c)?.face, name: ceName(c) } : null
             }),
-            onRemove: (slot) => {
-              const m = at(slot)
-              if (m) patchMember(m.entry.uid, (x) => ({ ...x, ce: null }))
+            onRemove: (g) => {
+              const m = at(g)
+              if (m) patchMember(keyOf(g), m.entry.uid, (x) => ({ ...x, ce: null }))
             },
-            body: (slot, picked, filter) => {
-              const m = at(slot)
+            body: (g, picked, filter) => {
+              const m = at(g)
               if (!m) return null
               return (
                 <CePickerBody
                   {...filter}
                   {...cePickProps((ce) => {
-                    patchMember(m.entry.uid, (x) => ({ ...x, ce }))
+                    patchMember(keyOf(g), m.entry.uid, (x) => ({ ...x, ce }))
                     picked()
                   }, m.ce)}
                 />
@@ -225,19 +282,19 @@ export function RankParty({
       {cePicking && (
         <CePickerModal
           {...cePickProps((ce) => {
-            setSaved((s) => ({ ...s, ce }))
-            setCePicking(false)
-          }, saved.ce)}
-          onClose={() => setCePicking(false)}
+            setParty(cePicking, (p) => ({ ...p, ce }))
+            setCePicking(null)
+          }, parties[cePicking].ce)}
+          onClose={() => setCePicking(null)}
         />
       )}
       {mcPicking && (
         <McPickerModal
           mcs={data?.mcs ?? []}
-          selected={saved.mc}
+          selected={parties[mcPicking].mc}
           defaultLevel={(id) => state.mcs.find((x) => x.mcId === id)?.level ?? 10}
-          onSelect={(mc) => setSaved((s) => ({ ...s, mc, mcSel: mc?.mcId === s.mc?.mcId ? s.mcSel : {} }))}
-          onClose={() => setMcPicking(false)}
+          onSelect={(mc) => setParty(mcPicking, (p) => ({ ...p, mc, mcSel: mc?.mcId === p.mc?.mcId ? p.mcSel : {} }))}
+          onClose={() => setMcPicking(null)}
         />
       )}
     </div>

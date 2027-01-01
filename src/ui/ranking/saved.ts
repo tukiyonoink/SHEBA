@@ -36,8 +36,6 @@ export interface RankTab {
   target: { wave: number; index: number } | null
   /** common = どの騎も同じ編成、color = 宝具の色ごと */
   mode: 'common' | 'color'
-  /** 色ごとのときに、いま編成している色 */
-  edit: Exclude<PartyKey, 'all'>
   parties: Record<PartyKey, RankParty>
   /** ランキングする騎が使わないスキル枠（騎ごとの指定が無いとき） */
   selfOff: number[]
@@ -59,7 +57,6 @@ export const newRankTab = (from?: RankTab): RankTab => ({
   customWaves: from?.customWaves,
   target: from?.target ?? null,
   mode: 'common',
-  edit: 'buster',
   parties: { all: emptyParty(), buster: emptyParty(), arts: emptyParty(), quick: emptyParty() },
   selfOff: [],
   self: {},

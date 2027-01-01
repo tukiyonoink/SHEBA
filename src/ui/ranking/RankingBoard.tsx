@@ -11,7 +11,7 @@ import { Tips } from '../shared/Tips'
 import { RankEnemies } from './RankEnemies'
 import { RankList } from './RankList'
 import { RankParty } from './RankParty'
-import { PARTY_COLORS, type PartyKey, type RankParty as Party, type RankTab } from './saved'
+import { PARTY_COLORS, type PartyKey, type RankTab } from './saved'
 import { useRanking } from './useRanking'
 
 const CARD_CHOICES: [ExtraCards, string][] = [
@@ -37,8 +37,9 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
   const enemies = quest?.waves[wave] ?? []
   const filter = saved.filter
   const patch = (p: Partial<ServantFilter>) => setSaved((s) => ({ ...s, filter: { ...s.filter, ...p } }))
-  const key: PartyKey = saved.mode === 'color' ? saved.edit : 'all'
-  const setParty = (fn: (p: Party) => Party) => setSaved((s) => ({ ...s, parties: { ...s.parties, [key]: fn(s.parties[key]) } }))
+  const keys: PartyKey[] = saved.mode === 'color' ? PARTY_COLORS.map(([c]) => c) : ['all']
+  /** 敵の HP に反映している結果の騎 */
+  const [selected, setSelected] = useState<number | null>(null)
   /** 色ごとに初めて切り替えたときは、共通の編成を写しておく */
   const setMode = (mode: RankTab['mode']) =>
     setSaved((s) => {
@@ -62,7 +63,6 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
       <div className="rank-top">
         <div className="rank-quest">
           <QuestSelect update={updateQuest} quest={quest} phase={view.quest} onOpenModal={() => setQuestPicking(true)} />
-          {quest && <RankEnemies waves={quest.waves} wave={wave} target={target} onTarget={(w, index) => setSaved((s) => ({ ...s, target: { wave: w, index } }))} />}
         </div>
         <div className="rank-setup">
           <div className="row wrap">
@@ -74,17 +74,8 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
                 </label>
               ))}
             </span>
-            {saved.mode === 'color' && (
-              <span className="calc-seg qc-rate">
-                {PARTY_COLORS.map(([c, l]) => (
-                  <button key={c} className={saved.edit === c ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, edit: c }))}>
-                    <span className={`c-${c[0]}`}>{l}</span>
-                  </button>
-                ))}
-              </span>
-            )}
           </div>
-          <RankParty key={key} state={state} update={update} saved={saved.parties[key]} setSaved={setParty} data={base} helpers={parties?.[key].helpers ?? null} mcSkills={parties?.[key].mc?.skills ?? []} />
+          <RankParty state={state} update={update} keys={keys} parties={saved.parties} setParties={(fn) => setSaved((s) => ({ ...s, parties: fn(s.parties) }))} data={base} built={parties} />
           <div className="row wrap">
             <span className="muted">カード</span>
             <span className="calc-seg qc-rate">
@@ -183,7 +174,12 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
             </small>
           </p>
         </details>
-        {rows && <RankList key={`${questKey}:${wave}`} rows={rows} enemies={enemies} target={target} saved={saved} setSaved={setSaved} />}
+        {quest && (
+          <div className="rank-enemy-bar">
+            <RankEnemies waves={quest.waves} wave={wave} target={target} hits={rows?.find((r) => r.b.id === selected)?.hits} onTarget={(w, index) => setSaved((s) => ({ ...s, target: { wave: w, index } }))} />
+          </div>
+        )}
+        {rows && <RankList key={`${questKey}:${wave}`} rows={rows} enemies={enemies} target={target} saved={saved} setSaved={setSaved} selected={selected} onSelect={setSelected} />}
       </div>
       {questModal}
       {global.tip !== 'off' && <Tips delay={global.tip === 'slow' ? 600 : 0} />}

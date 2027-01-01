@@ -16,6 +16,7 @@ export function StepList({
   specOf,
   skillOf,
   face,
+  isSupport,
   mcIcon,
   autoCrit,
   wide,
@@ -32,6 +33,7 @@ export function StepList({
   specOf: (uid: string) => UnitSpec | undefined
   skillOf: (actor: string | 'mc', slot: number) => SkillSpec | undefined
   face: (uid: string, size?: number) => ReactNode
+  isSupport: (uid: string) => boolean
   mcIcon?: string
   autoCrit: AutoCrit
   /** PC：敵の欄を左の列に、手順を右の列に並べる（狭い画面は敵の下に手順） */
@@ -154,6 +156,7 @@ export function StepList({
                 <span className="qc-skill-ico">
                   {sk?.icon && <img className="qc-step-skill" src={sk.icon} alt="" width={28} height={28} />}
                   <b>S{s.slot + 1}</b>
+                  {s.actor !== 'mc' && isSupport(s.actor) && <span className="tag qc-skill-sp">サポ</span>}
                 </span>
               </>
             )}

@@ -258,7 +258,7 @@
 .qc-card-name small { font-size: 1em; }
 
 /* このターンで使ったスキル：「使用」は上半分、CT は他の使用済みと同じ薄さ */
-.qc-skill.here .qc-resv { justify-content: flex-start; }
+.qc-skill.here .qc-resv { justify-content: center; padding-bottom: 7px; }
 .qc-skill.here .qc-ct { opacity: 0.45; }
 
 /* 手順と各ターンの顔の「サポ」（編成の枠と同じ） */
@@ -269,3 +269,7 @@
 .slot-mode.slot-select { margin: 0 0 6px; justify-content: flex-start; align-items: center; }
 .svt-grid .picker-tile.chosen { border: 3px solid var(--accent); background: var(--accent); }
 
+
+/* サポートのスキル画像の左上の「サポ」 */
+.qc-skill, .qc-skill-ico { position: relative; }
+.tag.qc-skill-sp { position: absolute; left: 0; top: 0; z-index: 1; margin: 0; padding: 0 1px; font-size: 0.5rem; line-height: 1.2; background: rgba(255, 255, 255, 0.92); white-space: nowrap; pointer-events: none; }

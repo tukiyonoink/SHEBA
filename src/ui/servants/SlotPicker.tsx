@@ -38,9 +38,12 @@ export function SlotPicker({
   defaults = DEFAULT_ADD,
   onDefaults,
   duplicates = false,
+  columns,
 }: {
   /** 同じサーヴァントを何騎でも入れられる */
   duplicates?: boolean
+  /** 枠を 1 行にいくつ並べるか（指定したときは行ごとに区切る） */
+  columns?: number
   /** 編成の枠の中身 */
   slots: ({ svtId: number } | null)[]
   /** サポートの枠の番号 */
@@ -252,27 +255,25 @@ export function SlotPicker({
               ))}
             </span>
           )}
-          <div className="party-slots">
+          <div className="party-slots" style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 72px))` } : undefined}>
             {slots.map((m, i) => {
               const b = m && byId.get(m.svtId)
+              /** サポの文字は、顔の左上に重ねる（ドラッグで移せる） */
+              const supTag = isSupport(i) && (
+                <b
+                  className="tag sup-tag"
+                  title="ドラッグで別の枠へ移せます"
+                  onPointerDown={(ev) => {
+                    tagHeld.current = true
+                    start(ev, -1, i)
+                  }}
+                >
+                  サポ
+                </b>
+              )
               return (
-                <div key={i} data-party-slot={i} className={`party-slot ${i === 3 ? 'back-start' : ''} ${active === i ? 'active' : ''} ${drag?.over === i ? 'over' : ''}`}>
-                  <small>
-                    {labels[i]}
-                    {isSupport(i) && (
-                      <b
-                        className="sup-tag"
-                        title="ドラッグで別の枠へ移せます"
-                        onPointerDown={(ev) => {
-                          tagHeld.current = true
-                          start(ev, -1, i)
-                        }}
-                      >
-                        {' '}
-                        サポ
-                      </b>
-                    )}
-                  </small>
+                <div key={i} data-party-slot={i} className={`party-slot ${!columns && i === 3 ? 'back-start' : ''} ${active === i ? 'active' : ''} ${drag?.over === i ? 'over' : ''}`}>
+                  <small>{labels[i]}</small>
                   {m ? (
                     <span className="slot-pick">
                       <button
@@ -290,6 +291,7 @@ export function SlotPicker({
                       >
                         <Face src={b?.face} size={52} />
                       </button>
+                      {supTag}
                       <button
                         className="slot-remove"
                         aria-label={`${labels[i]}を外す`}
@@ -302,6 +304,7 @@ export function SlotPicker({
                       </button>
                     </span>
                   ) : (
+                    <span className="slot-pick">
                     <button
                       className="slot-empty"
                       aria-label={`${labels[i]}を選ぶ`}
@@ -312,6 +315,8 @@ export function SlotPicker({
                     >
                       ＋
                     </button>
+                      {supTag}
+                    </span>
                   )}
                   <span className={`slot-ce ${tab === 'ce' && ceSlot === i ? 'current' : ''}`}>
                     <button disabled={!m} aria-label={`${labels[i]}の概念礼装を選ぶ`} title={ce.slots[i]?.name} onClick={() => openCe(i)}>

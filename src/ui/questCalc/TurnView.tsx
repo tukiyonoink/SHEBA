@@ -83,9 +83,10 @@ export function TurnView({
   /** このターンの姿（変身後は顔・スキル・宝具・カードが変わる） */
   const specOf = (uid: string) => r.specs[uid] ?? byUid.get(uid)?.spec
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
+  const isSupport = (uid: string) => supports.includes(saved.find((s) => s.entry.uid === uid)?.slot ?? -1)
   /** 手順と各ターンの顔。サポートには編成の枠と同じ「サポ」を付ける */
   const markedFace = (uid: string, size = 28) =>
-    supports.includes(saved.find((s) => s.entry.uid === uid)?.slot ?? -1) ? (
+    isSupport(uid) ? (
       <span className="qc-sp">
         {face(uid, size)}
         <span className="tag">サポ</span>
@@ -146,6 +147,7 @@ export function TurnView({
         onClick={() => (used && !move ? onUndo(actor, slot) : tapSkill(actor, slot, before))}
       >
         {sk.icon ? <img src={sk.icon} alt="" loading="lazy" /> : `S${slot + 1}`}
+        {actor !== 'mc' && isSupport(actor) && <span className="tag qc-skill-sp">サポ</span>}
         {used && <span className="qc-ct">CT{ct}</span>}
         {here && <span className="qc-resv">使用</span>}
         {later && (
@@ -168,6 +170,7 @@ export function TurnView({
       specOf={specOf}
       skillOf={skillOf}
       face={markedFace}
+      isSupport={isSupport}
       mcIcon={mcIcon}
       autoCrit={autoCrit}
       wide={wide}
