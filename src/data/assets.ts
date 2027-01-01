@@ -23,7 +23,10 @@ export const CLASS_ICON_ID: Record<string, number> = {
 const STATIC = 'https://static.atlasacademy.io/JP/'
 
 export const classIconUrl = (id: number) => `${STATIC}ClassIcons/class3_${id}.png`
-export const skillIconUrl = (n: number) => `${STATIC}SkillIcons/skill_${String(n).padStart(5, '0')}.png`
+/** この値を足した番号は、スキルではなく状態（バフ）のアイコン */
+export const BUFF_ICON = 100000
+export const skillIconUrl = (n: number) =>
+  n >= BUFF_ICON ? `${STATIC}BuffIcons/bufficon_${n - BUFF_ICON}.png` : `${STATIC}SkillIcons/skill_${String(n).padStart(5, '0')}.png`
 export const ATK_FOU_IMAGE = `${STATIC}Faces/f_96704000.png`
 
 /** 同梱した画像の置き場所（サイト内の相対パス。scripts/face-refs.ts の assetStore が置く） */

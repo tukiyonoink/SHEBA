@@ -45,22 +45,14 @@ describe('sumEffects', () => {
 })
 
 describe('sumEffects のカード', () => {
-  it('最高の色は、色ごとに足していちばん大きい色だけ', () => {
-    const rows: Parameters<typeof sumEffects>[0] = [
-      { k: 0, e: [['バスター性能アップ', 'self', 3, '30%'], ['バスター耐性ダウン', 'enemy', 3, '10%'], ['アーツ性能アップ', 'self', 3, '35%'], ['攻撃力アップ', 'self', 3, '20%']] },
-    ]
-    const keys = ['バスター性能アップ', 'バスター耐性ダウン', 'アーツ性能アップ', '攻撃力アップ']
-    expect(sumEffects(rows, keys, { bestColor: true }).total).toEqual([{ value: 60, unit: '%' }])
-    expect(sumEffects(rows, keys).total).toEqual([{ value: 95, unit: '%' }])
-  })
-})
-
-describe('sumEffects の EX', () => {
-  it('含めると合計に足し、別にすると合計に入れない', () => {
-    const rows: Parameters<typeof sumEffects>[0] = [{ k: 0, e: [['EX性能アップ', 'self', 3, '50%'], ['バスター性能アップ', 'self', 3, '30%']] }]
-    const keys = ['EX性能アップ', 'バスター性能アップ']
-    expect(sumEffects(rows, keys, { bestColor: true }).total).toEqual([{ value: 80, unit: '%' }])
-    expect(sumEffects(rows, keys, { bestColor: true, separateEx: true })).toMatchObject({ total: [{ value: 30, unit: '%' }], ex: 50 })
+  const rows: Parameters<typeof sumEffects>[0] = [
+    { k: 0, e: [['バスター性能アップ', 'self', 3, '30%'], ['バスター耐性ダウン', 'enemy', 3, '10%'], ['アーツ性能アップ', 'self', 3, '35%'], ['EX性能アップ', 'self', 3, '50%'], ['攻撃力アップ', 'self', 3, '20%']] },
+  ]
+  const keys = ['バスター性能アップ', 'バスター耐性ダウン', 'アーツ性能アップ', 'EX性能アップ', '攻撃力アップ']
+  it('いちばん大きい色 + EX、色と EX の最大、すべて', () => {
+    expect(sumEffects(rows, keys, 'main').total).toEqual([{ value: 110, unit: '%' }])
+    expect(sumEffects(rows, keys, 'one').total).toEqual([{ value: 70, unit: '%' }])
+    expect(sumEffects(rows, keys, 'all').total).toEqual([{ value: 145, unit: '%' }])
   })
 })
 

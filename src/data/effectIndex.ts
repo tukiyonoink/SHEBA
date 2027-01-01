@@ -1,6 +1,7 @@
 // 「検索」タブの効果の分類と、全サーヴァントのスキル・宝具から作る索引。
 // データ生成スクリプト（node）からも読むので、型以外の依存は増やさない。
 import type { NiceFunction, NiceServant, NiceSkill, NiceNP } from './atlasTypes'
+import { BUFF_ICON } from './assets.ts'
 import { SKILL_FORMS } from './skillForms.ts'
 import { amountOf, forPlayer, npRangeLines, shownFunctions, skillRangeLines } from '../engine/describe.ts'
 
@@ -45,6 +46,8 @@ export interface EffectCategory {
   label: string
   /** スキルアイコンの番号 */
   icon: number
+  /** 1 つの代わりに並べて出すアイコン */
+  icons?: number[]
   keys: string[]
   /** 特攻のように名前がデータ次第のもの */
   prefixes?: string[]
@@ -59,10 +62,12 @@ const COLOR_UP = ['バスター性能アップ', 'クイック性能アップ', 
 
 /** 系統の表（AppMedia の「効果別一覧ページ」の並び） */
 /** 系統のアイコン（ゲームの汎用スキルアイコンの番号） */
+/** カード耐性の系統には、B・A・Q の耐性ダウンを並べて出す */
+const CARD_RESIST_ICONS = [BUFF_ICON + 541, BUFF_ICON + 540, BUFF_ICON + 539]
 const CATEGORY_ICON: Record<string, number> = {
   '攻撃力': 300,
   'カード': 315,
-  'カード耐性': 506,
+  'カード耐性': BUFF_ICON + 541,
   '宝具': 302,
   'クリ威力': 303,
   '特攻': 301,
@@ -109,7 +114,7 @@ export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('カード', ...COLOR_UP, 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン', 'EX性能アップ'),
   cat('カード耐性', 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
   cat('宝具', '宝具威力アップ', '宝具威力アップブースト'),
-  cat('クリ威力', 'クリ威力アップ'),
+  cat('クリ威力', 'クリ威力アップ', 'クリ耐性ダウン'),
   { label: '特攻', keys: [], prefixes: [SPECIAL_NP, SPECIAL_BUFF] },
   cat('与ダメ上昇', 'ダメージプラス'),
   cat('スリップ', '毒', '蝕毒', '呪い', '呪厄', 'やけど', '延焼'),
@@ -147,16 +152,17 @@ export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('マスター強化', 'マスター強化'),
   cat('自爆', '自爆'),
   cat('デメリット', 'デメリット'),
-] as Omit<EffectCategory, 'icon'>[]).map((c) => ({ ...c, icon: CATEGORY_ICON[c.label] }))
+] as Omit<EffectCategory, 'icon'>[]).map((c) => ({ ...c, icon: CATEGORY_ICON[c.label], ...(c.label === 'カード耐性' ? { icons: CARD_RESIST_ICONS } : {}) }))
 
 /** 系統より細かいアイコンを持つ効果 */
 const KEY_ICON: Record<string, number> = {
   '特攻': 301,
   '攻撃力ダウン': 503,
   '防御力ダウン': 504,
-  'バスター耐性ダウン': 506,
-  'アーツ耐性ダウン': 506,
-  'クイック耐性ダウン': 506,
+  'バスター耐性ダウン': BUFF_ICON + 541,
+  'アーツ耐性ダウン': BUFF_ICON + 540,
+  'クイック耐性ダウン': BUFF_ICON + 539,
+  'クリ耐性ダウン': BUFF_ICON + 575,
   'クリ威力ダウン': 507,
   '毎ターンスター獲得': 605,
   '毎ターンHP回復': 606,
@@ -177,7 +183,7 @@ const KEY_ICON: Record<string, number> = {
 export const keyIcon = (key: string): number | undefined =>
   KEY_ICON[key] ?? EFFECT_CATEGORIES.find((c) => c.keys.includes(key) || c.prefixes?.some((p) => key.startsWith(p)))?.icon
 /** 画面に直接出すアイコン（同梱する分） */
-export const EFFECT_ICONS = [...new Set([...EFFECT_CATEGORIES.map((c) => c.icon), ...Object.values(KEY_ICON)])]
+export const EFFECT_ICONS = [...new Set([...EFFECT_CATEGORIES.flatMap((c) => [c.icon, ...(c.icons ?? [])]), ...Object.values(KEY_ICON)])]
 
 /** 複合色（1 つのスキル・宝具で 2 色以上の性能を上げるもの）だけに絞る系統 */
 export const MULTI_COLOR: EffectCategory = { label: 'カード', icon: 315, keys: COLOR_UP, multiColor: true }
@@ -202,13 +208,20 @@ export const CATEGORY_GROUPS: [string, string[]][] = [
 export const EX_KEY = 'EX性能アップ'
 /** 累計で「特攻付与」をまとめて足すキー */
 export const SPECIAL_ALL = '特攻'
-/** 累計で選べる効果の並び（行の見出し, キー）。null は区切り線 */
+/** 累計のカードの色ごとの効果（ボタン 1 つ分） */
+export const CARD_COLORS: { label: 'B' | 'Q' | 'A' | 'EX'; icon: number; keys: string[] }[] = [
+  { label: 'B', icon: 306, keys: ['バスター性能アップ', 'バスター耐性ダウン'] },
+  { label: 'Q', icon: 304, keys: ['クイック性能アップ', 'クイック耐性ダウン'] },
+  { label: 'A', icon: 305, keys: ['アーツ性能アップ', 'アーツ耐性ダウン'] },
+  { label: 'EX', icon: 300, keys: [EX_KEY] },
+]
+/** カードの合計のしかた：main = いちばん大きい色 + EX、one = 色と EX のうちいちばん大きいもの、all = すべて */
+export type CardMode = 'main' | 'one' | 'all'
+/** 累計で選べる効果の並び（行の見出し, キー）。見出しが空の行は見出しを出さず、null は区切り線 */
 export const SUM_ROWS: ([string, string[]] | null)[] = [
   ['攻撃力', ['攻撃力アップ', '防御力ダウン']],
   ['カード', ['バスター性能アップ', 'バスター耐性ダウン', 'クイック性能アップ', 'クイック耐性ダウン', 'アーツ性能アップ', 'アーツ耐性ダウン', 'EX性能アップ']],
-  ['宝具', ['宝具威力アップ']],
-  ['特攻', [SPECIAL_ALL]],
-  ['クリ', ['クリ威力アップ']],
+  ['', ['宝具威力アップ', SPECIAL_ALL, 'クリ威力アップ', 'クリ耐性ダウン']],
   null,
   ['OC', ['OC増加']],
   ['NP', ['NPチャージ', '毎ターンNP獲得', 'NP獲得量アップ', '被ダメNP獲得量アップ']],
@@ -265,6 +278,7 @@ const BUFF_KEY: Record<string, string> = {
   downNpdamage: '宝具威力ダウン',
   downCriticalrate: 'クリ発生率ダウン',
   downCriticaldamage: 'クリ威力ダウン',
+  downDefenceCriticaldamage: 'クリ耐性ダウン',
   subSelfdamage: 'ダメージカット',
   regainHp: '毎ターンHP回復',
   addMaxhp: '最大HP増加',
@@ -533,15 +547,13 @@ export interface BuffSum {
   total: Amount[]
   /** 効果ごとの内訳 */
   parts: (Amount & { key: string })[]
-  /** EX を別で数えるときの、EX の値（total には入らない） */
-  ex?: number
 }
 
 /**
  * 累計：選んだ効果の値を 1 騎ぶん足し合わせる。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
  * スキルは Lv10、宝具は宝具 Lv1・OC1。持続ターンや条件は考えない
  */
-export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[], { bestColor = false, separateEx = false } = {}): BuffSum {
+export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[], cardMode: CardMode = 'all'): BuffSum {
   const add = <T extends Amount>(to: Map<string, T>, id: string, a: T) => {
     const cur = to.get(id)
     to.set(id, cur ? { ...cur, value: Math.round((cur.value + a.value) * 100) / 100 } : { ...a })
@@ -562,9 +574,9 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
     const special = [...parts].filter(([, a]) => a.key.startsWith(SPECIAL_BUFF) && !keys.includes(a.key)).sort(([, a], [, b]) => b.value - a.value)
     for (const [id] of special.slice(1)) parts.delete(id)
   }
-  // カードは色ごと（性能アップ＋耐性ダウン）に足して、いちばん大きい色だけにする。EX は色に入れない
-  if (bestColor) {
-    const colorOf = (key: string) => ['バスター', 'アーツ', 'クイック'].find((c) => key.startsWith(c))
+  // カードは色ごと（性能アップ＋耐性ダウン）に足して、いちばん大きいものだけを残す。main では EX は別に足す
+  if (cardMode !== 'all') {
+    const colorOf = (key: string) => CARD_COLORS.find((c) => (cardMode === 'one' || c.label !== 'EX') && c.keys.includes(key))?.label
     const colors = new Map<string, number>()
     for (const a of parts.values()) {
       const c = colorOf(a.key)
@@ -574,10 +586,8 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
     for (const [id, a] of parts) if (colorOf(a.key) && colorOf(a.key) !== best) parts.delete(id)
   }
   const total = new Map<string, Amount>()
-  const ex = new Map<string, Amount>()
-  for (const { key, value, unit } of parts.values()) add(separateEx && key === EX_KEY ? ex : total, unit, { value, unit })
+  for (const { value, unit } of parts.values()) add(total, unit, { value, unit })
   return {
-    ...(ex.size ? { ex: [...ex.values()][0].value } : {}),
     total: [...total.values()].sort((a, b) => Number(b.unit === '%') - Number(a.unit === '%')),
     parts: [...parts.values()].sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)),
   }
