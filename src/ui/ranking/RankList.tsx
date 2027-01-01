@@ -48,17 +48,24 @@ export function RankList({
               onKeyDown={(ev) => ev.target === ev.currentTarget && ev.key === 'Enter' && toggle()}
             >
               <div className="rank-dmg" data-tip={each.join('\n')}>
-                <div>
+                <div className="rank-sum">
+                  <div>
                   <span className="rank-no">{n + 1}</span>
                   <strong className="rank-damage">{r.main.toLocaleString()}</strong>
                   {r.main >= enemies[target].hp && <span className="rank-kill">撃破</span>}
                 </div>
-                {r.hits.length > 1 && <small className="muted">合計 {r.total.toLocaleString()}</small>}
-                {r.order.length > 1 && (
-                  <small className="rank-order">
-                    {r.order.map((c) => CARD_NAME[c]).join('→')}
-                    {r.extra && '→EX'}
-                  </small>
+                  {r.hits.length > 1 && <small className="muted">合計 {r.total.toLocaleString()}</small>}
+                </div>
+                {/* カードを複数出したときは、1 枚ずつのダメージ */}
+                {r.parts.length > 1 && (
+                  <ol className="rank-parts">
+                    {r.parts.map((p, i) => (
+                      <li key={i}>
+                        <b className={p.card === 'np' ? `c-${r.card[0]}` : p.card === 'extra' ? '' : `c-${p.card[0]}`}>{p.card === 'extra' ? 'EX' : CARD_NAME[p.card]}</b>
+                        {p.damage.toLocaleString()}
+                      </li>
+                    ))}
+                  </ol>
                 )}
               </div>
               <div className={`rank-type ${r.card}`}>

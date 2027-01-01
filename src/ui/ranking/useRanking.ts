@@ -13,7 +13,7 @@ import { newServantEntry, type AppState, type ServantEntry } from '../../state/s
 import type { SavedCe } from '../questCalc/saved'
 import { virtualToSpec } from '../questCalc/virtualCe'
 import { classKey, useAsync } from '../shared/common'
-import { PARTY_COLORS, type PartyKey, type RankTab } from './saved'
+import type { PartyColor, PartyKey, RankParty, RankTab } from './saved'
 
 const CHUNK = 24
 
@@ -85,8 +85,7 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
   /** 編成（共通か色ごと）ごとの、味方（枠の順）・マスター礼装・対象の礼装 */
   const parties = useMemo(() => {
     if (!d || !svts || !boards) return null
-    const build = (key: PartyKey) => {
-      const p = saved.parties[key]
+    const build = (p: RankParty) => {
       const helpers = [...p.members]
         .sort((a, b) => a.slot - b.slot)
         .flatMap((m): QcMember[] => {
@@ -99,7 +98,7 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
       const found = p.mc && d.mcs.find((m) => m.id === p.mc!.mcId)
       return { helpers, mc: found ? buildMc(found, p.mc!.level) : null, ce: toCeSpec(p.ce, d.equips), sel: p.sel, mcSel: p.mcSel }
     }
-    return { all: build('all'), buster: build('buster'), arts: build('arts'), quick: build('quick') }
+    return Object.fromEntries(Object.entries(saved.parties).map(([key, p]) => [key, build(p!)])) as Partial<Record<PartyKey, ReturnType<typeof build>>>
   }, [d, svts, boards, saved.parties, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 狙う敵（指定が無ければ、全ウェーブでいちばん HP の高い敵）
@@ -124,7 +123,7 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
       wave,
       target,
       rel: d.rel,
-      cards: saved.cards,
+      crit: saved.crit,
       by: saved.sort,
       opts: {
         allowPunch: false,
@@ -139,24 +138,30 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
         randomRate: rate,
       },
     }
-    const inputOf = (key: PartyKey): [RankInput, typeof parties.all] => {
-      const p = parties[key]
-      return [{ ...shared, helpers: p.helpers.map((member) => ({ member, sel: p.sel[member.uid] ?? {} })), mc: p.mc, mcSel: p.mcSel }, p]
-    }
-    const inputs = { all: inputOf('all'), ...(Object.fromEntries(PARTY_COLORS.map(([c]) => [c, inputOf(c)])) as Record<Exclude<PartyKey, 'all'>, ReturnType<typeof inputOf>>) }
+    /** 宝具と殴りの、それぞれの出し方（指定が「なし」のほうは除く） */
+    const ways = [
+      ...(saved.npCards !== 'none' ? [{ np: true, cards: Number(saved.npCards), prefix: '' as const }] : []),
+      ...(saved.hitCards ? [{ np: false, cards: saved.hitCards, prefix: saved.split ? ('hit:' as const) : ('' as const) }] : []),
+    ]
     return attackers
       .filter(({ b }) => (!rarities.length || rarities.includes(b.rarity)) && (!classes.length || classes.includes(classKey(b.className))) && (!ownedOnly || owned.has(b.id)))
       .flatMap(({ b, spec }) => {
-        const calc = (color: Exclude<PartyKey, 'all'>) => {
-          const [input, p] = inputs[saved.mode === 'color' ? color : 'all']
-          return rankNp(input, spec, p.ce, saved.self[b.id] ?? { off: saved.selfOff })
-        }
-        let r = calc(spec.np.card)
-        // スキルで宝具の色が変わる騎は、変わった色の編成で計算し直す
-        if (r && saved.mode === 'color' && r.card !== spec.np.card) r = calc(r.card)
-        return r ? [{ ...r, b, spec, owned: owned.has(b.id) }] : []
+        const results = ways.flatMap((way) => {
+          const calc = (color: PartyColor) => {
+            const p = parties[`${way.prefix}${saved.mode === 'color' ? color : 'all'}`] ?? parties[saved.mode === 'color' ? color : 'all']!
+            const input: RankInput = { ...shared, np: way.np, cards: way.cards, helpers: p.helpers.map((member) => ({ member, sel: p.sel[member.uid] ?? {} })), mc: p.mc, mcSel: p.mcSel }
+            return rankNp(input, spec, p.ce, saved.self[b.id] ?? { off: saved.selfOff })
+          }
+          let r = calc(spec.np.card)
+          // スキルで宝具の色が変わる騎は、変わった色の編成で計算し直す
+          if (r && saved.mode === 'color' && r.card !== spec.np.card) r = calc(r.card)
+          return r ? [r] : []
+        })
+        // 宝具と殴りは、高いほうを載せる
+        const best = results.sort((a, b) => b[saved.sort] - a[saved.sort])[0]
+        return best ? [{ ...best, b, spec, owned: owned.has(b.id) }] : []
       })
-  }, [quest, attackers, parties, d, saved.mode, saved.self, saved.selfOff, saved.cards, saved.sort, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
+  }, [quest, attackers, parties, d, saved.mode, saved.split, saved.self, saved.selfOff, saved.npCards, saved.hitCards, saved.crit, saved.sort, wave, target, rate, rarities, classes, ownedOnly, owned, view.settings.overkillOnKillingHit])
 
   const rows = useMemo(
     () =>

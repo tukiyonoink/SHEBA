@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { TabBar } from '../shared/TabBar'
 import { ServantPicker } from '../servants/ServantPicker'
-import { getQuestPhase, getRelations, getServant } from '../../data/atlas'
+import { getRelations, getServant } from '../../data/atlas'
 import type { BasicServant, NiceServant } from '../../data/atlasTypes'
 import { calcManual, type ManualInput } from '../../calc/manualCalc'
 import type { AttackCard } from '../../engine/formula'
 import { buildUnit } from '../../engine/parse/unit'
 import { defaultServantLevel, type AppState } from '../../state/store'
 import type { EnemySpec } from '../../engine/types'
-import { questFromPhase } from '../../engine/quest'
+import { questByRef } from '../../state/prepare'
 import { appmediaSearchUrl } from '../shared/links'
 import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from '../shared/common'
 
@@ -78,7 +78,7 @@ function useEnemies(state: AppState) {
   const { data } = useAsync(async (): Promise<EnemySpec[][]> => {
     if (state.customWaves?.length) return state.customWaves
     if (!state.quest) return []
-    return questFromPhase(await getQuestPhase(state.quest.questId, state.quest.phase)).waves
+    return (await questByRef(state.quest)).waves
   }, [state.quest, state.customWaves])
   return data ?? []
 }

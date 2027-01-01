@@ -13,16 +13,22 @@ import { buildUnit, type ClassBoardInput } from '../engine/parse/unit'
 import { buildMc, buildCe } from '../engine/parse/ce'
 import { lockedKeys, squareKey } from './classScore'
 import { questFromPhase, withFinalWaveTurns } from '../engine/quest'
+import { scarecrowQuest } from '../engine/scarecrow'
 import type { UnitUpgrade, SearchInput } from '../search/types'
 import type { CeSpec, QuestSpec, UnitSpec } from '../engine/types'
 import { npSecondsOf } from '../data/npSeconds'
-import { GRAND_ATK, type AppState, type ServantEntry } from './store'
+import { GRAND_ATK, type AppState, type ServantEntry, type QuestRef } from './store'
 
 export async function loadQuest(state: AppState): Promise<QuestSpec | null> {
   if (state.customWaves && state.customWaves.length)
     return { name: '手入力の敵編成', fieldTraits: [], waves: state.customWaves }
   if (!state.quest) return null
-  return questFromPhase(await getQuestPhase(state.quest.questId, state.quest.phase))
+  return questByRef(state.quest)
+}
+
+/** 選んだクエスト（案山子は作り、ほかは取ってくる） */
+export async function questByRef(ref: QuestRef): Promise<QuestSpec> {
+  return scarecrowQuest(ref.questId) ?? questFromPhase(await getQuestPhase(ref.questId, ref.phase))
 }
 
 /** チェックしたクラススコアを、騎の計算に渡す形にする */

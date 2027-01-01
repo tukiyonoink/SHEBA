@@ -104,7 +104,7 @@ export function QuestSelect({
         )}
       </div>
       {field.length > 0 && <span className="qc-field">フィールド：{field.join('・')}</span>}
-      {quest?.id && phase?.questId === quest.id && <QuestDetail questId={phase.questId} phase={phase.phase} />}
+      {quest?.id && quest.id > 0 && phase?.questId === quest.id && <QuestDetail questId={phase.questId} phase={phase.phase} />}
     </div>
   )
 }

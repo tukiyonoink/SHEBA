@@ -378,6 +378,8 @@ export interface EnemySpec {
   className: string
   attribute: string
   traits: number[]
+  /** 案山子の「全特性」（特性の名前を並べない） */
+  allTraits?: boolean
   hp: number
   /** 即死率（1000 = 100%。Atlas の enemy.deathRate。不明なら省略＝即死は効かない扱い） */
   deathRate?: number

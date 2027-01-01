@@ -49,6 +49,7 @@ export const ATTRIBUTE_LABEL: Record<string, string> = {
   earth: '地',
   star: '星',
   beast: '獣',
+  void: '無',
 }
 
 /** 非同期データ読み込み用の小さなフック */

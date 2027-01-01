@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { getEventWars, getFreeQuestWars, getGrandWars, getDropItems, getQuestInfo, getQuestPhase, getWarQuests, getWars } from '../../data/atlas'
+import { getEventWars, getFreeQuestWars, getGrandWars, getDropItems, getQuestInfo, getWarQuests, getWars } from '../../data/atlas'
 import { isGrandWar, isOrdealCall, TRAINING_WAR_IDS } from '../../data/slim'
 import type { NiceWarQuest } from '../../data/atlasTypes'
-import { questFromPhase } from '../../engine/quest'
+import { SCARECROW, SCARECROW_NAME } from '../../engine/scarecrow'
+import { questByRef } from '../../state/prepare'
 import type { BuffEffect, EnemySpec } from '../../engine/types'
 import type { AppState } from '../../state/store'
 import { ATTRIBUTE_LABEL, CLASS_LABEL, Face, NumberInput, Section, useAsync } from '../shared/common'
@@ -29,7 +30,7 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
   /** 再挑戦用のクエストを隠す（開くたびに ON） */
   const [hideRetry, setHideRetry] = useState(true)
   const current = useAsync(
-    () => (state.quest ? getQuestPhase(state.quest.questId, state.quest.phase).then(questFromPhase) : Promise.resolve(null)),
+    () => (state.quest ? questByRef(state.quest) : Promise.resolve(null)),
     [state.quest?.questId, state.quest?.phase],
   )
 
@@ -67,6 +68,16 @@ export function QuestPicker({ state, update, onPick }: { state: AppState; update
         {section('曜日クエスト', free.filter((w) => isTraining(w.id)))}
         {section('冠位戴冠戦', grandWars.data ?? [])}
         {PARTS.map(([name, test]) => section(name, free.filter((w) => test(w.id))))}
+        <div className="war-part">
+          <h3>案山子</h3>
+          <div className="row wrap">
+            {[SCARECROW.all, SCARECROW.plain].map((id) => (
+              <button key={id} className={state.quest?.questId === id ? 'active' : ''} onClick={() => setQuest(id, 1)}>
+                {SCARECROW_NAME[id]}
+              </button>
+            ))}
+          </div>
+        </div>
         {section('その他', free.filter((w) => !isTraining(w.id) && !PARTS.some(([, test]) => test(w.id))))}
       </Section>
 

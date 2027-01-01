@@ -1,6 +1,5 @@
 // ランキング 1 タブ分：クエストと敵、味方の編成、宝具ダメージの順位。
 import { useState } from 'react'
-import type { ExtraCards } from '../../calc/npRanking'
 import { emptyServantFilter, type ServantFilter } from '../../data/effectSearch'
 import type { AppState } from '../../state/store'
 import { CardTypeControl, ClassControl, NpRangeControl, OwnedControl, RarityControl } from '../effects/parts'
@@ -11,14 +10,9 @@ import { Tips } from '../shared/Tips'
 import { RankEnemies } from './RankEnemies'
 import { RankList } from './RankList'
 import { RankParty } from './RankParty'
-import { PARTY_COLORS, type PartyKey, type RankTab } from './saved'
+import { copyParty, HIT_CARDS, NP_CARDS, PARTY_COLORS, type PartyKey, type RankTab } from './saved'
 import { useRanking } from './useRanking'
 
-const CARD_CHOICES: [ExtraCards, string][] = [
-  [0, 'カードを切らない'],
-  [1, '最大火力の1枚'],
-  [2, '最大火力の2枚＋EX'],
-]
 const NP_LEVELS = [['np5', '★5'], ['np4', '★4'], ['npLow', '★3以下'], ['npJunrei', '巡霊の祝祭']] as const
 
 export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTab; setSaved: (fn: (s: RankTab) => RankTab) => void; state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
@@ -37,16 +31,17 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
   const enemies = quest?.waves[wave] ?? []
   const filter = saved.filter
   const patch = (p: Partial<ServantFilter>) => setSaved((s) => ({ ...s, filter: { ...s.filter, ...p } }))
-  const keys: PartyKey[] = saved.mode === 'color' ? PARTY_COLORS.map(([c]) => c) : ['all']
+  const colors: PartyKey[] = saved.mode === 'color' ? PARTY_COLORS.map(([c]) => c) : ['all']
+  const keys: PartyKey[] = saved.split ? [...colors, ...colors.map((k) => `hit:${k}` as PartyKey)] : colors
+  /** 初めて分けるときは、宝具の編成を写してクリ殴りの編成にする */
+  const setSplit = (split: boolean) =>
+    setSaved((s) => {
+      if (!split) return { ...s, split }
+      const copies = Object.fromEntries((['all', ...PARTY_COLORS.map(([c]) => c)] as const).flatMap((k) => (s.parties[`hit:${k}`] ? [] : [[`hit:${k}`, copyParty(s.parties[k]!, 'h-')]])))
+      return { ...s, split, parties: { ...s.parties, ...copies } }
+    })
   /** 敵の HP に反映している結果の騎 */
   const [selected, setSelected] = useState<number | null>(null)
-  /** 色ごとに初めて切り替えたときは、共通の編成を写しておく */
-  const setMode = (mode: RankTab['mode']) =>
-    setSaved((s) => {
-      const untouched = PARTY_COLORS.every(([c]) => !s.parties[c].members.length && !s.parties[c].mc)
-      const copies = mode === 'color' && untouched ? Object.fromEntries(PARTY_COLORS.map(([c]) => [c, structuredClone(s.parties.all)])) : {}
-      return { ...s, mode, parties: { ...s.parties, ...copies } }
-    })
   const questModal = questPicking && <QuestModal state={view} update={updateQuest} onClose={() => setQuestPicking(false)} />
 
   if (!questKey)
@@ -67,25 +62,46 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
         <div className="rank-setup">
           <div className="row wrap">
             <span className="rank-radios" role="radiogroup" aria-label="編成の分け方">
-              {([['common', '共通の編成'], ['color', '色ごとに編成']] as const).map(([v, l]) => (
+              {([['color', '色ごとに編成'], ['common', '全色で共通']] as const).map(([v, l]) => (
                 <label key={v}>
-                  <input type="radio" name="rank-mode" checked={saved.mode === v} onChange={() => setMode(v)} />
+                  <input type="radio" name="rank-mode" checked={saved.mode === v} onChange={() => setSaved((s) => ({ ...s, mode: v }))} />
+                  {l}
+                </label>
+              ))}
+            </span>
+          </div>
+          <div className="row wrap">
+            <span className="muted">宝具とクリ殴りの編成</span>
+            <span className="rank-radios" role="radiogroup" aria-label="宝具とクリ殴りの編成">
+              {([[false, '共通'], [true, '分ける']] as const).map(([v, l]) => (
+                <label key={l}>
+                  <input type="radio" name="rank-split" checked={saved.split === v} onChange={() => setSplit(v)} />
                   {l}
                 </label>
               ))}
             </span>
           </div>
           <RankParty state={state} update={update} keys={keys} parties={saved.parties} setParties={(fn) => setSaved((s) => ({ ...s, parties: fn(s.parties) }))} data={base} built={parties} />
+          {(
+            [
+              ['宝具', NP_CARDS, saved.npCards, (v: RankTab['npCards']) => ({ npCards: v })],
+              ['殴り', HIT_CARDS, saved.hitCards, (v: RankTab['hitCards']) => ({ hitCards: v })],
+              ['クリ殴り', [[true, '確定クリティカル'], [false, '非クリティカル']], saved.crit, (v: boolean) => ({ crit: v })],
+            ] as const
+          ).map(([name, choices, value, patch]) => (
+            <div key={name} className="row wrap">
+              <span className="muted rank-label">{name}</span>
+              <span className="calc-seg qc-rate">
+                {choices.map(([v, l]) => (
+                  <button key={l} className={value === v ? 'on' : ''} aria-pressed={value === v} onClick={() => setSaved((s) => ({ ...s, ...(patch as (x: typeof v) => Partial<RankTab>)(v) }))}>
+                    {l}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ))}
           <div className="row wrap">
-            <span className="muted">カード</span>
-            <span className="calc-seg qc-rate">
-              {CARD_CHOICES.map(([v, l]) => (
-                <button key={v} className={saved.cards === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, cards: v }))}>
-                  {l}
-                </button>
-              ))}
-            </span>
-            <span className="muted">乱数</span>
+            <span className="muted rank-label">乱数</span>
             <span className="calc-seg qc-rate">
               {RATES.map(([v, l]) => (
                 <button key={v} className={rate === v ? 'on' : ''} onClick={() => setSaved((s) => ({ ...s, rate: v }))}>
@@ -170,7 +186,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
           </summary>
           <p className="muted">
             <small>
-              味方のスキル → マスタースキル → 対象の騎のスキルの順に 1 ターンで使い、宝具を撃ちます（単体対象のスキルは対象の騎に使います。NP が足りなくても撃てます。控えのスキルも使えます）。カードを切るときは、手持ちのカードと出す順をすべて試して、並び順で選んでいるダメージがいちばん大きいものを出します。クリティカル・即死は含みません。所持サーヴァントは登録した育成、ほかは追加するときの既定の値で計算します。
+              味方のスキル → マスタースキル → 対象の騎のスキルの順に 1 ターンで使い、宝具を撃ちます（単体対象のスキルは対象の騎に使います。NP が足りなくても撃てます。控えのスキルも使えます）。カードを切るときは、手持ちのカードと出す順をすべて試して、並び順で選んでいるダメージがいちばん大きいものを出します。宝具と殴りを両方選んでいるときは高いほうを載せます。即死は含みません。所持サーヴァントは登録した育成、ほかは追加するときの既定の値で計算します。
             </small>
           </p>
         </details>
@@ -179,6 +195,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
             <RankEnemies waves={quest.waves} wave={wave} target={target} hits={rows?.find((r) => r.b.id === selected)?.hits} onTarget={(w, index) => setSaved((s) => ({ ...s, target: { wave: w, index } }))} />
           </div>
         )}
+        {saved.npCards === 'none' && !saved.hitCards && <p className="muted">宝具か殴りを選んでください。</p>}
         {rows && <RankList key={`${questKey}:${wave}`} rows={rows} enemies={enemies} target={target} saved={saved} setSaved={setSaved} selected={selected} onSelect={setSelected} />}
       </div>
       {questModal}

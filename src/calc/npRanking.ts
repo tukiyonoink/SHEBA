@@ -22,9 +22,6 @@ export interface RankHelper {
   sel: SkillSel
 }
 
-/** 宝具のほかに切るカードの枚数（2 枚なら同じ騎の 3 枚になるので Extra Attack も出る） */
-export type ExtraCards = 0 | 1 | 2
-
 export interface RankInput {
   helpers: RankHelper[]
   mc: McSpec | null
@@ -35,7 +32,12 @@ export interface RankInput {
   target: number
   rel: Relations
   opts: SimOptions
-  cards?: ExtraCards
+  /** 宝具を撃つか（既定は撃つ） */
+  np?: boolean
+  /** 切るコマンドカードの枚数（同じ騎が 3 枚〔宝具を含む〕になると Extra Attack も出る） */
+  cards?: number
+  /** コマンドカードを確定クリティカルにする */
+  crit?: boolean
   /** 切るカードを選ぶ基準（既定は狙った敵へのダメージ） */
   by?: 'main' | 'total'
 }
@@ -49,9 +51,8 @@ export interface RankResult {
   /** スキルを使ったあとの宝具 */
   np: UnitSpec['np']
   card: CardType
-  /** 出した順（Extra Attack は含まない） */
-  order: (CardType | 'np')[]
-  extra: boolean
+  /** 出した順の、狙った敵へのダメージ（Extra Attack は末尾） */
+  parts: { card: CardType | 'np' | 'extra'; damage: number }[]
 }
 
 /** 使うスキルの枠（取り消した枠と、オーダーチェンジは除く） */
@@ -69,8 +70,8 @@ function skillUses(actor: string | 'mc', skills: SkillSpec[], sel: SkillSel): Qc
   }))
 }
 
-/** 宝具と、手持ちのカードから選んだ n 枚の、すべての出し方 */
-function cardOrders(deck: CardType[], n: ExtraCards): (CardType | 'np')[][] {
+/** 手持ちのカードから n 枚を選んで並べる出し方。withNp なら宝具をどこかに入れる */
+function cardOrders(deck: CardType[], n: number, withNp: boolean): (CardType | 'np')[][] {
   let picks: { cards: CardType[]; rest: CardType[] }[] = [{ cards: [], rest: deck }]
   for (let i = 0; i < n; i++)
     picks = picks.flatMap((p) => [...new Set(p.rest)].map((c) => {
@@ -78,11 +79,18 @@ function cardOrders(deck: CardType[], n: ExtraCards): (CardType | 'np')[][] {
       rest.splice(rest.indexOf(c), 1)
       return { cards: [...p.cards, c], rest }
     }))
+  if (!withNp) return picks.map((p) => p.cards)
   return picks.flatMap((p) => Array.from({ length: p.cards.length + 1 }, (_, at) => [...p.cards.slice(0, at), 'np' as const, ...p.cards.slice(at)]))
 }
 
-/** 対象の騎 1 騎の宝具ダメージ（カードを切るときは、いちばんダメージが出る出し方）。宝具で攻撃しないなら null */
+/**
+ * 対象の騎 1 騎のダメージ（カードを切るときは、いちばんダメージが出る出し方）。
+ * 宝具を撃つ指定で宝具が攻撃しないなら null
+ */
 export function rankNp(input: RankInput, spec: UnitSpec, ce: CeSpec | null, self: SkillSel): RankResult | null {
+  const withNp = input.np ?? true
+  const count = input.cards ?? 0
+  if (!withNp && !count) return null
   const enemies = input.quest.waves[input.wave].map((e) => ({ ...e, hp: ENDLESS_HP }))
   const members: QcMember[] = [
     { uid: ATTACKER, spec, ce, front: true },
@@ -95,12 +103,13 @@ export function rankNp(input: RankInput, spec: UnitSpec, ce: CeSpec | null, self
   ]
   const quest = { ...input.quest, waves: [enemies] }
   const run = (order: (CardType | 'np')[]) => {
-    const turn: QcTurn = { wave: 0, skills, cards: order.map((card) => ({ actor: ATTACKER, card, crit: false })), target: input.target }
+    const cards = order.map((card) => ({ actor: ATTACKER, card, crit: card !== 'np' && !!input.crit }))
+    const turn: QcTurn = { wave: 0, skills, cards, target: input.target }
     return runQuestCalc(members, input.mc, quest, input.rel, input.opts, [turn], true)[0]
   }
-  const result = (order: (CardType | 'np')[], r: ReturnType<typeof run>): RankResult | null => {
-    // 宝具で攻撃しない騎は、ランキングに入れない
-    if (!r.attacks.some((a) => a.card === 'np' && a.targets.length)) return null
+  const result = (r: ReturnType<typeof run>): RankResult | null => {
+    // 宝具で攻撃しない騎は、宝具のランキングに入れない
+    if (withNp && !r.attacks.some((a) => a.card === 'np' && a.targets.length)) return null
     const sum = new Map<number, number>()
     for (const a of r.attacks) for (const t of a.targets) sum.set(t.index, (sum.get(t.index) ?? 0) + t.damage)
     const hits = [...sum].sort((a, b) => a[0] - b[0]).map(([index, damage]) => ({ index, damage }))
@@ -111,17 +120,18 @@ export function rankNp(input: RankInput, spec: UnitSpec, ce: CeSpec | null, self
       total: hits.reduce((s, h) => s + h.damage, 0),
       np,
       card: np.card,
-      order,
-      extra: r.attacks.some((a) => a.card === 'extra'),
+      parts: r.attacks.map((a) => ({ card: a.card, damage: a.targets.find((t) => t.index === input.target)?.damage ?? 0 })),
     }
   }
-  const first = run(['np'])
-  const alone = result(['np'], first)
-  if (!alone || !input.cards) return alone
+  // 手持ちのカードは、スキルを使ったあとの形で見る
+  const first = run(withNp ? ['np'] : [])
+  const alone = withNp ? result(first) : null
+  if (!count) return alone
+  if (withNp && !alone) return null
   const by = input.by ?? 'main'
   let best: RankResult | null = null
-  for (const order of cardOrders((first.specs[ATTACKER] ?? spec).cards, input.cards)) {
-    const r = result(order, run(order))
+  for (const order of cardOrders((first.specs[ATTACKER] ?? spec).cards, count, withNp)) {
+    const r = result(run(order))
     if (r && (!best || r[by] > best[by] || (r[by] === best[by] && r.total > best.total))) best = r
   }
   return best ?? alone

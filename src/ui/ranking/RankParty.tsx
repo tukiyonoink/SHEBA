@@ -19,11 +19,11 @@ import { useManualMenu } from '../questCalc/useManualMenu'
 import { VIRTUAL_LABEL } from '../questCalc/virtualCe'
 import { SlotPicker, type PickSource } from '../servants/SlotPicker'
 import { Face } from '../shared/common'
-import { HELPER_LABEL, PARTY_COLORS, type PartyKey, type RankParty as Party } from './saved'
+import { HELPER_LABEL, PARTY_COLORS, type PartyKey, type RankParty as Party, type RankTab } from './saved'
 import { SkillToggles } from './SkillToggles'
 
 type PartyData = { basics: Map<number, BasicServant>; mcs: MysticCodeSummary[]; equips: Map<number, EquipSummary> }
-type Parties = Record<PartyKey, Party>
+type Parties = RankTab['parties']
 /** 1 行の枠の数 */
 const SIZE = HELPER_LABEL.length
 
@@ -38,13 +38,13 @@ export function RankParty({
 }: {
   state: AppState
   update: (fn: (s: AppState) => AppState) => void
-  /** 出す編成（共通なら all、色ごとなら 3 色） */
+  /** 出す編成（共通か 3 色。分けるときは宝具とクリ殴りの両方） */
   keys: PartyKey[]
   parties: Parties
   setParties: (fn: (p: Parties) => Parties) => void
   data?: PartyData
   /** 計算用の形にした味方とマスター礼装（読み込み中は null） */
-  built: Record<PartyKey, { helpers: QcMember[]; mc: { skills: SkillSpec[] } | null }> | null
+  built: Partial<Record<PartyKey, { helpers: QcMember[]; mc: { skills: SkillSpec[] } | null }>> | null
 }) {
   const [picking, setPicking] = useState<{ slot: number; tab: 'svt' | 'ce' } | null>(null)
   const [pickMode, setPickMode] = useState<'one' | 'all'>('all')
@@ -55,12 +55,15 @@ export function RankParty({
   // 枠は、行をまたいで通しの番号で扱う
   const keyOf = (g: number) => keys[Math.floor(g / SIZE)]
   const globals = keys.flatMap((_, row) => HELPER_LABEL.map((_, i) => row * SIZE + i))
-  const colorName = (key: PartyKey) => PARTY_COLORS.find(([c]) => c === key)?.[1] ?? ''
-  const labels = globals.map((g) => `${colorName(keyOf(g)).slice(0, 1)}${HELPER_LABEL[g % SIZE]}`)
-  const at = (g: number) => parties[keyOf(g)].members.find((m) => m.slot === g % SIZE)
+  const colorOf = (key: PartyKey) => key.replace('hit:', '')
+  const colorName = (key: PartyKey) => PARTY_COLORS.find(([c]) => c === colorOf(key))?.[1] ?? ''
+  const groupName = (key: PartyKey) => (key.startsWith('hit:') ? 'クリ殴り' : keys.some((k) => k.startsWith('hit:')) ? '宝具' : '')
+  const labels = globals.map((g) => `${groupName(keyOf(g)).slice(0, 1)}${colorName(keyOf(g)).slice(0, 1)}${HELPER_LABEL[g % SIZE]}`)
+  const partyOf = (key: PartyKey) => parties[key]!
+  const at = (g: number) => partyOf(keyOf(g)).members.find((m) => m.slot === g % SIZE)
   const equip = (ce: SavedCe | null) => (ce ? data?.equips.get(ce.equipId) : undefined)
   const ceName = (ce: SavedCe | null) => equip(ce)?.name ?? (ce?.virtual ? `仮想礼装（${VIRTUAL_LABEL[ce.virtual.kind]}）` : '概念礼装')
-  const setParty = (key: PartyKey, fn: (p: Party) => Party) => setParties((all) => ({ ...all, [key]: fn(all[key]) }))
+  const setParty = (key: PartyKey, fn: (p: Party) => Party) => setParties((all) => ({ ...all, [key]: fn(all[key]!) }))
   const patchMember = (key: PartyKey, uid: string, fn: (m: SavedMember) => SavedMember) => setParty(key, (p) => ({ ...p, members: p.members.map((m) => (m.entry.uid === uid ? fn(m) : m)) }))
   const remove = (g: number) => {
     const uid = at(g)?.entry.uid
@@ -92,12 +95,12 @@ export function RankParty({
     setParties((all) => {
       const next = { ...all }
       const take = (key: PartyKey, slot: number) => {
-        const p = all[key]
+        const p = all[key]!
         const m = p.members.find((x) => x.slot === slot)
         return { m, sel: m && p.sel[m.entry.uid], support: p.supports.includes(slot) }
       }
       const put = (key: PartyKey, slot: number, v: ReturnType<typeof take>, out: ReturnType<typeof take>) => {
-        const p = next[key]
+        const p = next[key]!
         const sel = { ...p.sel }
         if (out.m) delete sel[out.m.entry.uid]
         if (v.m) sel[v.m.entry.uid] = v.sel ?? {}
@@ -112,7 +115,7 @@ export function RankParty({
       const vb = take(kb, b)
       if (ka === kb) {
         const swapped = (x: number) => (x === a ? b : x === b ? a : x)
-        next[ka] = { ...all[ka], supports: all[ka].supports.map(swapped), members: bySlot(all[ka].members.map((m) => ({ ...m, slot: swapped(m.slot) }))) }
+        next[ka] = { ...all[ka]!, supports: all[ka]!.supports.map(swapped), members: bySlot(all[ka]!.members.map((m) => ({ ...m, slot: swapped(m.slot) }))) }
       } else {
         put(ka, a, vb, va)
         put(kb, b, va, vb)
@@ -143,17 +146,18 @@ export function RankParty({
   return (
     <div className="rank-party">
       {keys.map((key, row) => {
-        const party = parties[key]
+        const party = partyOf(key)
         const mc = data?.mcs.find((x) => x.id === party.mc?.mcId)
         const ce = equip(party.ce)
         return (
           <div key={key} className="rank-line">
-            {key !== 'all' && <strong className={`rank-color c-${key[0]}`}>{colorName(key)}</strong>}
+            {groupName(key) && (row === 0 || groupName(keys[row - 1]) !== groupName(key)) && <strong className="rank-group">{groupName(key)}の編成</strong>}
+            {colorOf(key) !== 'all' && <strong className={`rank-color c-${colorOf(key)[0]}`}>{colorName(key)}</strong>}
             <div className="rank-slots">
               {HELPER_LABEL.map((label, i) => {
                 const g = row * SIZE + i
                 const m = at(g)
-                const unit = built?.[key].helpers.find((h) => h.uid === m?.entry.uid)
+                const unit = built?.[key]?.helpers.find((h) => h.uid === m?.entry.uid)
                 const b = m && data?.basics.get(m.entry.svtId)
                 const e = equip(m?.ce ?? null)
                 return (
@@ -194,12 +198,12 @@ export function RankParty({
                 <button type="button" className="qc-mc" title={mc?.name ?? 'マスター礼装を選ぶ'} onClick={() => setMcPicking(key)}>
                   {mc?.icon ? <img className="mc-icon" src={mc.icon} alt={mc.name} width={36} height={36} /> : <small>{mc?.name ?? 'なし'}</small>}
                 </button>
-                {party.mc && <SkillToggles skills={built?.[key].mc?.skills ?? []} sel={party.mcSel} onChange={(mcSel) => setParty(key, (p) => ({ ...p, mcSel }))} />}
+                {party.mc && <SkillToggles skills={built?.[key]?.mc?.skills ?? []} sel={party.mcSel} onChange={(mcSel) => setParty(key, (p) => ({ ...p, mcSel }))} />}
               </div>
             </div>
             <div className="rank-ce">
               <small className="muted">対象の礼装</small>
-              <button type="button" className="qc-ce" aria-label={`${colorName(key)}ランキングする騎の概念礼装を選ぶ`} title={party.ce ? ceName(party.ce) : '概念礼装を選ぶ'} onClick={() => setCePicking(key)}>
+              <button type="button" className="qc-ce" aria-label={`${groupName(key)}${colorName(key)}ランキングする騎の概念礼装を選ぶ`} title={party.ce ? ceName(party.ce) : '概念礼装を選ぶ'} onClick={() => setCePicking(key)}>
                 {ce?.face ? <img className="ce-img" src={ce.face} alt={ce.name} /> : <span className="ce-img ce-none">{party.ce?.virtual ? '仮想' : party.ce ? '礼装' : '礼装なし'}</span>}
               </button>
               <span>{party.ce ? ceName(party.ce) : 'なし'}</span>
@@ -212,8 +216,8 @@ export function RankParty({
         <MemberEditor
           key={current.entry.uid}
           member={current}
-          support={parties[keyOf(detailAt)].supports.includes(current.slot)}
-          others={parties[keyOf(detailAt)].members.filter((x) => x.entry.uid !== current.entry.uid && !parties[keyOf(detailAt)].supports.includes(x.slot))}
+          support={partyOf(keyOf(detailAt)).supports.includes(current.slot)}
+          others={partyOf(keyOf(detailAt)).members.filter((x) => x.entry.uid !== current.entry.uid && !partyOf(keyOf(detailAt)).supports.includes(x.slot))}
           state={state}
           update={update}
           basics={data?.basics}
@@ -240,7 +244,7 @@ export function RankParty({
             const m = at(g)
             return m ? { svtId: m.entry.svtId } : null
           })}
-          supportSlots={globals.filter((g) => parties[keyOf(g)].supports.includes(g % SIZE))}
+          supportSlots={globals.filter((g) => partyOf(keyOf(g)).supports.includes(g % SIZE))}
           onMoveSupport={(from, to) => {
             setParty(keyOf(from), (p) => ({ ...p, supports: p.supports.filter((x) => x !== from % SIZE) }))
             setParty(keyOf(to), (p) => ({ ...p, supports: [...p.supports.filter((x) => x !== to % SIZE), to % SIZE] }))
@@ -284,14 +288,14 @@ export function RankParty({
           {...cePickProps((ce) => {
             setParty(cePicking, (p) => ({ ...p, ce }))
             setCePicking(null)
-          }, parties[cePicking].ce)}
+          }, partyOf(cePicking).ce)}
           onClose={() => setCePicking(null)}
         />
       )}
       {mcPicking && (
         <McPickerModal
           mcs={data?.mcs ?? []}
-          selected={parties[mcPicking].mc}
+          selected={partyOf(mcPicking).mc}
           defaultLevel={(id) => state.mcs.find((x) => x.mcId === id)?.level ?? 10}
           onSelect={(mc) => setParty(mcPicking, (p) => ({ ...p, mc, mcSel: mc?.mcId === p.mc?.mcId ? p.mcSel : {} }))}
           onClose={() => setMcPicking(null)}

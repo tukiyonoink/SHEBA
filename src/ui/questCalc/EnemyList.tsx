@@ -81,7 +81,7 @@ export function EnemyList({
                       {CLASS_LABEL[x.atkClass] ?? x.atkClass}相性×{x.rate / 1000}
                     </b>
                   ))}
-                  {traitLabels(e.traits).map((t) => (
+                  {(e.allTraits ? ['全特性'] : traitLabels(e.traits)).map((t) => (
                     <span key={t}>{t}</span>
                   ))}
                 </span>

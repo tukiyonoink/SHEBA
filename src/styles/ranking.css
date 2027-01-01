@@ -35,7 +35,7 @@
 .rank-waves { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .rank-foes { display: flex; flex-wrap: wrap; gap: 4px; }
 .rank-foe { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 6px 2px 2px; text-align: left; line-height: 1.2; }
-.rank-foe > span { display: flex; flex-direction: column; min-width: 96px; }
+.rank-foe-body { display: flex; flex-direction: column; min-width: 96px; }
 .rank-foe-name { display: flex; align-items: center; gap: 2px; font-size: 0.72rem; white-space: nowrap; }
 .rank-foe small { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rank-foe.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -49,14 +49,16 @@
 .rank-main { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rank-self { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rank-list { list-style: none; margin: 0; padding: 0; }
-.rank-row { display: grid; grid-template-columns: 130px 48px 190px 106px minmax(0, 1fr); gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.rank-row { display: grid; grid-template-columns: 200px 48px 190px 106px minmax(0, 1fr); gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .rank-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-.rank-dmg { display: flex; flex-direction: column; line-height: 1.25; }
+.rank-dmg { display: flex; align-items: center; justify-content: space-between; gap: 4px; line-height: 1.25; }
+.rank-sum { display: flex; flex-direction: column; }
+.rank-parts { margin: 0; padding: 0; list-style: none; font-size: 0.65rem; line-height: 1.25; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rank-parts b { display: inline-block; margin-right: 3px; }
 .rank-no { display: inline-block; min-width: 2.2em; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rank-damage { font-size: 1rem; font-variant-numeric: tabular-nums; }
-.rank-dmg > small { padding-left: 1.9em; }
+.rank-sum > small { padding-left: 1.9em; }
 .rank-kill { margin-left: 4px; padding: 0 4px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 0.6rem; font-weight: bold; }
-.rank-order { font-weight: bold; }
 .rank-type { display: flex; flex-direction: column; align-items: center; padding: 2px 0; line-height: 1.25; border: 1px solid var(--line); border-radius: 6px; font-size: 0.75rem; }
 .rank-type.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.1); }
 .rank-type.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.1); }
@@ -70,7 +72,9 @@
 .rank-np > strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rank-np-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-width: 899px) {
-  .rank-row { grid-template-columns: 96px 42px minmax(0, 1fr) 106px; gap: 2px 4px; }
+  .rank-row { grid-template-columns: 150px 42px minmax(0, 1fr); gap: 2px 4px; }
+  /* 狭い画面は、スキルと宝具を下の段へ */
+  .rank-row > .rank-skills { grid-column: 1 / -1; justify-content: start; }
   .rank-np { grid-column: 1 / -1; }
   .rank-damage { font-size: 0.9rem; }
   .rank-no { min-width: 1.8em; }
@@ -86,9 +90,12 @@
   .rank-wave > small { display: none; }
   .rank-foes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
   .rank-foe { padding: 1px 4px; min-height: 0; }
-  .rank-foe > img, .rank-foe > .face { display: none; }
-  .rank-foe > span { flex: 1; min-width: 0; }
+  .rank-foe > :not(.rank-foe-body) { display: none; }
+  .rank-foe-body { flex: 1; min-width: 0; }
   .rank-foe-name { min-width: 0; font-size: 0.65rem; }
   .rank-foe-name > span { overflow: hidden; text-overflow: ellipsis; }
   .rank-foe small { font-size: 0.6rem; overflow: hidden; text-overflow: ellipsis; }
 }
+.rank-group { margin-top: 4px; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+.rank-label { min-width: 4.5em; }
+@media (max-width: 899px) { .rank-parts { font-size: 0.6rem; } .rank-sum > small { padding-left: 0; } }

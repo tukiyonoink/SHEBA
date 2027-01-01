@@ -83,9 +83,17 @@ describe('即死の表示とランキング', () => {
     const alone = rankNp(input, shooter(), null, {})!
     const one = rankNp({ ...input, cards: 1 }, shooter(), null, {})!
     const two = rankNp({ ...input, cards: 2 }, shooter(), null, {})!
-    expect([alone.order.length, one.order.length, two.order.length]).toEqual([1, 2, 3])
-    expect([one.extra, two.extra]).toEqual([false, true])
+    expect([alone.parts.length, one.parts.length]).toEqual([1, 2])
+    expect(two.parts.map((p) => p.card === 'extra')).toEqual([false, false, false, true])
     expect(one.main).toBeGreaterThan(alone.main)
     expect(two.main).toBeGreaterThan(one.main)
+  })
+  it('殴りだけのときは宝具を撃たない。確定クリティカルのほうが大きい', () => {
+    const input = { helpers: [], mc: null, mcSel: {}, quest: quest(1000), wave: 0, target: 0, rel, opts: { ...opts, allowInstantDeath: false }, np: false, cards: 3 }
+    const normal = rankNp(input, shooter(), null, {})!
+    const crit = rankNp({ ...input, crit: true }, shooter(), null, {})!
+    expect(normal.parts.map((p) => p.card).includes('np')).toBe(false)
+    expect(normal.parts.length).toBe(4)
+    expect(crit.main).toBeGreaterThan(normal.main)
   })
 })
