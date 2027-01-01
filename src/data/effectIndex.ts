@@ -199,6 +199,7 @@ export const CATEGORY_GROUPS: [string, string[]][] = [
   ['その他', ['与ダメ上昇', 'Hit数増加', '相性変更', '強化成功率', 'カード操作', 'フィールドセット', 'フィールド発動', '特性付与', '効果延長', 'マスター強化', '自爆', 'デメリット']],
 ]
 
+export const EX_KEY = 'EX性能アップ'
 /** 累計で「特攻付与」をまとめて足すキー */
 export const SPECIAL_ALL = '特攻'
 /** 累計で選べる効果の並び（行の見出し, キー）。null は区切り線 */
@@ -532,13 +533,15 @@ export interface BuffSum {
   total: Amount[]
   /** 効果ごとの内訳 */
   parts: (Amount & { key: string })[]
+  /** EX を別で数えるときの、EX の値（total には入らない） */
+  ex?: number
 }
 
 /**
  * 累計：選んだ効果の値を 1 騎ぶん足し合わせる。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
  * スキルは Lv10、宝具は宝具 Lv1・OC1。持続ターンや条件は考えない
  */
-export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[], bestColor = false): BuffSum {
+export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[], { bestColor = false, separateEx = false } = {}): BuffSum {
   const add = <T extends Amount>(to: Map<string, T>, id: string, a: T) => {
     const cur = to.get(id)
     to.set(id, cur ? { ...cur, value: Math.round((cur.value + a.value) * 100) / 100 } : { ...a })
@@ -559,9 +562,9 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
     const special = [...parts].filter(([, a]) => a.key.startsWith(SPECIAL_BUFF) && !keys.includes(a.key)).sort(([, a], [, b]) => b.value - a.value)
     for (const [id] of special.slice(1)) parts.delete(id)
   }
-  // カードは色ごと（性能アップ＋耐性ダウン。EX も 1 つの色とみなす）に足して、いちばん大きい色だけにする
+  // カードは色ごと（性能アップ＋耐性ダウン）に足して、いちばん大きい色だけにする。EX は色に入れない
   if (bestColor) {
-    const colorOf = (key: string) => ['バスター', 'アーツ', 'クイック', 'EX'].find((c) => key.startsWith(c))
+    const colorOf = (key: string) => ['バスター', 'アーツ', 'クイック'].find((c) => key.startsWith(c))
     const colors = new Map<string, number>()
     for (const a of parts.values()) {
       const c = colorOf(a.key)
@@ -571,8 +574,10 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
     for (const [id, a] of parts) if (colorOf(a.key) && colorOf(a.key) !== best) parts.delete(id)
   }
   const total = new Map<string, Amount>()
-  for (const { value, unit } of parts.values()) add(total, unit, { value, unit })
+  const ex = new Map<string, Amount>()
+  for (const { key, value, unit } of parts.values()) add(separateEx && key === EX_KEY ? ex : total, unit, { value, unit })
   return {
+    ...(ex.size ? { ex: [...ex.values()][0].value } : {}),
     total: [...total.values()].sort((a, b) => Number(b.unit === '%') - Number(a.unit === '%')),
     parts: [...parts.values()].sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key)),
   }

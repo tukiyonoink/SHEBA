@@ -63,8 +63,16 @@ summary.effect-head { cursor: pointer; }
 .effect-total ul { margin: 2px 0 0; padding: 0; list-style: none; text-align: left; }
 .effect-text { margin-top: 2px; }
 .key-chip { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 3.6em; font-size: 0.72rem; line-height: 1.2; }
-.card-mode { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: 4px; }
-.card-mode button { padding: 2px 4px; font-size: 0.7rem; white-space: nowrap; }
+.chip-box { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 6px; cursor: pointer; }
+.chip-box.on { border-color: var(--accent); }
+.chip-box-title { display: block; border: 0; background: transparent; padding: 0 0 4px; min-height: 0; font-size: 0.8rem; font-weight: bold; }
+.chip-box.on > .chip-box-title { color: var(--accent); }
+.card-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 0.8rem; }
+.card-mode > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.card-mode button { min-height: 28px; padding: 2px 8px; font-size: 0.75rem; }
+.target-boxes { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.class-grid .chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 320px; }
+.class-grid .chip { justify-content: center; }
 .cat-group { margin: 10px 0 4px; font-size: 0.85rem; text-align: left; }
 .cat-more { display: block; width: 100%; margin-top: 10px; text-align: left; font-weight: bold; }
 .cat-sum { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 4px; font-size: 1.1rem; }
