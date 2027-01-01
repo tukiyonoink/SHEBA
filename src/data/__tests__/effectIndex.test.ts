@@ -44,6 +44,16 @@ describe('sumEffects', () => {
   })
 })
 
+describe('sumEffects の特攻', () => {
+  it('特性が違う特攻は足さない。敵にかかるアップは数えない', () => {
+    const rows: Parameters<typeof sumEffects>[0] = [
+      { k: 2, e: [['特攻付与:竜', 'self', 0, '30%'], ['特攻付与:魔性', 'self', 0, '75%'], ['攻撃力アップ', 'enemyAll', 3, '20%']] },
+      { k: 0, e: [['特攻付与:竜', 'self', 3, '30%']] },
+    ]
+    expect(sumEffects(rows, ['特攻', '攻撃力アップ']).total).toEqual([{ value: 75, unit: '%' }])
+  })
+})
+
 describe('largestAmount', () => {
   it('いちばん大きい値（割合とそのほかは分ける）', () => {
     expect(largestAmount([['ダメージカット', 'self', 1, '1000'], ['防御力アップ', 'self', 3, '20%'], ['防御力アップ', 'party', 3, '30%']])).toEqual([30, 1000])

@@ -2,7 +2,7 @@
 // データ生成スクリプト（node）からも読むので、型以外の依存は増やさない。
 import type { NiceFunction, NiceServant, NiceSkill, NiceNP } from './atlasTypes'
 import { SKILL_FORMS } from './skillForms.ts'
-import { amountOf, forPlayer, npRangeText, shownFunctions, skillRangeText } from '../engine/describe.ts'
+import { amountOf, forPlayer, npRangeLines, shownFunctions, skillRangeLines } from '../engine/describe.ts'
 
 /** 効果の対象（絞り込みの「対象範囲」） */
 export type EffectTarget = 'party' | 'others' | 'one' | 'self' | 'enemyAll' | 'enemy'
@@ -24,6 +24,8 @@ export interface EffectRow {
   n: string
   /** 説明文を 1 効果 1 行にして、値の幅を書き足したもの */
   d: string
+  /** d の行ごとの分類キー（検索している効果の行を太字にする） */
+  b?: string[][]
   /** 宝具のカード */
   c?: 'arts' | 'buster' | 'quick'
   /** スキル Lv10 の CT */
@@ -60,7 +62,6 @@ const COLOR_UP = ['バスター性能アップ', 'クイック性能アップ', 
 const CATEGORY_ICON: Record<string, number> = {
   '攻撃力': 300,
   'カード': 315,
-  'EXバフ': 300,
   'カード耐性': 506,
   '宝具': 302,
   'クリ威力': 303,
@@ -105,8 +106,7 @@ const CATEGORY_ICON: Record<string, number> = {
 
 export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('攻撃力', '攻撃力アップ', '防御力ダウン'),
-  cat('カード', ...COLOR_UP, 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
-  cat('EXバフ', 'EX性能アップ'),
+  cat('カード', ...COLOR_UP, 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン', 'EX性能アップ'),
   cat('カード耐性', 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
   cat('宝具', '宝具威力アップ', '宝具威力アップブースト'),
   cat('クリ威力', 'クリ威力アップ'),
@@ -151,6 +151,17 @@ export const EFFECT_CATEGORIES: EffectCategory[] = ([
 
 /** 系統より細かいアイコンを持つ効果 */
 const KEY_ICON: Record<string, number> = {
+  '特攻': 301,
+  '攻撃力ダウン': 503,
+  '防御力ダウン': 504,
+  'バスター耐性ダウン': 506,
+  'アーツ耐性ダウン': 506,
+  'クイック耐性ダウン': 506,
+  'クリ威力ダウン': 507,
+  '毎ターンスター獲得': 605,
+  '毎ターンHP回復': 606,
+  '毎ターンNP獲得': 607,
+  'EX性能アップ': 300,
   'バスター性能アップ': 306,
   'アーツ性能アップ': 305,
   'クイック性能アップ': 304,
@@ -163,7 +174,8 @@ const KEY_ICON: Record<string, number> = {
   'ダメカ貫通': 334,
 }
 /** 効果を表すアイコンの番号 */
-export const keyIcon = (key: string): number | undefined => KEY_ICON[key] ?? EFFECT_CATEGORIES.find((c) => c.keys.includes(key))?.icon
+export const keyIcon = (key: string): number | undefined =>
+  KEY_ICON[key] ?? EFFECT_CATEGORIES.find((c) => c.keys.includes(key) || c.prefixes?.some((p) => key.startsWith(p)))?.icon
 /** 画面に直接出すアイコン（同梱する分） */
 export const EFFECT_ICONS = [...new Set([...EFFECT_CATEGORIES.map((c) => c.icon), ...Object.values(KEY_ICON)])]
 
@@ -180,12 +192,33 @@ export function effectIcons(functions: NiceFunction[]): number[] {
 
 /** 系統の大分け（検索タブの見出し） */
 export const CATEGORY_GROUPS: [string, string[]][] = [
-  ['攻撃系', ['攻撃力', 'カード', '宝具', '特攻', 'クリ威力', 'EXバフ', 'OC', 'NP', 'スター', 'CT', '貫通']],
+  ['攻撃系', ['攻撃力', 'カード', '宝具', '特攻', 'クリ威力', 'OC', 'NP', 'スター', 'CT', '貫通']],
   ['防御・回復系', ['防御力/ダメカ', '無敵/回避/対粛正', 'ガッツ', 'タゲ集中', 'HP回復', 'クリデバフ']],
   ['耐性・解除系', ['弱体解除', '弱体無効/耐性', '強化解除耐性', '即死無効/耐性']],
   ['妨害系（敵への効果）', ['カード耐性', '強化解除', '強化無効', '弱体ダウン', 'スキル封印', 'チャー減/宝具封印', '行動不能', '精神異常', 'スリップ', '即死付与/成功率']],
   ['その他', ['与ダメ上昇', 'Hit数増加', '相性変更', '強化成功率', 'カード操作', 'フィールドセット', 'フィールド発動', '特性付与', '効果延長', 'マスター強化', '自爆', 'デメリット']],
 ]
+
+/** 累計で「特攻付与」をまとめて足すキー */
+export const SPECIAL_ALL = '特攻'
+/** 累計で選べる効果の並び（行の見出し, キー）。null は区切り線 */
+export const SUM_ROWS: ([string, string[]] | null)[] = [
+  ['攻撃力', ['攻撃力アップ', '防御力ダウン']],
+  ['カード', ['バスター性能アップ', 'バスター耐性ダウン', 'クイック性能アップ', 'クイック耐性ダウン', 'アーツ性能アップ', 'アーツ耐性ダウン', 'EX性能アップ']],
+  ['宝具', ['宝具威力アップ']],
+  ['特攻', [SPECIAL_ALL]],
+  ['クリ', ['クリ威力アップ']],
+  null,
+  ['OC', ['OC増加']],
+  ['NP', ['NPチャージ', '毎ターンNP獲得', 'NP獲得量アップ', '被ダメNP獲得量アップ']],
+  ['スター', ['スター獲得', '毎ターンスター獲得', 'スター集中度アップ', 'スター発生率アップ']],
+  ['CT', ['スキルCT短縮']],
+  ['貫通', ['必中', '無敵貫通', '防御無視付与', '防御無視攻撃', 'ダメカ貫通']],
+]
+/** 累計で選んだキーに当てはまる効果か */
+export const isSumKey = (key: string, keys: string[]) => keys.includes(key) || (keys.includes(SPECIAL_ALL) && key.startsWith(SPECIAL_BUFF))
+/** 値を持たない効果（累計では、持っているかだけを見る） */
+export const VALUELESS_KEYS = ['必中', '無敵貫通', '防御無視付与', '防御無視攻撃', 'ダメカ貫通']
 
 /** 系統に当てはまる効果（当てはまらなければ空） */
 export function matchCategory(row: EffectRow, c: EffectCategory): EffectRow['e'] {
@@ -370,6 +403,30 @@ function latest(skills: NiceSkill[], svtId: number): NiceSkill[] {
   return [...byNum.values()].sort((a, b) => a.num - b.num)
 }
 
+const FIELD_TEXT = /フィールド(において|にいる|の時|のとき)/
+const DEMERIT_TEXT = '【デメリット】'
+const SUICIDE_TEXT = /自身に即死効果|後に戦闘不能/
+
+/** 値の無い効果など、説明の行に対応づけられなかった分を文から探す */
+const KEY_TEXT: Record<string, RegExp> = {
+  強化解除: /解除(?!耐性)/,
+  弱体解除: /解除(?!耐性)/,
+  被ダメNP獲得量アップ: /被ダメージ時のNP/,
+  特性付与: /特性|〔[^〕]+〕.{0,8}付与/,
+  フィールド: /フィールド/,
+  カード操作: /カード(?!性能).*(配|引|固定|変更|変化)|コマンドカード|配り直/,
+  クラス相性変更: /相性/,
+  弱体無効: /弱体無効/,
+  特防: /防御力/,
+  HP回復: /HP.{0,8}回復/,
+  毎ターンHP回復: /HP回復/,
+  HP吸収: /HP.{0,8}吸収/,
+  魅了耐性ダウン: /魅了耐性/,
+  マスター強化: /マスター/,
+  バスター耐性ダウン: /Buster攻撃耐性/,
+  EX性能アップ: /Extra/i,
+}
+
 const NP_CARD: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
 
 /** 戦闘中に切り替えた後の宝具（索引には開始時のものを出す）。玉兎の〔月下〕 */
@@ -420,12 +477,21 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
       }
       // 説明文から分かるもの
       const detail = x.detail ?? ''
-      if (/フィールド(において|にいる|の時|のとき)/.test(detail)) e.push(['フィールド発動', '', 0, ''])
-      if (detail.includes('【デメリット】')) e.push(['デメリット', '', 0, ''])
-      if (/自身に即死効果|後に戦闘不能/.test(detail) && !e.some(([key]) => key === '自爆')) e.push(['自爆', 'self', 0, ''])
+      if (FIELD_TEXT.test(detail)) e.push(['フィールド発動', '', 0, ''])
+      if (detail.includes(DEMERIT_TEXT)) e.push(['デメリット', '', 0, ''])
+      if (SUICIDE_TEXT.test(detail) && !e.some(([key]) => key === '自爆')) e.push(['自爆', 'self', 0, ''])
       const icon = 'icon' in x ? x.icon : undefined
-      const text = k === 1 ? npRangeText(x as NiceNP) : skillRangeText(x as NiceSkill)
-      if (e.length) rows.push({ s: s.id, k, n: x.name, d: text || detail, e, ...(icon ? { i: icon } : {}), ...extra })
+      const lines = k === 1 ? npRangeLines(x as NiceNP) : skillRangeLines(x as NiceSkill)
+      const text = lines.map((l) => l.text).join('\n')
+      const b = lines.map((l) => [
+        ...(l.f ? effectKeys(l.f, traitNames) : []),
+        ...(FIELD_TEXT.test(l.text) ? ['フィールド発動'] : []),
+        ...(l.text.includes(DEMERIT_TEXT) ? ['デメリット'] : []),
+        ...(SUICIDE_TEXT.test(l.text) ? ['自爆'] : []),
+      ])
+      for (const [key] of e)
+        if (KEY_TEXT[key] && !b.some((k) => k.includes(key))) lines.forEach((l, i) => KEY_TEXT[key].test(l.text) && b[i].push(key))
+      if (e.length) rows.push({ s: s.id, k, n: x.name, d: text || detail, b, e, ...(icon ? { i: icon } : {}), ...extra })
     }
     for (const sk of latest(s.skills, s.id)) add(0, sk, { ct: sk.coolDown[sk.coolDown.length - 1], ct1: sk.coolDown[0] })
     for (const np of latestNps(s.noblePhantasms)) add(1, np, { c: NP_CARD[np.card] })
@@ -443,8 +509,9 @@ export interface Amount {
 
 /** 効果の値（段階で変わるものは最初の値）。値の無いもの・確率だけのもの・特攻宝具（威力の倍率）・味方にかかるダウンは無し */
 export function amountValue([key, target, , text]: EffectRow['e'][number]): Amount | null {
-  // 味方にかかる「〜ダウン」はデメリットなので数えない
-  if (key.startsWith(SPECIAL_NP) || (key.endsWith('ダウン') && target && !target.startsWith('enemy'))) return null
+  // 味方にかかる「〜ダウン」と敵にかかる「〜アップ」はデメリットなので数えない
+  const enemy = target.startsWith('enemy')
+  if (key.startsWith(SPECIAL_NP) || (key.endsWith('ダウン') && target && !enemy) || (key.endsWith('アップ') && enemy)) return null
   const m = /^(?:OC )?(\d+(?:\.\d+)?)(?:\/[\d.]+)*(%|個|段階|ターン)?/.exec(text)
   return m ? { value: Number(m[1]), unit: m[2] ?? '' } : null
 }
@@ -481,12 +548,17 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
   for (const row of rows) {
     const own = new Map<string, Amount & { key: string }>()
     for (const item of row.e) {
-      const a = keys.includes(item[0]) ? amountValue(item) : null
+      const a = isSumKey(item[0], keys) ? amountValue(item) : null
       if (a) add(row.k === 1 ? own : parts, `${item[0]}\n${a.unit}`, { ...a, key: item[0] })
     }
     for (const [id, a] of own) if (!(npMax.get(id)?.value! >= a.value)) npMax.set(id, a)
   }
   for (const [id, a] of npMax) add(parts, id, a)
+  // 「特攻」でまとめて選んだときは、相手の特性が違う特攻は足さず、いちばん大きいものだけにする
+  if (keys.includes(SPECIAL_ALL)) {
+    const special = [...parts].filter(([, a]) => a.key.startsWith(SPECIAL_BUFF) && !keys.includes(a.key)).sort(([, a], [, b]) => b.value - a.value)
+    for (const [id] of special.slice(1)) parts.delete(id)
+  }
   const total = new Map<string, Amount>()
   for (const { value, unit } of parts.values()) add(total, unit, { value, unit })
   return {

@@ -250,8 +250,15 @@ function matchLines(detail: string, entries: Entry[]): { mark: string; text: str
   return out
 }
 
-const lines = (detail: string, entries: Entry[], amount: (e: Entry, text: string) => string = amountOf) =>
-  matchLines(detail, entries).map(({ mark, text, used }) => mark + (used ? withAmount(text, amount(used, text)) : text))
+/** 説明の 1 行と、その行に対応する効果 */
+export interface DetailLine {
+  text: string
+  f?: NiceFunction
+}
+
+const detailLines = (detail: string, entries: Entry[], amount: (e: Entry, text: string) => string = amountOf): DetailLine[] =>
+  matchLines(detail, entries).map(({ mark, text, used }) => ({ text: mark + (used ? withAmount(text, amount(used, text)) : text), f: used?.f }))
+const lines = (detail: string, entries: Entry[]) => detailLines(detail, entries).map((l) => l.text)
 
 /** 2 つの値の「30/50%」を、幅の「30〜50%」にする */
 const asRange = (amount: string) => amount.replace(/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)/g, '$1〜$2')
@@ -259,23 +266,23 @@ const asRange = (amount: string) => amount.replace(/(\d+(?:\.\d+)?)\/(\d+(?:\.\d
 const levelRange = ({ f, levels }: Entry, text: string) => asRange(amountOf({ f, levels: [levels[0], levels[levels.length - 1]] }, text))
 
 /** 検索の索引用：スキル Lv1〜最大の値を幅で書き足した説明（見出しは含まない） */
-export function skillRangeText(skill: NiceSkill): string {
-  if (!skill.detail) return ''
-  if (skill.detail.includes('{{')) return fillDetail(skill.detail, skill.functions, skill.functions[0]?.svals.length)
-  return lines(formDetail(skill.detail, skill.id), entriesOf(skill, (f) => f.svals), levelRange).join('\n')
+export function skillRangeLines(skill: NiceSkill): DetailLine[] {
+  if (!skill.detail) return []
+  if (skill.detail.includes('{{')) return fillDetail(skill.detail, skill.functions, skill.functions[0]?.svals.length).split('\n').map((text) => ({ text }))
+  return detailLines(formDetail(skill.detail, skill.id), entriesOf(skill, (f) => f.svals), levelRange)
 }
 
 /** 検索の索引用：宝具 Lv1〜5 の値を幅で書き足した説明。オーバーチャージで変わる値は OC1〜5 を並べる */
-export function npRangeText(np: NiceNP): string {
-  if (!np.detail) return ''
+export function npRangeLines(np: NiceNP): DetailLine[] {
+  if (!np.detail) return []
   const entries = np.functions.map((f) => ({ f, levels: f.svals.slice(0, 5) }))
-  return lines(formDetail(np.detail, np.id), entries, (e, text) => {
+  return detailLines(formDetail(np.detail, np.id), entries, (e, text) => {
     const { f } = e
     const byOc = amountOf({ f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[0]) }, text)
     const byLevel = levelRange(e, text)
     if (!byOc.includes('/')) return byLevel
     return byLevel.includes('〜') ? `${byLevel}・OC ${byOc}` : byOc
-  }).join('\n')
+  })
 }
 
 /** レベルで値が変わる効果の表の 1 行 */
