@@ -2,14 +2,37 @@ import type { NiceFunction, NiceServant, NiceSkill } from '../../data/atlasTypes
 import { forPlayer, skillTip } from '../describe'
 import { SKILL_FORMS } from '../../data/skillForms'
 import { CARD_TRAIT, type BuffEffect, type Effect, type SkillSpec } from '../types'
-import { type RandomPicks, playerEffects, pickRandom, pickSval, functionToEffects, CARD_ID_TO_TYPE, isRelevantEffect, noCond } from './effects'
+import { type RandomPicks, randomChoices, playerEffects, pickRandom, pickSval, functionToEffects, CARD_ID_TO_TYPE, isRelevantEffect, noCond } from './effects'
 
 export function skillEffects(skill: NiceSkill, level: number, picks?: RandomPicks): Effect[] {
   const act = skill.actIndividuality?.map((t) => t.id)
   // ほぼ必ず出る候補（重み 90% 以上。紅閻魔の通常の配膳）。重みは組のどれか 1 つの効果にだけ付いている
   const usual = skill.functions.map((f) => f.svals[0]).find((v) => Number(v?.ActSetWeight ?? 0) >= 90)?.ActSet
-  const out = playerEffects(skill.functions, (f) => pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks, Number(usual) || undefined))
+  const parse = (functions: NiceFunction[]) => playerEffects(functions, (f) => pickRandom(f, pickSval(f.svals, level - 1), skill.id, picks, Number(usual) || undefined))
+  const out = [
+    ...parse(skill.functions),
+    ...(skill.branches ?? []).flatMap((b) => parse(b.functions).map((e): Effect => (b.when === 'always' ? e : { ...e, when: b.when }))),
+  ]
   return act?.length ? out.map((e): Effect => ({ ...e, act })) : out
+}
+
+/** ランダムに 1 つ決まる効果（ActSet の組）を持つスキルは、出た組を選ぶ「選択式」にする。最後の選択肢は「スキップ」 */
+function randomAsChoice(skill: NiceSkill, level: number, picks?: RandomPicks): { skill: NiceSkill; choices: NonNullable<SkillSpec['choices']>; defaultPick: number } | undefined {
+  const { sets } = randomChoices(skill.functions, level)
+  // 使うたびに内容が変わるスキル（紅閻魔）は、回ごとに候補が違うので選択式にしない
+  if (!sets.length || skill.ranks) return undefined
+  const tag = (functions: NiceFunction[]) =>
+    functions.map((f) => {
+      const k = sets.findIndex((s) => s.value === Number(f.svals[0]?.ActSet ?? 0))
+      return k < 0 ? f : { ...f, svals: f.svals.map((v) => ({ ...v, ActSet: 0, ActSelectIndex: k })) }
+    })
+  const usual = skill.functions.map((f) => f.svals[0]).find((v) => Number(v?.ActSetWeight ?? 0) >= 90)?.ActSet
+  const chosen = sets.findIndex((s) => s.value === (picks?.[`${skill.id}`] || Number(usual)))
+  return {
+    skill: { ...skill, functions: tag(skill.functions) },
+    choices: [...sets.map((s) => ({ label: s.label })), { label: 'スキップ' }],
+    defaultPick: chosen < 0 ? sets.length : chosen,
+  }
 }
 export const cardUp = (value: number, trait: number): BuffEffect => ({
   kind: 'buff', target: 'self', buffType: 'upCommandall', value, turn: 1, count: 1, rate: 1000, cond: { ...noCond, self: [trait] }, targetTraits: [],
@@ -68,9 +91,9 @@ export function npRange(np: NiceNp): NpRange {
 /** 宝具の既定（優先度が最も高い宝具） */
 export function defaultNp(svt: NiceServant) {
   const list = [...svt.noblePhantasms].filter((np) => CARD_ID_TO_TYPE[np.card]).sort((a, b) => b.priority - a.priority || b.id - a.id)
-  // 開始時に〔月下〕（全体攻撃の宝具タイプ）になる騎（玉兎）は全体の方
-  const moon = svt.classPassive.some((s) => s.functions.some((f) => f.buffs[0]?.type === 'tdTypeChangeArts' && f.buffs[0].vals?.some((t) => t.id === 3122)))
-  return (moon ? list.find((np) => npRange(np) === 'all') : undefined) ?? list[0]
+  // 開始時に〔日輪〕（単体攻撃の宝具タイプ）になる騎（玉兎）は単体の方
+  const sun = svt.classPassive.some((s) => s.functions.some((f) => f.buffs[0]?.type === 'tdTypeChangeArts' && f.buffs[0].vals?.some((t) => t.id === 3122)))
+  return (sun ? list.find((np) => npRange(np) === 'one') : undefined) ?? list[0]
 }
 /** 宝具タイプ（カードの色と対象範囲）ごとの宝具。同じ組は優先度、次に威力の高いもの */
 export function npTypes(svt: NiceServant): NiceNp[] {
@@ -122,11 +145,9 @@ export function npVariants(svt: NiceServant): { options: VariantOption[]; defaul
   const d = uniq.find((n) => n.card === def.card && n.name === def.name && npRange(n) === npRange(def))
   return { options, defaultId: d?.id ?? def.id }
 }
-/** 選択肢で中身が変わる（計算に関係する）効果か */
-export const choiceMatters = (e: Effect) => isRelevantEffect(e) || e.kind === 'gainStar' || e.kind === 'transform' || e.kind === 'npChange'
-/** 選択式のスキル（ActSelectIndex）の選択肢。計算に関係する違いが無ければ undefined */
+/** 選択式のスキル（ActSelectIndex）の選択肢。選んで変わる効果が無ければ undefined */
 export function skillChoices(skill: NiceSkill, effects: Effect[]): SkillSpec['choices'] {
-  if (!effects.some((e) => e.pick !== undefined && choiceMatters(e))) return undefined
+  if (!effects.some((e) => e.pick !== undefined)) return undefined
   const names = skill.script?.SelectAddInfo?.at(-1)?.btn?.map((b) => b.name) ?? []
   const act = (f: NiceFunction) => (f.svals?.[0] as Record<string, unknown> | undefined)?.ActSelectIndex
   const count = Math.max(names.length, ...effects.map((e) => (e.pick ?? -1) + 1))
@@ -137,9 +158,11 @@ export function skillChoices(skill: NiceSkill, effects: Effect[]): SkillSpec['ch
     return { label, ...(stars ? { needStars: stars } : {}) }
   })
 }
-export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill, level: number, picks?: RandomPicks): SkillSpec {
+export function toSkillSpec(owner: 'svt' | 'mc', slot: number, original: NiceSkill, level: number, picks?: RandomPicks): SkillSpec {
+  const random = randomAsChoice(original, level, picks)
+  const skill = random?.skill ?? original
   const effects = skillEffects(skill, level, picks)
-  const choices = skillChoices(skill, effects)
+  const choices = random?.choices ?? skillChoices(skill, effects)
   const ranks = skill.ranks?.map((functions) => skillEffects({ ...skill, functions }, level, picks))
   const cd = skill.coolDown[Math.min(level, skill.coolDown.length) - 1] ?? 99
   const needNp = skill.script?.NP_HIGHER?.[Math.min(level, skill.script.NP_HIGHER.length) - 1]
@@ -148,15 +171,16 @@ export function toSkillSpec(owner: 'svt' | 'mc', slot: number, skill: NiceSkill,
     owner,
     slot,
     name: skill.name,
-    tip: skillTip(skill, level),
+    tip: skillTip(original, level),
     ...(needNp ? { needGauge: needNp * 100 } : {}),
     ...(needStars ? { needStars } : {}),
     ...(skill.icon ? { icon: skill.icon } : {}),
     cooldown: cd,
     effects,
     relevant: effects.some(isRelevantEffect),
-    needsTarget: effects.some((e) => e.target === 'ptOne'),
+    needsTarget: !!skill.branches || effects.some((e) => e.target === 'ptOne'),
     ...(choices ? { choices } : {}),
+    ...(random ? { random: true, defaultPick: random.defaultPick } : {}),
     ...(ranks?.length ? { ranks, ...(skill.functions.some((f) => f.buffs[0]?.type === 'skillRankUp') ? { rankLoop: true } : {}) } : {}),
     ...(skill.functions.some((f) => f.funcType === 'replaceMember') ? { orderChange: true } : {}),
     // 味方への効果の対象（HP 回復・解除など、探索に使わない効果も含む。マスター好感度の「マスタースキルの対象」用）

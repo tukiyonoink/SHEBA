@@ -14,6 +14,8 @@ type Svals = (SVal | undefined)[]
 interface Entry {
   f: NiceFunction
   levels: Svals
+  /** 対象で分かれる効果の、分岐の番号（段落と対応させる） */
+  group?: string
 }
 
 const round = (v: number) => Math.round(v * 100) / 100
@@ -56,7 +58,9 @@ export function amountOf({ f, levels }: Entry, segment: string): string {
     return values(levels.map((s) => sub.svals[Math.min((s?.Value2 as number | undefined) ?? 1, sub.svals.length) - 1]?.Value), ...unit)
   }
   // 敵のチャージを減らす効果の値は、プレイヤー側では段数（説明文にある）なので確率だけ出す
-  const unit = segment.includes('チャージを') ? null : unitOf(f)
+  // 段数が文に書いてある効果（「チャージを1減らす」）は、確率だけ出す
+  const written = f.funcType === 'delayNpturn' || (/^(shortenSkill|hastenNpturn)/.test(f.funcType) && /チャージを\d/.test(segment))
+  const unit = written ? null : unitOf(f)
   const value = unit ? values(levels.map((s) => s?.Value), ...unit) : ''
   const rates = levels.map((s) => s?.Rate)
   // 100% 未満か、オーバーチャージで変わるときに出す
@@ -79,6 +83,7 @@ const RULES: [RegExp, (f: NiceFunction) => boolean][] = [
   [/「/, (f) => /Function/.test(f.buffs[0]?.type ?? '')],
   [/な.{0,14}攻撃(?!力|強化)|攻撃\[/, func(/^damageNp/)],
   [/宝具威力アップブースト/, buffType('buffRate')],
+  [/被ダメージ時のNP獲得量/, buffType('upDamagedropnp', 'downDamagedropnp')],
   [/NP獲得量/, buffType('upDropnp', 'downDropnp')],
   [/NP(が)?.{0,4}獲得状態|毎ターンNP/, buffType('regainNp')],
   [/NPを(少し)?(減ら)/, func(/^lossNp/)],
@@ -116,23 +121,31 @@ const RULES: [RegExp, (f: NiceFunction) => boolean][] = [
   [/HPを.{0,4}回復/, func(/^gainHp/)],
   [/HPを.{0,4}減ら/, func(/^lossHp/)],
   [/スキルチャージ/, func(/^shortenSkill/)],
-  [/即死/, func(/instantDeath|forceInstantDeath/)],
+  [/即死付与/, buffType('upGrantInstantdeath', 'downGrantInstantdeath')],
+  [/即死耐性/, buffType('upNonresistInstantdeath', 'downNonresistInstantdeath')],
+  [/即死(?!耐性|付与)/, func(/instantDeath|forceInstantDeath/)],
   [/スタン|行動不能|魅了/, buffType('donotAct')],
   [/やけど|呪い|毒/, buffType('reduceHp', 'upFuncHpReduce')],
   [/チャージを.{0,6}(減ら)/, func(/^delayNpturn/)],
 ]
 
-/** 説明文を「＆」「＋」で分ける（「」や <> の中は分けない） */
+/** 説明文を「＆」「＋」と改行で分ける（「」や <> の中は分けない） */
 export function splitEffects(detail: string): { mark: string; text: string }[] {
+  // 「〜(3ターン)または〜」は、効果ごとに行を分けて値を付ける
+  detail = detail.replace(/(?<=[)）])または/g, '\nまたは')
   const out = [{ mark: '', text: '' }]
   let depth = 0
   for (const c of detail) {
     if ('「『<〔'.includes(c)) depth++
     else if ('」』>〕'.includes(c)) depth--
-    if (depth <= 0 && '＆&＋+'.includes(c)) out.push({ mark: c === '＆' || c === '&' ? '&' : '+', text: '' })
+    if (depth <= 0 && c === '\n') out.push({ mark: '', text: '' })
+    else if (depth <= 0 && '＆&＋+'.includes(c)) out.push({ mark: c === '＆' || c === '&' ? '&' : '+', text: '' })
     else out[out.length - 1].text += c
   }
-  return out.map((s) => ({ mark: s.mark, text: s.text.trim() })).filter((s) => s.text)
+  const lines = out.map((s) => ({ mark: s.mark, text: s.text.trim() }))
+  // 「＋」の直後で改行する文は、記号を次の行に渡す
+  for (let i = 0; i < lines.length - 1; i++) if (!lines[i].text && lines[i].mark) lines[i + 1].mark ||= lines[i].mark
+  return lines.filter((s) => s.text)
 }
 
 /** 行に値を書き足す。「(3ターン)」「(1回)」があれば、その中に「/値」で入れる */
@@ -160,26 +173,76 @@ export function fillDetail(detail: string, functions: NiceFunction[], level = 1)
  */
 export const forPlayer = (f: NiceFunction) => f.funcTargetTeam !== (f.funcTargetType.startsWith('enemy') ? 'player' : 'enemy')
 
+/** 状態で効果が変わるスキル・宝具の見出し（「【〔日輪〕状態時】」） */
+const STATE_HEADER = /^【.*(?:状態時|の姿の時|ジキル時|ハイド時|対象が.*時)】$/
+
+/** 効果が働く条件（付ける相手に必要な特性）。無ければ空 */
+const conditionOf = (e: Entry) => e.group ?? (e.f.functvals ?? []).map((t) => t.id).join(',')
+
+/** 説明の行に合う効果を pool から取り出す（取り出したものは pool から消す） */
+function takeByRule(text: string, pool: Entry[]): Entry | undefined {
+  for (const [word, match] of RULES) {
+    if (!word.test(text)) continue
+    const i = pool.findIndex((e) => match(e.f))
+    if (i < 0) continue
+    let [used] = pool.splice(i, 1)
+    // 威力が 2 つの効果に分かれている宝具（アーラシュ）は足して出す
+    if (used.f.funcType === 'damageNp') {
+      for (let k = pool.findIndex((e) => e.f.funcType === 'damageNp'); k >= 0; k = pool.findIndex((e) => e.f.funcType === 'damageNp')) {
+        const [more] = pool.splice(k, 1)
+        used = { f: used.f, levels: used.levels.map((s, j) => s && { ...s, Value: (s.Value ?? 0) + (more.levels[j]?.Value ?? 0) }) }
+      }
+    }
+    return used
+  }
+}
+
+/** 決まった言い回しに無い効果は、効果の名前（「強化解除耐性アップ」）が行に含まれるかで探す */
+function takeByName(text: string, pool: Entry[]): Entry | undefined {
+  const flat = text.replace(/[をがに]/g, '')
+  const down = /ダウン|減/.test(text)
+  const i = pool.findIndex(({ f }) => {
+    const name = f.buffs[0]?.name ?? ''
+    const key = name.replace(/〔[^〕]*〕$/, '').replace(/(アップ|ダウン|プラス|増加|付与|状態)+$/, '').replace(/[をがに]/g, '')
+    return key.length > 1 && flat.includes(key) && /ダウン/.test(name) === down
+  })
+  return i < 0 ? undefined : pool.splice(i, 1)[0]
+}
+
 /** 説明の行ごとに、値を持つ効果を対応させる */
 function matchLines(detail: string, entries: Entry[]): { mark: string; text: string; used?: Entry }[] {
-  const rest = entries.filter((e) => forPlayer(e.f) && !e.f.funcquestTvals?.length)
-  return splitEffects(detail).map(({ mark, text }) => {
-    for (const [word, match] of RULES) {
-      if (!word.test(text)) continue
-      const i = rest.findIndex((e) => match(e.f))
-      if (i < 0) continue
-      let [used] = rest.splice(i, 1)
-      // 威力が 2 つの効果に分かれている宝具（アーラシュ）は足して出す
-      if (used.f.funcType === 'damageNp') {
-        for (let k = rest.findIndex((e) => e.f.funcType === 'damageNp'); k >= 0; k = rest.findIndex((e) => e.f.funcType === 'damageNp')) {
-          const [more] = rest.splice(k, 1)
-          used = { f: used.f, levels: used.levels.map((s, j) => s && { ...s, Value: (s.Value ?? 0) + (more.levels[j]?.Value ?? 0) }) }
-        }
+  const rest = entries.filter((e) => forPlayer(e.f))
+  const out: { mark: string; text: string; used?: Entry }[] = splitEffects(detail)
+  // 状態の見出しごとの行の区切り（見出しより前は 1 つ目の区切り）
+  const sections: (typeof out)[] = [[]]
+  for (const line of out) {
+    if (STATE_HEADER.test(line.text)) sections.push([])
+    else if (!/^【[^】]*】$/.test(line.text)) sections[sections.length - 1].push(line)
+  }
+  sections.forEach((section, k) => {
+    let pool = rest
+    // 状態時の段落は、同じ条件の効果の組のうち、いちばん多くの行に合うものから取る
+    if (k > 0) {
+      const groups = [...new Set(rest.map(conditionOf).filter(Boolean))]
+      const score = (g: string) => {
+        const trial = rest.filter((e) => conditionOf(e) === g)
+        return section.filter((l) => takeByRule(l.text, trial) ?? takeByName(l.text, trial)).length
       }
-      return { mark, text, used }
+      const best = groups.sort((a, b) => score(b) - score(a))[0]
+      if (best !== undefined && score(best) > 0) pool = rest.filter((e) => conditionOf(e) === best || !conditionOf(e))
     }
-    return { mark, text }
+    const before = [...pool]
+    // クエストの特性が条件の効果（イベントの追加効果など）は、ほかに合うものが無い行にだけ当てる
+    const plain = pool.filter((e) => !e.f.funcquestTvals?.length)
+    const fielded = pool.filter((e) => e.f.funcquestTvals?.length)
+    for (const line of section) line.used = takeByRule(line.text, plain)
+    for (const line of section) line.used ??= takeByName(line.text, plain)
+    for (const line of section) line.used ??= takeByRule(line.text, fielded) ?? takeByName(line.text, fielded)
+    pool.splice(0, pool.length, ...plain, ...fielded)
+    // 取り出した効果は、全体の残りからも消す
+    if (pool !== rest) for (const e of before) if (!pool.includes(e)) rest.splice(rest.indexOf(e), 1)
   })
+  return out
 }
 
 const lines = (detail: string, entries: Entry[]) => matchLines(detail, entries).map(({ mark, text, used }) => mark + (used ? withAmount(text, amountOf(used, text)) : text))
@@ -210,18 +273,24 @@ function levelRows(detail: string, entries: Entry[], count: number): LevelRow[] 
   return [...new Map(rows.map((r) => [`${r.label}:${r.values.join()}`, r])).values()]
 }
 
+/** スキルの効果（対象で分かれる分も含む） */
+const entriesOf = (skill: NiceSkill, levels: (f: NiceFunction) => Svals): Entry[] => [
+  ...skill.functions.map((f) => ({ f, levels: levels(f) })),
+  ...(skill.branches ?? []).flatMap((b, i) => b.functions.map((f) => ({ f, levels: levels(f), ...(b.when === 'always' ? {} : { group: `branch${i}` }) }))),
+]
+
 /** スキルレベルごとの CT と効果量 */
 export function skillTable(skill: NiceSkill): LevelRow[] {
-  const count = Math.max(skill.coolDown.length, ...skill.functions.map((f) => f.svals.length))
+  const count = Math.max(skill.coolDown.length, ...entriesOf(skill, (f) => f.svals).map((e) => e.levels.length))
   if (!skill.detail || count < 2) return []
   const ct = new Set(skill.coolDown).size > 1 ? [{ label: 'CT', values: skill.coolDown.map(String) }] : []
-  return [...ct, ...levelRows(formDetail(skill.detail, skill.id), skill.functions.map((f) => ({ f, levels: f.svals })), count)]
+  return [...ct, ...levelRows(formDetail(skill.detail, skill.id), entriesOf(skill, (f) => f.svals), count)]
 }
 
 /** 宝具レベルごとの効果量（OC は 1 段階目） */
 export function npTable(np: NiceNP): LevelRow[] {
   if (!np.detail) return []
-  return levelRows(np.detail, np.functions.map((f) => ({ f, levels: f.svals })), 5)
+  return levelRows(formDetail(np.detail, np.id), np.functions.map((f) => ({ f, levels: f.svals })), 5)
 }
 
 /** 姿ごとに効果が違うスキル：そのスキル ID が使う段落の見出し */
@@ -242,13 +311,16 @@ const FORM_SECTION: Record<number, string> = {
   // ジキル＆ハイド
   2694801: 'ジキル',
   2694851: 'ハイド',
+  // 玉兎の宝具（日輪＝単体、月下＝全体）
+  2301101: '日輪',
+  2301198: '月下',
 }
 
 /** 説明文から、今の姿の段落だけを残す（姿の見出しより前の注意書きは残す） */
 export function formDetail(detail: string, id: number): string {
   const word = FORM_SECTION[id]
   if (!word) return detail
-  const parts = detail.split(/(【[^】]*(?:姿の時|ジキル時|ハイド時)】)/)
+  const parts = detail.split(/(【[^】]*(?:姿の時|ジキル時|ハイド時|状態時)】)/)
   const at = parts.findIndex((p, i) => i % 2 === 1 && p.includes(word))
   return at < 0 ? detail : `${parts[0]}${parts[at + 1]}`.trim()
 }
@@ -262,7 +334,7 @@ export function skillTip(skill: NiceSkill, level: number): string {
   if (!skill.detail) return head
   // 穴を埋める説明（アペンド）は、値が文の中に入る
   if (skill.detail.includes('{{')) return [head, fillDetail(skill.detail, skill.functions, lv)].join('\n')
-  return [head, ...lines(formDetail(skill.detail, skill.id), skill.functions.map((f) => ({ f, levels: [at(f.svals)] })))].join('\n')
+  return [head, ...lines(formDetail(skill.detail, skill.id), entriesOf(skill, (f) => [at(f.svals)]))].join('\n')
 }
 
 /** 宝具の説明チップ。値は設定している宝具レベルのもの。OC で変わる値は OC1〜5 を並べる */
@@ -273,7 +345,7 @@ export function npTip(np: NiceNP, level: number): string {
     const i = Math.min(Math.max(level, 1), f.svals.length) - 1
     return { f, levels: [f.svals, f.svals2, f.svals3, f.svals4, f.svals5].map((l) => (l ?? f.svals)[i]) }
   })
-  return [head, ...lines(np.detail, entries)].join('\n')
+  return [head, ...lines(formDetail(np.detail, np.id), entries)].join('\n')
 }
 
 /** 付いているバフの値の文（単位は buff の種類で決まる。値の無いものは空） */

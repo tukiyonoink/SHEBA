@@ -61,10 +61,18 @@ export interface NiceSkill {
   icon?: string
   /** 使用条件など。NP_HIGHER = 使うのに必要な NP（%。スキルレベルごと） */
   script?: { NP_HIGHER?: number[]; STAR_HIGHER?: number[]; SelectAddInfo?: { btn?: { name?: string }[] }[] }
+  /** 対象で内容が変わるスキル（パッションリップ S3 など）の分岐ごとの効果。データ生成時に付ける */
+  branches?: SkillBranch[]
   /** スキルランクアップ後の効果（添字 0 = 1 段階目。データ生成時に付ける） */
   ranks?: NiceFunction[][]
   /** スキルが働くために、持っている騎に必要な特性（絆礼装の「〇〇装備時のみ」） */
   actIndividuality?: Trait[]
+}
+
+/** 対象が自分 / 自分以外 / 攻撃宝具の騎 / 補助宝具の騎のとき（always はいつも）だけ働く効果 */
+export interface SkillBranch {
+  when: 'self' | 'other' | 'attacker' | 'support' | 'always'
+  functions: NiceFunction[]
 }
 
 export interface NiceNP {

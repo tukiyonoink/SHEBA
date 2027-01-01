@@ -15,6 +15,7 @@ import type {
   NiceServant,
   NiceFunction,
   NiceSkill,
+  SkillBranch,
 } from '../src/data/atlasTypes.ts'
 import {
   slimEventWars,
@@ -109,7 +110,7 @@ async function attachSubSkills(servants: NiceServant[]) {
   const calls = new Map<number, NiceFunction[]>()
   for (const s of servants.flatMap((x) => (x.transform ? [x, x.transform] : [x])))
     for (const skill of [...s.skills, ...s.noblePhantasms, ...s.classPassive])
-      for (const f of [...skill.functions, ...(('ranks' in skill && skill.ranks) || []).flat()]) {
+      for (const f of [...skill.functions, ...(('ranks' in skill && skill.ranks) || []).flat(), ...(('branches' in skill && skill.branches) || []).flatMap((b) => b.functions)]) {
         // 呼び先は Value。宝具の前に発動するもの（npattackPrevBuff）は SkillID
         const type = f.buffs[0]?.type ?? ''
         const id = type === 'npattackPrevBuff' ? f.svals[0]?.SkillID : f.svals[0]?.Value
@@ -130,6 +131,34 @@ async function attachSubSkills(servants: NiceServant[]) {
   }
   await Promise.all(Array.from({ length: 6 }, worker))
   console.log(`sub skills: ${calls.size}`)
+}
+
+/** 対象で内容が変わるスキル（script.condBranchSkillInfo）に、分岐ごとの呼び先の効果を付ける */
+async function attachBranches(source: NiceServant[], servants: NiceServant[]) {
+  type Info = { condType: string; condValue?: number[]; skillId: number }
+  const infos = new Map<number, Info[]>()
+  for (const skill of source.flatMap((s) => s.skills)) {
+    const list = (skill.script as { condBranchSkillInfo?: Info[] } | undefined)?.condBranchSkillInfo
+    if (list?.length) infos.set(skill.id, list)
+  }
+  for (const skill of servants.flatMap((x) => x.skills)) {
+    const list = infos.get(skill.id)
+    if (!list) continue
+    try {
+      const branches: SkillBranch[] = []
+      for (const info of list) {
+        // condType3 は対象の宝具が攻撃（1）か補助（0）か
+        const yes = info.condValue?.[0] === 1
+        const when = info.condType === 'isSelfTarget' ? (yes ? 'self' : 'other') : info.condType === 'condType3' ? (yes ? 'attacker' : 'support') : info.condType === 'none' ? 'always' : undefined
+        if (!when) throw new Error(`unknown condType ${info.condType}`)
+        branches.push({ when, functions: (await fetchJson<NiceSkill>(`/nice/${REGION}/skill/${info.skillId}`)).functions.map(slimFunc) })
+      }
+      skill.branches = branches
+    } catch (e) {
+      console.warn(`branch skill ${skill.id}: ${e}`)
+    }
+  }
+  console.log(`branch skills: ${infos.size}`)
 }
 
 /** スキルランクアップ後のスキル（サーヴァントの script.SkillRankUp）を、元のスキルに付ける */
@@ -267,6 +296,7 @@ async function main() {
   await attachTransforms(released)
   const slimmed = released.map(slimServant)
   await attachRankUps(released, slimmed)
+  await attachBranches(released, slimmed)
   await attachSubSkills(slimmed)
   for (const s of slimmed) {
     for (const x of [s, s.transform]) if (x?.face) x.face = await localFace(x.face)

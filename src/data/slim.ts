@@ -171,6 +171,7 @@ export function slimSkill(s: NiceSkill, dropNonBattle = false): NiceSkill {
     functions: s.functions.filter((f) => !dropNonBattle || !NON_BATTLE_FUNC.test(f.funcType)).map(slimFunc),
     icon: s.icon,
     ...slimScript(s.script),
+    ...(s.branches?.length ? { branches: s.branches } : {}),
     ...(s.actIndividuality?.length ? { actIndividuality: s.actIndividuality.map(slimTrait) } : {}),
   }
 }

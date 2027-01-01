@@ -684,6 +684,7 @@ export class Battle {
     const done = new Set<number>()
     for (const e of effects) {
       if (e.pick !== undefined && e.pick !== pick) continue
+      if (e.when && !this.whenOk(e.when, use.actor, use.target)) continue
       if (this.triggered(e, done) && this.applyEffect(e, use.actor, use.target, false) && e.fn) done.add(e.fn)
     }
     this.source = undefined
@@ -692,6 +693,13 @@ export class Battle {
     this.addBp(u, 3 + (this.lastSkillTurn !== t ? 2 : 0))
     this.lastSkillTurn = t
     return true
+  }
+
+  /** 対象で内容が変わるスキルの条件 */
+  private whenOk(when: NonNullable<Effect['when']>, actor: number, target: number | undefined): boolean {
+    if (target === undefined) return false
+    if (when === 'self' || when === 'other') return (target === actor) === (when === 'self')
+    return this.npOf(this.units[target]).damaging === (when === 'attacker')
   }
 
   consume(used: Set<ActiveBuff>) {

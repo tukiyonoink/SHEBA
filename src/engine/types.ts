@@ -48,6 +48,8 @@ export interface Condition {
 
 /** 効果そのものが働く条件（バフの付与・NP 獲得などの時点で見る） */
 export interface EffectGate {
+  /** 対象で内容が変わるスキル：対象がこの条件のときだけ働く（SkillBranch） */
+  when?: 'self' | 'other' | 'attacker' | 'support'
   /** 使う騎（礼装は装備している騎）がどれかの特性を持つこと（絆礼装の「〇〇装備時のみ」） */
   act?: number[]
   /** クエスト（フィールド）がどれかの特性を持つこと */
@@ -258,6 +260,8 @@ export interface SkillSpec {
   choices?: { label: string; needStars?: number }[]
   /** 指定が無いときに選ぶ番号 */
   defaultPick?: number
+  /** 選択肢が、ランダムに決まる効果（出目など）のどれが出たか */
+  random?: boolean
   /** スキルランクアップ後の内容（添字 0 = 1 段階目） */
   ranks?: Effect[][]
   /** ランクアップが使うたびに進み、1 周したら最初に戻る（紅閻魔） */

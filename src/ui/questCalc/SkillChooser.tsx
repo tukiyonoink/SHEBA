@@ -56,7 +56,7 @@ export function SkillChooser({
     <div className="qc-choose" ref={chooser}>
       <div className="qc-row">
         <small>
-          {skill?.name}：{choosing.choice ? '効果を選ぶ' : choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
+          {skill?.name}：{choosing.choice ? (skill?.random ? '出た効果を選ぶ' : '効果を選ぶ') : choosing.orderChange ? '交代する前衛と控えを 1 騎ずつ選ぶ' : '対象を選ぶ'}
         </small>
         <button className="mini" onClick={onClose}>
           やめる

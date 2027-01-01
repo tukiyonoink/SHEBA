@@ -286,12 +286,13 @@ describe.skipIf(!live)('実データの効果：選択式・宝具の切り替�
     expect(run([b], [turn([S(2)], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(3)
     expect(run([b], [turn([P(2, 1)], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(1)
     const u = get(448)
-    expect(labels(u, 1)).toEqual(['日輪（単体）', '月下（全体）'])
-    expect(run([u], [turn([], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(3)
-    const sun = run([u], [turn([P(1, 0)], [C('np')])], quest(3))[0]
-    expect(sun.attacks[0].targets).toHaveLength(1)
-    // 日輪ではカード性能 +6% が働く
-    expect(sum(sun.buffs.a, 'upCommandall')).toBeGreaterThan(0)
+    expect(labels(u, 1)).toEqual(['月下（全体）', '日輪（単体）'])
+    // 開始時は日輪（単体）
+    expect(run([u], [turn([], [C('np')])], quest(3))[0].attacks[0].targets).toHaveLength(1)
+    const moon = run([u], [turn([P(1, 0)], [C('np')])], quest(3))[0]
+    expect(moon.attacks[0].targets).toHaveLength(3)
+    // 月下ではカード性能 +6% が働く
+    expect(sum(moon.buffs.a, 'upCommandall')).toBeGreaterThan(0)
   })
 
   it('フローラ S3：冥界の花園に変身し、5 ターン後に戻る', () => {

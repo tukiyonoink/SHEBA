@@ -172,8 +172,9 @@ export function buildUnit(
       return
     }
     for (const f of changes) {
-      const moon = f.buffs[0].vals?.some((t) => t.id === 3122)
-      const sun = f.buffs[0].vals?.some((t) => t.id === 3121)
+      // 特性 3121 = 〔月下〕（全体攻撃の宝具タイプ）、3122 = 〔日輪〕（単体）
+      const moon = f.buffs[0].vals?.some((t) => t.id === 3121)
+      const sun = f.buffs[0].vals?.some((t) => t.id === 3122)
       const np = types.find((n) => npRange(n) === (moon ? 'all' : 'one'))
       const pick = Number(f.svals[0]?.ActSelectIndex ?? 0)
       if (!np) continue
@@ -183,7 +184,7 @@ export function buildUnit(
       sk.choices = Array.from({ length: count }, (_, k) => (k === pick ? { label } : (sk.choices?.[k] ?? { label: '通常' })))
     }
   })
-  for (const sk of skills) if (sk.choices) sk.defaultPick = defaultPick(sk, np.card, npChoice && npRange(npChoice))
+  for (const sk of skills) if (sk.choices && !sk.random) sk.defaultPick = defaultPick(sk, np.card, npChoice && npRange(npChoice))
 
   const passives: Effect[] = []
   // 常時効果は、計算に関係するものだけ画面に出せるように出どころの印を付ける

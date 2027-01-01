@@ -1,5 +1,5 @@
 import type { NiceFunction, SVal } from '../../data/atlasTypes'
-import { forPlayer } from '../describe'
+import { buffValue, forPlayer } from '../describe'
 import { MAGIC_BULLET, type BuffEffect, type CardType, type Condition, type Effect, type RelationOverride, type TargetKind } from '../types'
 
 /** 条件なし */
@@ -492,6 +492,13 @@ export function pickRandom(f: NiceFunction, sval: SVal | undefined, id: number, 
   return picks?.[`${id}p`] ? { ...sval, Rate: 1000 } : undefined
 }
 export const SET_LABEL: Record<string, string> = { gainNp: 'NP増加', gainStar: 'スター獲得', gainHp: 'HP回復' }
+/** 候補の名前に添える値（NP・バフの量） */
+function setValue(f: NiceFunction, sval: SVal): string {
+  if (f.funcType === 'gainNp') return `${num(sval.Value, 0) / 100}%`
+  if (f.funcType === 'gainStar') return `${num(sval.Value, 0)}個`
+  const type = f.buffs[0]?.type
+  return type ? buffValue(type, num(sval.Value, 0)) : ''
+}
 /** その「スキルや宝具」でランダムに発生する効果。sets は候補から 1 つ選ぶ型、chance は確率型があるか */
 
 export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string }[]; chance: boolean}  {
@@ -503,7 +510,9 @@ export function randomChoices(functions: NiceFunction[], level: number): { sets:
     const act = Number(sval.ActSet ?? 0)
     if (act) {
       const enemy = f.funcTargetType.startsWith('enemy')
-      const label = f.buffs[0]?.name || SET_LABEL[f.funcType]
+      const name = f.buffs[0]?.name || SET_LABEL[f.funcType]
+      const value = setValue(f, sval)
+      const label = name && value ? `${name}${value}` : name
       if (!sets.has(act)) sets.set(act, new Set())
       if (label) sets.get(act)!.add(enemy && f.buffs[0] ? `敵の${label}` : label)
     } else if (isChance(f, sval) && functionToEffects(f, { ...sval, Rate: 1000 }).some((e) => e.kind === 'gainStar' || isRelevantEffect(e))) chance = true
