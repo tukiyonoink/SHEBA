@@ -63,7 +63,7 @@ export default function App() {
         {tab === 'damage' && <DamageCalc state={state} />}
         {tab === 'effects' && <EffectTab state={state} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
-        {tab === 'playground' && <Playground state={state} />}
+        {tab === 'playground' && <Playground />}
       </main>
       <footer className="muted">
         ゲームデータ: <a href="https://atlasacademy.io/">Atlas Academy</a>。非公式ツールです。

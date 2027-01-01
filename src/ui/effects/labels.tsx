@@ -1,8 +1,8 @@
 // 効果の呼び名と、条件を短い言葉にする処理
 import { skillIconUrl } from '../../data/assets'
-import { keyIcon, type CardMode, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL } from '../../data/effectIndex'
-import { DEFAULT_KINDS, pickText, SUM, type EffectCondition, type ServantFilter } from '../../data/effectSearch'
-import { AssetImg, CLASS_LABEL } from '../shared/common'
+import { keyIcon, type CardMode, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, SUM_FILTER_ROWS, TARGET_LABEL } from '../../data/effectIndex'
+import { DEFAULT_KINDS, pickText, SUM, type EffectCondition } from '../../data/effectSearch'
+import { AssetImg } from '../shared/common'
 
 /** 効果の短い呼び名（無いものは分類キーのまま） */
 const SHORT_LABEL: Record<string, string> = {
@@ -52,7 +52,7 @@ export const CARD_MODES: [CardMode, string, string][] = [
   ['all', '全色を合計', 'B + Q + A + EX'],
 ]
 
-/** 案B ではボタンを出さない効果 */
+/** ボタンを出さない効果 */
 export const HIDDEN_KEYS = ['防御無視攻撃']
 
 export const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
@@ -71,10 +71,11 @@ export function effectText(c: EffectCondition): string {
 
 export const kindText = (kinds: number[]) => (kinds.length ? KIND_LABEL.filter((_, i) => kinds.includes(i)).join('・') : 'すべて')
 export const targetText = (c: EffectCondition) => c.targets.map((t) => TARGET_LABEL[t]).join('・')
+/** 効いている数値の範囲。累計の絞り込み用の効果は、数値の切り替えに関係なく効く */
 export const numericText = (c: EffectCondition): string => {
-  if (!c.numeric) return ''
+  const selected = c.catLabel === SUM ? c.sumKeys : c.picked
   return Object.entries(c.amounts)
-    .filter(([, [min, max]]) => min !== '' || max !== '')
+    .filter(([k, [min, max]]) => (min !== '' || max !== '') && (c.numeric || (c.catLabel === SUM && SUM_FILTER_ROWS.flat().includes(k) && selected.includes(k))))
     .map(([k, [min, max]]) => `${keyLabel(k)} ${min}〜${max}`)
     .join('、')
 }
@@ -88,20 +89,5 @@ export function conditionTags(c: EffectCondition, patch: (p: Partial<EffectCondi
   if (c.turns.values.length) tags.push([`持続 ${pickText(c.turns, 'T')}`, () => patch({ turns: { ...c.turns, values: [] } })])
   if (c.cts.values.length) tags.push([`CT ${pickText(c.cts, '')}`, () => patch({ cts: { ...c.cts, values: [] } })])
   if (numericText(c)) tags.push([numericText(c), () => patch({ amounts: {} })])
-  return tags
-}
-
-export const rarityText = (f: ServantFilter) => [...f.rarities].sort((a, b) => b - a).map((r) => `★${r}`).join('')
-export const classText = (f: ServantFilter) => (f.classes.length > 2 ? `${f.classes.length}クラス` : f.classes.map((c) => CLASS_LABEL[c] ?? c).join('・'))
-export const cardText = (f: ServantFilter) => f.cards.map((c) => NP_CARD_LABEL[c as keyof typeof NP_CARD_LABEL]).join('・')
-export const rangeText = (f: ServantFilter) => f.ranges.map((c) => RANGE_LABEL[c as keyof typeof RANGE_LABEL]).join('・')
-
-export function servantTags(f: ServantFilter, patch: (p: Partial<ServantFilter>) => void): [string, () => void][] {
-  const tags: [string, () => void][] = []
-  if (f.rarities.length) tags.push([rarityText(f), () => patch({ rarities: [] })])
-  if (f.classes.length) tags.push([classText(f), () => patch({ classes: [] })])
-  if (f.cards.length) tags.push([`宝具 ${cardText(f)}`, () => patch({ cards: [] })])
-  if (f.ranges.length) tags.push([`宝具 ${rangeText(f)}`, () => patch({ ranges: [] })])
-  if (f.ownedOnly) tags.push(['所持のみ', () => patch({ ownedOnly: false })])
   return tags
 }

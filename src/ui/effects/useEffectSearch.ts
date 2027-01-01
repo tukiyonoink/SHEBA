@@ -1,4 +1,4 @@
-// 検索の状態と結果。検索タブとプレイグラウンドの各レイアウトはこれを共通で使う（置き方だけが違う）。
+// 検索タブの状態と結果
 import { useMemo, useState } from 'react'
 import { getEffectIndex } from '../../data/atlas'
 import { EFFECT_CATEGORIES, matchCategory } from '../../data/effectIndex'
@@ -23,25 +23,22 @@ export const PAGE = 60
 interface SearchState {
   id: number
   conditions: EffectCondition[]
-  /** 案A・C で開いている条件 */
-  current: number
   filter: ServantFilter
   order: Order
 }
-const newSearch = (id: number, defaultCat: string | null): SearchState => ({ id, conditions: [newCondition(1, defaultCat)], current: 0, filter: emptyServantFilter, order: { by: 'amount', condition: 0 } })
+const newSearch = (id: number): SearchState => ({ id, conditions: [newCondition(1, SUM)], filter: emptyServantFilter, order: { by: 'amount', condition: 0 } })
 
-/** defaultCat = 新しい条件で初めに選んでおく系統 */
-export function useEffectSearch(state: AppState, defaultCat: string | null = null) {
+/** 新しいタブ・条件は、初めに累計を選んでおく */
+export function useEffectSearch(state: AppState) {
   const index = useAsync(getEffectIndex, [])
   const { data: basics } = useBasicServants()
-  const [tabs, setTabs] = useState(() => ({ list: [newSearch(1, defaultCat)], idx: 0 }))
+  const [tabs, setTabs] = useState(() => ({ list: [newSearch(1)], idx: 0 }))
   const [limit, setLimit] = useState(PAGE)
   const tab = tabs.list[tabs.idx]
-  const { conditions, filter, order, current } = tab
+  const { conditions, filter, order } = tab
   /** 開いているタブを変える */
   const setTab = (fn: (t: SearchState) => SearchState) => setTabs((s) => ({ ...s, list: s.list.map((t, j) => (j === s.idx ? fn(t) : t)) }))
   const setConditions = (fn: (cs: EffectCondition[]) => EffectCondition[]) => setTab((t) => ({ ...t, conditions: fn(t.conditions) }))
-  const setCurrent = (fn: number | ((c: number) => number)) => setTab((t) => ({ ...t, current: typeof fn === 'number' ? fn : fn(t.current) }))
   const setOrder = (next: Order) => setTab((t) => ({ ...t, order: next }))
 
   const selectTab = (idx: number) => {
@@ -53,7 +50,7 @@ export function useEffectSearch(state: AppState, defaultCat: string | null = nul
     setLimit(PAGE)
     setTabs((s) => {
       const id = Math.max(...s.list.map((t) => t.id)) + 1
-      const added = from === undefined ? newSearch(id, defaultCat) : { ...s.list[from], id }
+      const added = from === undefined ? newSearch(id) : { ...s.list[from], id }
       return { list: [...s.list, added], idx: s.list.length }
     })
   }
@@ -80,30 +77,20 @@ export function useEffectSearch(state: AppState, defaultCat: string | null = nul
     setLimit(PAGE)
     setConditions((cs) => cs.map((c, j) => (j === i ? { ...c, ...p } : c)))
   }
-  const choose = (i: number, label: string) => {
-    const cur = conditions[i]
-    patch(i, { catLabel: cur.catLabel === label ? null : label, picked: [], multiColor: false })
-  }
-  const add = (from?: number) => {
+  const choose = (i: number, label: string) => patch(i, { catLabel: label, picked: [], multiColor: false })
+  const add = () => {
     const id = Math.max(...conditions.map((c) => c.id)) + 1
-    setConditions((cs) => [...cs, from === undefined ? newCondition(id, defaultCat) : { ...cs[from], id }])
-    setCurrent(conditions.length)
+    setConditions((cs) => [...cs, newCondition(id, SUM)])
     setLimit(PAGE)
   }
+  /** 2 つ目からの条件を消す */
   const remove = (i: number) => {
-    setConditions((cs) => (cs.length > 1 ? cs.filter((_, j) => j !== i) : [newCondition(cs[0].id, defaultCat)]))
-    setCurrent((c) => Math.max(0, c > i || c >= conditions.length - 1 ? c - 1 : c))
-    setTab((t) => ({ ...t, order: { ...t.order, condition: 0 } }))
+    setTab((t) => ({ ...t, conditions: t.conditions.filter((_, j) => j !== i), order: { ...t.order, condition: 0 } }))
     setLimit(PAGE)
   }
   const patchFilter = (p: Partial<ServantFilter>) => {
     setLimit(PAGE)
     setTab((t) => ({ ...t, filter: { ...t.filter, ...p } }))
-  }
-  /** i 番目の条件の絞り込みと、サーヴァントの絞り込みを初めに戻す */
-  const clear = (i: number) => {
-    setTab((t) => ({ ...t, conditions: t.conditions.map((c, j) => (j === i ? clearedCondition(c) : c)), filter: emptyServantFilter }))
-    setLimit(PAGE)
   }
   /** すべての条件の絞り込みと、サーヴァントの絞り込みを初めに戻す */
   const clearAll = () => {
@@ -122,15 +109,12 @@ export function useEffectSearch(state: AppState, defaultCat: string | null = nul
     error: index.error,
     ready: !!index.data,
     conditions,
-    current: Math.min(current, conditions.length - 1),
-    setCurrent,
     patch,
     choose,
     add,
     remove,
     filter,
     patchFilter,
-    clear,
     order,
     setOrder,
     limit,

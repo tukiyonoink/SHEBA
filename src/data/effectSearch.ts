@@ -192,7 +192,8 @@ export function matchCondition(c: EffectCondition, rows: EffectRow[], subKeys: s
   }
   if (!matched.length) return null
   const own = matched.map((x) => ({ k: x.row.k, e: x.hit }))
-  const bounds = c.numeric ? toBounds(c.amounts) : {}
+  // 累計の絞り込み用の効果（OC・NP など）は数値を専用の画面で入れるので、数値の切り替えに関係なく効かせる
+  const bounds = toBounds(c.numeric ? c.amounts : summing ? Object.fromEntries(Object.entries(c.amounts).filter(([k]) => filterKeys.includes(k))) : {})
   const selection = summing
     ? { groups: SUM_ROWS.flatMap((row) => (row && (row[0] === '攻撃力' || row[0] === 'カード') ? [{ keys: row[1], all: !!c.allOf[row[0]] }] : [])), filterRows: SUM_FILTER_ROWS, bounds }
     : { filterRows: [subKeys], bounds }

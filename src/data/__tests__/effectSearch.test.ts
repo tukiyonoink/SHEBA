@@ -81,6 +81,11 @@ describe('複数の条件', () => {
     expect(ids([long, self])).toEqual([1])
     expect(ids([long, { ...self, targets: ['party'] }])).toEqual([])
   })
+  it('累計の絞り込み用の効果の数値は、数値の切り替えに関係なく効く', () => {
+    const sum = (min: string) => cond(1, { catLabel: '累計', sumKeys: ['NPチャージ'], amounts: { NPチャージ: [min, ''] } })
+    expect(ids([sum('')])).toEqual([2, 1])
+    expect(ids([sum('30')])).toEqual([1])
+  })
   it('並べ替えに使う条件を選べる', () => {
     expect(ids([atk, np], 0)).toEqual([2, 1])
     expect(ids([atk, np], 1)).toEqual([1, 2])
