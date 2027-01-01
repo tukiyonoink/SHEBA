@@ -10,7 +10,7 @@ import { RATES, STAR_MODES, type GlobalSettings } from './global'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
 import { QuestCalcSettings } from './QuestCalcSettings'
-import { bySlot, MAX_MEMBERS, normalizeTurns, supportSlotOf, type Saved, type SavedMember } from './saved'
+import { bySlot, MAX_MEMBERS, normalizeTurns, supportsOf, type Saved, type SavedMember } from './saved'
 import { addSkill, findUse, moveStep, withCardSetting } from './turnEdits'
 import { TurnView } from './TurnView'
 import { useQuestCalc } from './useQuestCalc'
@@ -63,16 +63,21 @@ export function QuestCalcTab({
     const preset = state.svtPresets?.find((p) => p.id === id)
     if (!preset || !base.data) return
     const loaded = slotEntries(state, preset, base.data.basics)
-    if (saved.members.some((m) => m.slot !== supportSlotOf(saved)) && !window.confirm(`編成「${preset.name}」を読み込みます。今の編成と手順は置き換わります。よろしいですか？`)) return
+    if (saved.members.some((m) => !supportsOf(saved).includes(m.slot)) && !window.confirm(`編成「${preset.name}」を読み込みます。今の編成と手順は置き換わります。よろしいですか？`)) return
     setSaved((s) => {
-      const from = supportSlotOf(s)
+      const flagged = supportsOf(s)
       const free = [...Array(MAX_MEMBERS).keys()].filter((i) => !loaded.some((x) => x.slot === i))
-      // サポート枠に自分の騎が入るときは、空いている枠へ移す
-      const supportSlot = free.includes(from) ? from : (free[0] ?? -1)
-      const supports = s.members.filter((m) => m.slot === from && supportSlot >= 0).map((m) => ({ ...m, slot: supportSlot }))
+      // サポートの枠に自分の騎が入るときは、空いている枠へ移す
+      const kept = s.members.filter((m) => flagged.includes(m.slot))
+      const open = free.filter((i) => !kept.some((m) => m.slot === i))
+      const helpers = kept.flatMap((m) => {
+        const slot = free.includes(m.slot) ? m.slot : open.shift()
+        return slot === undefined ? [] : [{ ...m, slot }]
+      })
+      const supports = [...new Set([...helpers.map((m) => m.slot), ...flagged.filter((i) => open.includes(i))])]
       // 登録している内容は写して使う（ここでの変更は登録に影響しない）
       const members = loaded.map(({ slot, entry }): SavedMember => ({ slot, entry: { ...entry, uid: `q-${entry.svtId}-${Math.random().toString(36).slice(2, 8)}` }, ce: null, fromParty: preset.id }))
-      return { ...s, turns: [], supportSlot, members: bySlot([...members, ...supports]) }
+      return { ...s, turns: [], supports: supports.length ? supports : open.slice(0, 1), members: bySlot([...members, ...helpers]) }
     })
   }
 
@@ -167,7 +172,7 @@ export function QuestCalcTab({
               result={r}
               members={members}
               saved={saved.members}
-              supportSlot={supportSlotOf(saved)}
+              supports={supportsOf(saved)}
               mcSkills={mc?.skills ?? []}
               mcIcon={mc?.icon}
               onChange={(fn) => setTurns((list) => list.map((t, k) => (k === i ? fn(t) : t)))}

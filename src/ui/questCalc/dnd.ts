@@ -1,6 +1,7 @@
 import { useState, useRef, type PointerEvent, useId } from 'react'
 
-export type DragKind = 'svt' | 'ce'
+/** sup = サポートの文字 */
+export type DragKind = 'svt' | 'ce' | 'sup'
 interface Drag {
   kind: DragKind
   from: number
@@ -27,6 +28,7 @@ export function useSlotDrag(onDrop: (kind: DragKind, from: number, to: number, c
       if (ev.button !== 0) return
       dragged.current = false
       start.current = { x: ev.clientX, y: ev.clientY, dragging: false, over: null }
+      ev.stopPropagation()
       ev.currentTarget.setPointerCapture(ev.pointerId)
     },
     onPointerMove: (ev: PointerEvent<HTMLElement>) => {

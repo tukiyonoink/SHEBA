@@ -4,6 +4,7 @@ import { ATK_FOU_IMAGE } from '../../data/assets'
 import { getServant } from '../../data/atlas'
 import { formOf } from '../../data/skillForms'
 import { latestSkills } from '../../engine/parse/skills'
+import { chosenNp } from '../../engine/parse/unit'
 import { skillTip } from '../../engine/describe'
 import { GRAND_ATK, SPACE_ERESH_ID, type ServantEntry } from '../../state/store'
 import { FouInput } from '../shared/FouInput'
@@ -42,6 +43,7 @@ export function ServantFields({
   onFaceClick,
   underFace,
   moreExtra,
+  support,
 }: {
   entry: ServantEntry
   servant?: BasicServant
@@ -64,11 +66,16 @@ export function ServantFields({
   underFace?: ReactNode
   /** 「その他」の中の最後に置くもの（情報欄だけ） */
   moreExtra?: ReactNode
+  /** サポートの指定（クエスト計算の情報欄だけ） */
+  support?: { checked: boolean; onChange: (on: boolean) => void }
 }) {
   const svt = useAsync(async () => (icons ? getServant(e.svtId) : undefined), [icons, e.svtId])
   const loaded = svt.data?.id === e.svtId ? svt.data : undefined
   const skills = loaded ? latestSkills(loaded.skills, loaded.id, e.skillIds) : []
   const appends = loaded ? [...loaded.appendPassive].sort((x, y) => x.num - y.num) : []
+  /** 宝具倍率（%。攻撃宝具だけ。効果が 2 つに分かれている宝具は足す） */
+  const damage = loaded ? chosenNp(loaded, formOf(e.svtId, e.skillIds)?.np ?? e.npId)?.functions.filter((f) => f.funcType.startsWith('damageNp') && f.funcTargetTeam !== 'player') : undefined
+  const npRate = damage?.reduce((sum, f) => sum + Number(f.svals[Math.min(Math.max(e.npLevel, 1), f.svals.length) - 1]?.Value ?? 0), 0)
   const icon = (s?: NiceSkill) =>
     s?.icon && <img className="field-icon" src={s.icon} alt={s.name} width={24} height={24} loading="lazy" />
   /** アイコンを出すときは、アイコンと入力欄を 1 組にする */
@@ -209,6 +216,7 @@ export function ServantFields({
           <span className={icons ? 'icon-field' : undefined}>
             <WheelNumber value={e.npLevel} min={1} max={5} title="宝具レベル" stepper={icons} onChange={(v) => onPatch({ npLevel: v })} />
           </span>
+          {!!npRate && <small className="np-rate">倍率 {npRate / 10}%</small>}
         </span>
       </div>
       {showVariants && !icons && <VariantSelect entry={e} onPatch={onPatch} />}
@@ -260,7 +268,15 @@ export function ServantFields({
         <>
           <details className="svt-more">
             <summary>その他</summary>
-            <div className="svt-card-row">{special}</div>
+            <div className="svt-card-row">
+              {support && (
+                <label title="サポート（フレンド）の騎にする。何騎でも指定できます">
+                  <input type="checkbox" checked={support.checked} onChange={(ev) => support.onChange(ev.target.checked)} />
+                  サポート
+                </label>
+              )}
+              {special}
+            </div>
             {showVariants && <VariantSelect entry={e} onPatch={onPatch} />}
             {loaded && <RandomSelect entry={e} servant={loaded} onPatch={onPatch} />}
             {moreExtra}

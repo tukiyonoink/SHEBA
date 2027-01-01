@@ -21,7 +21,8 @@ interface Item {
 
 export function SlotPicker({
   slots,
-  supportSlot,
+  supportSlots,
+  onMoveSupport,
   labels,
   initial,
   mode,
@@ -39,8 +40,10 @@ export function SlotPicker({
 }: {
   /** 編成の枠の中身 */
   slots: ({ svtId: number } | null)[]
-  /** サポート枠の番号（無ければ -1） */
-  supportSlot: number
+  /** サポートの枠の番号 */
+  supportSlots: number[]
+  /** サポートの文字を別の枠へ移す */
+  onMoveSupport: (from: number, to: number) => void
   labels: string[]
   /** 開いたときに選んでいる枠 */
   initial: number
@@ -129,14 +132,16 @@ export function SlotPicker({
     </div>
   )
   /** 自分の騎は同じサーヴァントを 2 騎入れられない（サポートは自由）。入っている枠を返す */
-  const ownSlot = (svtId: number) => slots.findIndex((m, i) => i !== supportSlot && m?.svtId === svtId)
-  const targetOf = (it: Item, to: number) => (it.source === 'supports' && supportSlot >= 0 ? supportSlot : to)
+  const isSupport = (i: number) => supportSlots.includes(i)
+  const ownSlot = (svtId: number) => slots.findIndex((m, i) => !isSupport(i) && m?.svtId === svtId)
+  /** サポート候補は、サポートの枠（選んでいる枠がそうでなければ、空いているサポートの枠）へ */
+  const targetOf = (it: Item, to: number) => (it.source !== 'supports' || isSupport(to) ? to : (supportSlots.find((i) => !slots[i]) ?? supportSlots[0] ?? to))
 
   /** 枠に入れる（サポート候補はサポート枠へ）。一括のときは、次に後ろの空き枠（無ければ前の空き枠）へ進む */
   const put = (to: number, it: Item) => {
     const slot = targetOf(it, to)
     const own = ownSlot(it.b.id)
-    if (slot !== supportSlot && own >= 0 && own !== slot) return
+    if (!isSupport(slot) && own >= 0 && own !== slot) return
     onPick(slot, it.b, it.source, it.entry)
     if (mode === 'one') return onClose()
     const free = (i: number) => i !== slot && !slots[i]
@@ -146,8 +151,11 @@ export function SlotPicker({
   }
   /** ドラッグ中の候補（枠からのドラッグは入れ替え） */
   const held = useRef<Item | null>(null)
+  /** ドラッグしているのがサポートの文字か */
+  const tagHeld = useRef(false)
   const { drag, start, moved } = useMemberDrag((_, from, to) => {
-    if (from !== null) {
+    if (from !== null && tagHeld.current) onMoveSupport(from, to)
+    else if (from !== null) {
       if (from !== to) onSwap(from, to)
       setActive(to)
     } else if (held.current) put(to, held.current)
@@ -156,7 +164,7 @@ export function SlotPicker({
   /** 一覧を押した：編成に入っている騎は外す（サポート枠を選んでいるときは、サポートとして入れる） */
   const tap = (it: Item) => {
     const own = ownSlot(it.b.id)
-    if (own >= 0 && targetOf(it, active) !== supportSlot) {
+    if (own >= 0 && !isSupport(targetOf(it, active))) {
       onRemove(own)
       setActive(own)
     } else put(active, it)
@@ -170,6 +178,7 @@ export function SlotPicker({
       title={`No.${it.b.collectionNo} ${it.b.name}（${CLASS_LABEL[it.b.className] ?? it.b.className}）`}
       onPointerDown={(ev) => {
         held.current = it
+        tagHeld.current = false
         start(ev, it.b.id, null, it.b.face)
       }}
       onClick={() => !moved() && tap(it)}
@@ -247,14 +256,29 @@ export function SlotPicker({
                 <div key={i} data-party-slot={i} className={`party-slot ${i === 3 ? 'back-start' : ''} ${active === i ? 'active' : ''} ${drag?.over === i ? 'over' : ''}`}>
                   <small>
                     {labels[i]}
-                    {i === supportSlot && <b> サポ</b>}
+                    {isSupport(i) && (
+                      <b
+                        className="sup-tag"
+                        title="ドラッグで別の枠へ移せます"
+                        onPointerDown={(ev) => {
+                          tagHeld.current = true
+                          start(ev, -1, i)
+                        }}
+                      >
+                        {' '}
+                        サポ
+                      </b>
+                    )}
                   </small>
                   {m ? (
                     <span className="slot-pick">
                       <button
                         className="svt-tile on picker-tile party-member"
                         title={b?.name}
-                        onPointerDown={(ev) => start(ev, m.svtId, i, b?.face)}
+                        onPointerDown={(ev) => {
+                          tagHeld.current = false
+                          start(ev, m.svtId, i, b?.face)
+                        }}
                         onClick={() => {
                           if (moved()) return
                           setActive(i)
@@ -371,7 +395,7 @@ export function SlotPicker({
       {drag &&
         createPortal(
           <div className="qc-ghost" style={{ left: drag.x, top: drag.y }}>
-            {drag.image ? <img src={drag.image} alt="" /> : '騎'}
+            {drag.image ? <img src={drag.image} alt="" /> : drag.svtId < 0 ? 'サポ' : '騎'}
           </div>,
           document.body,
         )}

@@ -5,6 +5,7 @@
 .qc-face, .qc-ce { display: block; border: 0; padding: 0; background: none; line-height: 0; border-radius: 0; min-height: 0; }
 .qc-party .ce-star { pointer-events: none; }
 .qc-party .tag { pointer-events: none; }
+.qc-party .sup-tag, .party-slot .sup-tag { pointer-events: auto; z-index: 2; cursor: grab; touch-action: none; user-select: none; }
 .qc-empty { width: 52px; height: 52px; padding: 0; border-style: dashed; color: var(--muted); }
 .qc-mc { padding: 2px; border: 0; background: none; }
 .qc-mc-list { display: flex; flex-direction: column; gap: 6px; }
@@ -321,3 +322,4 @@
 .qc-drop-item { display: inline-flex; flex-direction: column; align-items: center; min-width: 36px; }
 .qc-drop-item img { width: 32px; height: 35px; object-fit: contain; }
 .qc-drop-item small { font-variant-numeric: tabular-nums; }
+.np-rate { margin-left: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }

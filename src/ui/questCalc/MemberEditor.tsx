@@ -22,6 +22,7 @@ export function MemberEditor({
   basics,
   equip,
   wide,
+  onSupport,
   onPatch,
   onClose,
   onReselect,
@@ -40,6 +41,8 @@ export function MemberEditor({
   equip?: EquipSummary
   /** PC の右の列に出している（閉じるボタンは出さず、下にステータスを出す） */
   wide: boolean
+  /** サポートの指定を付ける・外す */
+  onSupport: (on: boolean) => void
   onPatch: (fn: (m: SavedMember) => SavedMember) => void
   onClose: () => void
   onReselect: () => void
@@ -67,6 +70,7 @@ export function MemberEditor({
         defaultNpSeconds={state.settings.defaultNpSeconds}
         showVariants
         icons
+        support={{ checked: support, onChange: onSupport }}
         label={
           differs && (
             <button type="button" className={`diff-btn ${showDiff ? 'active' : ''}`} aria-expanded={showDiff} aria-label="所持サーヴァントの登録との違い" data-tip="所持サーヴァントの登録と一部違います（押すと詳細）" onClick={() => setShowDiff(!showDiff)}>

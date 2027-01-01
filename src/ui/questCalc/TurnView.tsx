@@ -24,7 +24,7 @@ import { useRowAnimation } from './useRowAnimation'
 const SEAL: SkillSpec = { owner: 'mc', slot: SEAL_SLOT, name: '令呪（NP 100%）', tip: `令呪：前衛 1 騎の NP を 100% 増やす（1 クエストで ${MAX_SEALS} 画まで）`, cooldown: 0, effects: [], relevant: true, needsTarget: true }
 
 export function TurnView({
-  wide, ignoreNp, extended, showBuffs, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, supportSlot, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
+  wide, ignoreNp, extended, showBuffs, autoCrit, hitTip, reservedAt, onUse, fresh, onShown, quest, turn, no, count, result: r, members, saved, mcSkills, mcIcon, supports, onChange, onAdd, onRemove, canUndo, onUndo, onMoveStep, codes, onCardSetting,
 }: {
   codes: CommandCodeSummary[]
   /** 騎の札ごとのコマンドコード・カード強化を変える（null で消す） */
@@ -52,8 +52,8 @@ export function TurnView({
   saved: SavedMember[]
   mcSkills: SkillSpec[]
   mcIcon?: string
-  /** サポート枠の番号 */
-  supportSlot: number
+  /** サポートの枠の番号 */
+  supports: number[]
   onChange: (fn: (t: QcTurn) => QcTurn) => void
   onAdd: () => void
   onRemove: () => void
@@ -85,7 +85,7 @@ export function TurnView({
   const face = (uid: string, size = 28) => <Face src={specOf(uid)?.face} size={size} />
   /** 手順と各ターンの顔。サポートには編成の枠と同じ「サポ」を付ける */
   const markedFace = (uid: string, size = 28) =>
-    saved.find((s) => s.entry.uid === uid)?.slot === supportSlot ? (
+    supports.includes(saved.find((s) => s.entry.uid === uid)?.slot ?? -1) ? (
       <span className="qc-sp">
         {face(uid, size)}
         <span className="tag">サポ</span>

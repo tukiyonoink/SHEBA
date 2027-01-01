@@ -59,8 +59,8 @@ export interface Saved {
   /** 手順を作ったクエスト。別のクエストになったら手順だけ作り直す */
   quest: string
   members: SavedMember[]
-  /** サポート枠の番号（中の騎がサポート。-1 = 6 騎とも自分の騎で枠が無い） */
-  supportSlot?: number
+  /** サポートの枠の番号（中の騎がサポート。何枠でも指定できる。無ければ既定の 1 枠） */
+  supports?: number[]
   mc: { mcId: number; level: number } | null
   turns: QcTurn[]
   /** 乱数（無ければ全タブ共通の既定） */
@@ -80,9 +80,13 @@ export const DEFAULT_FIELD_LIMIT = 3
 export const MAX_MEMBERS = 6
 export const SLOT_LABEL = ['前衛1', '前衛2', '前衛3', '控え1', '控え2', '控え3']
 const DEFAULT_SUPPORT_SLOT = 2
-export const supportSlotOf = (s: Pick<Saved, 'supportSlot'>) => s.supportSlot ?? DEFAULT_SUPPORT_SLOT
-/** 枠 a と b の中身を入れ替えた後の、サポート枠の番号（枠は中身と一緒に動く） */
-export const swappedSupport = (f: number, a: number, b: number) => (f === a ? b : f === b ? a : f)
+export const supportsOf = (s: Pick<Saved, 'supports'>) => s.supports ?? [DEFAULT_SUPPORT_SLOT]
+/** 枠 a と b の中身を入れ替えた後の、サポートの枠（指定は中身と一緒に動く） */
+export const swappedSupports = (list: number[], a: number, b: number) => list.map((f) => (f === a ? b : f === b ? a : f))
+/** サポートの指定を枠 from から to へ移す */
+export const movedSupport = (list: number[], from: number, to: number) => (from === to ? list : [...list.filter((f) => f !== from && f !== to), to])
+/** 枠 slot のサポートの指定を付ける・外す */
+export const toggledSupport = (list: number[], slot: number, on: boolean) => [...list.filter((f) => f !== slot), ...(on ? [slot] : [])]
 export const bySlot = (list: SavedMember[]) => [...list].sort((a, b) => a.slot - b.slot)
 export const CARD_NAME = { np: '宝具', buster: 'B', arts: 'A', quick: 'Q', extra: 'EX' } as const
 export const emptySaved = (): Saved => ({ quest: '', members: [], mc: null, turns: [], ignoreNp: true })
@@ -94,7 +98,7 @@ export function normalizeTurns(turns: QcTurn[], waves: number): QcTurn[] {
     return own.length ? own.map((t, k) => (t.id ? t : { ...t, id: `w${w}-${k}` })) : [{ id: `w${w}`, wave: w, skills: [], cards: [], target: 0 }]
   }).flat()
 }
-export const TABS_KEY = 'sheba:qcalc:tabs:v2'
+export const TABS_KEY = 'sheba:qcalc:tabs:v3'
 export interface Tabs {
   list: Saved[]
   idx: number

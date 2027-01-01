@@ -171,8 +171,8 @@ export function ServantInfo({ svtId, entry }: { svtId: number; entry?: ServantEn
           <div className="info-block">
             <h4>クラススキル</h4>
             <ul>
-              {latestSkills(s.classPassive).map((k) => (
-                <Skill key={k.id} s={k} />
+              {s.classPassive.filter((k) => k.name !== '？？？').map((k, i) => (
+                <Skill key={`${k.id}-${i}`} s={k} />
               ))}
             </ul>
           </div>
