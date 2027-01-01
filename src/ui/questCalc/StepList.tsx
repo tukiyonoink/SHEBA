@@ -1,4 +1,5 @@
 // 手順：このターンで使うスキルと、出すカードを順に並べる。ドラッグで並べ替え、別のターンへも移せる。
+import { ChoiceMark } from './ChoiceMark'
 import { Fragment, type MouseEvent, type ReactNode } from 'react'
 import { autoCritOn, SEAL_SLOT, type AutoCrit, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CardType, SkillSpec, UnitSpec } from '../../engine/types'
@@ -158,8 +159,8 @@ export function StepList({
             {s.target !== undefined && <>{s.swapIn === undefined && '→'}{face(s.target, 28)}</>}
             {s.swapIn !== undefined && <>⇄{face(s.swapIn, 28)}</>}
             {sk?.choices && (
-              <button className="qc-pick" aria-label={`${sk.name} の選択を変える`} onClick={() => onEditChoice(s.actor, s.slot, i)}>
-                {sk.choices[s.pick ?? sk.defaultPick ?? 0]?.label}
+              <button className="qc-pick" aria-label={`${sk.name} の選択を変える`} data-tip={sk.choices[s.pick ?? sk.defaultPick ?? 0]?.label} onClick={() => onEditChoice(s.actor, s.slot, i)}>
+                <ChoiceMark choice={sk.choices[s.pick ?? sk.defaultPick ?? 0]} />
               </button>
             )}
             {optional && (

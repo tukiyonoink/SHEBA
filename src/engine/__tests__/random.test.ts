@@ -22,7 +22,7 @@ describe('ランダムに発生する効果', () => {
   it('確率の効果は、発動するにしたときだけ', () => expect(kinds({ '9p': 1 })).toEqual(['gainNp:1000', 'gainStar:10']))
   it('選べるものの一覧', () => {
     const c = randomChoices(skill.functions, 1)
-    expect(c.sets).toEqual([{ value: 2, label: 'NP増加20%' }])
+    expect(c.sets).toEqual([{ value: 2, label: 'NP増加20%', icons: [601] }])
     expect(c.chance).toBe(true)
   })
 })

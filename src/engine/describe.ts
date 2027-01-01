@@ -310,9 +310,14 @@ function levelRows(detail: string, entries: Entry[], count: number): LevelRow[] 
   return [...new Map(rows.map((r) => [`${r.label}:${r.values.join()}`, r])).values()]
 }
 
+/** 説明に出さない状態の効果（スキル ID → その状態の特性）。玉兎の〔月下〕 */
+const HIDDEN_STATE: Record<number, number> = { 2536550: 3121 }
+/** 画面の説明に出す効果 */
+export const shownFunctions = (skill: NiceSkill) => skill.functions.filter((f) => !f.functvals?.some((t) => t.id === HIDDEN_STATE[skill.id]))
+
 /** スキルの効果（対象で分かれる分も含む） */
 const entriesOf = (skill: NiceSkill, levels: (f: NiceFunction) => Svals): Entry[] => [
-  ...skill.functions.map((f) => ({ f, levels: levels(f) })),
+  ...shownFunctions(skill).map((f) => ({ f, levels: levels(f) })),
   ...(skill.branches ?? []).flatMap((b, i) => b.functions.map((f) => ({ f, levels: levels(f), ...(b.when === 'always' ? {} : { group: `branch${i}` }) }))),
 ]
 
@@ -348,7 +353,8 @@ const FORM_SECTION: Record<number, string> = {
   // ジキル＆ハイド
   2694801: 'ジキル',
   2694851: 'ハイド',
-  // 玉兎の宝具（日輪＝単体、月下＝全体）
+  // 玉兎は開始時の〔日輪〕の段落だけを出す（月下の宝具は切り替えた後の別の ID）
+  2536550: '日輪',
   2301101: '日輪',
   2301198: '月下',
 }
@@ -359,7 +365,7 @@ export function formDetail(detail: string, id: number): string {
   if (!word) return detail
   const parts = detail.split(/(【[^】]*(?:姿の時|ジキル時|ハイド時|状態時)】)/)
   const at = parts.findIndex((p, i) => i % 2 === 1 && p.includes(word))
-  return at < 0 ? detail : `${parts[0]}${parts[at + 1]}`.trim()
+  return at < 0 ? detail : `${parts[0].replace('【状態によって効果が変化】', '')}${parts[at + 1]}`.trim()
 }
 
 /** スキルの説明チップ。値と CT は設定しているレベルのもの（0 = 未開放はレベル 1 の値） */

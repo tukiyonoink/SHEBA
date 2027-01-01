@@ -2,7 +2,7 @@
 // データ生成スクリプト（node）からも読むので、型以外の依存は増やさない。
 import type { NiceFunction, NiceServant, NiceSkill, NiceNP } from './atlasTypes'
 import { SKILL_FORMS } from './skillForms.ts'
-import { amountOf, forPlayer, npRangeText, skillRangeText } from '../engine/describe.ts'
+import { amountOf, forPlayer, npRangeText, shownFunctions, skillRangeText } from '../engine/describe.ts'
 
 /** 効果の対象（絞り込みの「対象範囲」） */
 export type EffectTarget = 'party' | 'others' | 'one' | 'self' | 'enemyAll' | 'enemy'
@@ -59,27 +59,20 @@ const COLOR_UP = ['バスター性能アップ', 'クイック性能アップ', 
 /** 系統のアイコン（ゲームの汎用スキルアイコンの番号） */
 const CATEGORY_ICON: Record<string, number> = {
   '攻撃力': 300,
-  'Bバフ': 306,
-  'Aバフ': 305,
-  'Qバフ': 304,
-  '複合色バフ': 315,
+  'カード': 315,
   'EXバフ': 300,
   'カード耐性': 506,
-  '宝具威力': 302,
+  '宝具': 302,
   'クリ威力': 303,
   '特攻': 301,
   '与ダメ上昇': 326,
   'スリップ': 510,
-  'NPチャージ': 601,
-  'NP獲得量': 602,
-  'OC増加': 313,
-  'CT短縮': 609,
+  'NP': 601,
+  'OC': 313,
+  'CT': 609,
   'Hit数増加': 323,
-  'スター獲得': 603,
-  'スター集中': 311,
-  'スター発生': 604,
-  '必中/無敵貫通': 312,
-  '防御無視/ダメカ貫通': 334,
+  'スター': 603,
+  '貫通': 312,
   '防御力/ダメカ': 400,
   '無敵/回避/対粛正': 402,
   'ガッツ': 404,
@@ -112,27 +105,20 @@ const CATEGORY_ICON: Record<string, number> = {
 
 export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('攻撃力', '攻撃力アップ', '防御力ダウン'),
-  cat('Bバフ', 'バスター性能アップ', 'バスター耐性ダウン'),
-  cat('Aバフ', 'アーツ性能アップ', 'アーツ耐性ダウン'),
-  cat('Qバフ', 'クイック性能アップ', 'クイック耐性ダウン'),
-  { label: '複合色バフ', keys: COLOR_UP, multiColor: true },
+  cat('カード', ...COLOR_UP, 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
   cat('EXバフ', 'EX性能アップ'),
   cat('カード耐性', 'バスター耐性ダウン', 'アーツ耐性ダウン', 'クイック耐性ダウン'),
-  cat('宝具威力', '宝具威力アップ', '宝具威力アップブースト'),
+  cat('宝具', '宝具威力アップ', '宝具威力アップブースト'),
   cat('クリ威力', 'クリ威力アップ'),
   { label: '特攻', keys: [], prefixes: [SPECIAL_NP, SPECIAL_BUFF] },
   cat('与ダメ上昇', 'ダメージプラス'),
   cat('スリップ', '毒', '蝕毒', '呪い', '呪厄', 'やけど', '延焼'),
-  cat('NPチャージ', 'NPチャージ', '毎ターンNP獲得'),
-  cat('NP獲得量', 'NP獲得量アップ', '被ダメNP獲得量アップ'),
-  cat('OC増加', 'OC増加'),
-  cat('CT短縮', 'スキルCT短縮'),
+  cat('NP', 'NPチャージ', '毎ターンNP獲得', 'NP獲得量アップ', '被ダメNP獲得量アップ'),
+  cat('OC', 'OC増加'),
+  cat('CT', 'スキルCT短縮'),
   cat('Hit数増加', 'ヒット数増加'),
-  cat('スター獲得', 'スター獲得', '毎ターンスター獲得'),
-  cat('スター集中', 'スター集中度アップ', 'スター集中度ダウン'),
-  cat('スター発生', 'スター発生率アップ'),
-  cat('必中/無敵貫通', '必中', '無敵貫通'),
-  cat('防御無視/ダメカ貫通', '防御無視付与', '防御無視攻撃', 'ダメカ貫通'),
+  cat('スター', 'スター獲得', '毎ターンスター獲得', 'スター集中度アップ', 'スター集中度ダウン', 'スター発生率アップ'),
+  cat('貫通', '必中', '無敵貫通', '防御無視付与', '防御無視攻撃', 'ダメカ貫通'),
   cat('防御力/ダメカ', '防御力アップ', '特防', 'ダメージカット', '宝具攻撃耐性アップ', '攻撃力ダウン', '宝具威力ダウン'),
   cat('無敵/回避/対粛正', '無敵', '回避', '対粛正防御'),
   cat('ガッツ', 'ガッツ'),
@@ -163,14 +149,42 @@ export const EFFECT_CATEGORIES: EffectCategory[] = ([
   cat('デメリット', 'デメリット'),
 ] as Omit<EffectCategory, 'icon'>[]).map((c) => ({ ...c, icon: CATEGORY_ICON[c.label] }))
 
+/** 系統より細かいアイコンを持つ効果 */
+const KEY_ICON: Record<string, number> = {
+  'バスター性能アップ': 306,
+  'アーツ性能アップ': 305,
+  'クイック性能アップ': 304,
+  'NP獲得量アップ': 602,
+  '被ダメNP獲得量アップ': 602,
+  'スター集中度アップ': 311,
+  'スター発生率アップ': 604,
+  '防御無視付与': 334,
+  '防御無視攻撃': 334,
+  'ダメカ貫通': 334,
+}
+/** 効果を表すアイコンの番号 */
+export const keyIcon = (key: string): number | undefined => KEY_ICON[key] ?? EFFECT_CATEGORIES.find((c) => c.keys.includes(key))?.icon
+/** 画面に直接出すアイコン（同梱する分） */
+export const EFFECT_ICONS = [...new Set([...EFFECT_CATEGORIES.map((c) => c.icon), ...Object.values(KEY_ICON)])]
+
+/** 複合色（1 つのスキル・宝具で 2 色以上の性能を上げるもの）だけに絞る系統 */
+export const MULTI_COLOR: EffectCategory = { label: 'カード', icon: 315, keys: COLOR_UP, multiColor: true }
+
+/** 効果の並びを表すアイコン。状態を消すだけの内部の効果は除く */
+export function effectIcons(functions: NiceFunction[]): number[] {
+  const icons = functions
+    .filter((f) => forPlayer(f) && !(f.funcType === 'subState' && f.svals[0]?.ForceSubState))
+    .flatMap((f) => effectKeys(f, new Map()).map(keyIcon))
+  return [...new Set(icons.filter((x): x is number => x !== undefined))]
+}
+
 /** 系統の大分け（検索タブの見出し） */
 export const CATEGORY_GROUPS: [string, string[]][] = [
-  ['攻撃系', ['攻撃力', 'Bバフ', 'Aバフ', 'Qバフ', '複合色バフ', 'EXバフ', '宝具威力', 'クリ威力', '特攻', '与ダメ上昇', 'OC増加', 'Hit数増加', '必中/無敵貫通', '防御無視/ダメカ貫通']],
-  ['NP・スター・CT系', ['NPチャージ', 'NP獲得量', 'スター獲得', 'スター発生', 'スター集中', 'CT短縮']],
+  ['攻撃系', ['攻撃力', 'カード', '宝具', '特攻', 'クリ威力', 'EXバフ', 'OC', 'NP', 'スター', 'CT', '貫通']],
   ['防御・回復系', ['防御力/ダメカ', '無敵/回避/対粛正', 'ガッツ', 'タゲ集中', 'HP回復', 'クリデバフ']],
   ['耐性・解除系', ['弱体解除', '弱体無効/耐性', '強化解除耐性', '即死無効/耐性']],
   ['妨害系（敵への効果）', ['カード耐性', '強化解除', '強化無効', '弱体ダウン', 'スキル封印', 'チャー減/宝具封印', '行動不能', '精神異常', 'スリップ', '即死付与/成功率']],
-  ['その他', ['相性変更', '強化成功率', 'カード操作', 'フィールドセット', 'フィールド発動', '特性付与', '効果延長', 'マスター強化', '自爆', 'デメリット']],
+  ['その他', ['与ダメ上昇', 'Hit数増加', '相性変更', '強化成功率', 'カード操作', 'フィールドセット', 'フィールド発動', '特性付与', '効果延長', 'マスター強化', '自爆', 'デメリット']],
 ]
 
 /** 系統に当てはまる効果（当てはまらなければ空） */
@@ -358,11 +372,14 @@ function latest(skills: NiceSkill[], svtId: number): NiceSkill[] {
 
 const NP_CARD: Record<string, 'arts' | 'buster' | 'quick'> = { '1': 'arts', '2': 'buster', '3': 'quick' }
 
+/** 戦闘中に切り替えた後の宝具（索引には開始時のものを出す）。玉兎の〔月下〕 */
+const LATER_NPS = new Set([2301198])
+
 /** 宝具：番号とカードの組ごとに強化後の 1 つ。同じ名前・カードはまとめる */
 function latestNps(list: NiceNP[]): NiceNP[] {
   const by = new Map<string, NiceNP>()
   for (const np of [...list].sort((a, b) => a.priority - b.priority || a.id - b.id))
-    if (NP_CARD[np.card] && !np.name.includes('？？？')) by.set(`${np.card}:${np.name}`, np)
+    if (NP_CARD[np.card] && !np.name.includes('？？？') && !LATER_NPS.has(np.id)) by.set(`${np.card}:${np.name}`, np)
   return [...by.values()]
 }
 
@@ -391,7 +408,7 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
       const seen = new Set<string>()
       const e: EffectRow['e'] = []
       // 対象で分かれる効果（branches）も含める
-      for (const f of [...x.functions, ...('branches' in x ? (x.branches ?? []).flatMap((b) => b.functions) : [])]) {
+      for (const f of ['coolDown' in x ? shownFunctions(x) : x.functions, 'branches' in x ? (x.branches ?? []).flatMap((b) => b.functions) : []].flat()) {
         // 敵が使うときの効果は除く
         if (!forPlayer(f)) continue
         const turn = f.svals[0]?.Turn

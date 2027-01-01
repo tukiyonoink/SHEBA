@@ -1,4 +1,5 @@
 // スキルの対象・効果の選択。騎の画像の上に重ねて出し、外を押すとやめる。
+import { ChoiceMark } from './ChoiceMark'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { QcMember, QcSkill } from '../../calc/questCalc'
 import type { SkillSpec } from '../../engine/types'
@@ -66,7 +67,7 @@ export function SkillChooser({
         <div className="qc-row">
           {skill?.choices?.map((c, k) => (
             <button key={k} onClick={() => onChoice(k)}>
-              {c.label}
+              {!!c.icons?.length && <ChoiceMark choice={c} />} {c.label}
             </button>
           ))}
         </div>

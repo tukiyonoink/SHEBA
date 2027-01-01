@@ -1,3 +1,4 @@
+import { effectIcons } from '../../data/effectIndex'
 import type { NiceFunction, SVal } from '../../data/atlasTypes'
 import { buffValue, forPlayer } from '../describe'
 import { MAGIC_BULLET, type BuffEffect, type CardType, type Condition, type Effect, type RelationOverride, type TargetKind } from '../types'
@@ -501,8 +502,9 @@ function setValue(f: NiceFunction, sval: SVal): string {
 }
 /** その「スキルや宝具」でランダムに発生する効果。sets は候補から 1 つ選ぶ型、chance は確率型があるか */
 
-export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string }[]; chance: boolean}  {
+export function randomChoices(functions: NiceFunction[], level: number): { sets: { value: number; label: string; icons: number[] }[]; chance: boolean } {
   const sets = new Map<number, Set<string>>()
+  const own = new Map<number, NiceFunction[]>()
   let chance = false
   for (const f of functions) {
     const sval = pickSval(f.svals, level - 1)
@@ -514,10 +516,11 @@ export function randomChoices(functions: NiceFunction[], level: number): { sets:
       const value = setValue(f, sval)
       const label = name && value ? `${name}${value}` : name
       if (!sets.has(act)) sets.set(act, new Set())
+      own.set(act, [...(own.get(act) ?? []), f])
       if (label) sets.get(act)!.add(enemy && f.buffs[0] ? `敵の${label}` : label)
     } else if (isChance(f, sval) && functionToEffects(f, { ...sval, Rate: 1000 }).some((e) => e.kind === 'gainStar' || isRelevantEffect(e))) chance = true
   }
-  return { sets: [...sets].sort((a, b) => a[0] - b[0]).map(([value, names]) => ({ value, label: [...names].join('・') || `候補 ${value}` })), chance }
+  return { sets: [...sets].sort((a, b) => a[0] - b[0]).map(([value, names]) => ({ value, label: [...names].join('・') || `候補 ${value}`, icons: effectIcons(own.get(value) ?? []) })), chance }
 }
 /**
  * スキル・宝具の効果の並びを、プレイヤーが使うときの Effect にする（敵が使うとき専用の効果は除く）。

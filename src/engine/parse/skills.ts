@@ -1,3 +1,4 @@
+import { effectIcons } from '../../data/effectIndex'
 import type { NiceFunction, NiceServant, NiceSkill } from '../../data/atlasTypes'
 import { forPlayer, skillTip } from '../describe'
 import { SKILL_FORMS } from '../../data/skillForms'
@@ -30,7 +31,7 @@ function randomAsChoice(skill: NiceSkill, level: number, picks?: RandomPicks): {
   const chosen = sets.findIndex((s) => s.value === (picks?.[`${skill.id}`] || Number(usual)))
   return {
     skill: { ...skill, functions: tag(skill.functions) },
-    choices: [...sets.map((s) => ({ label: s.label })), { label: 'スキップ' }],
+    choices: [...sets.map((s) => ({ label: s.label, icons: s.icons })), { label: 'スキップ' }],
     defaultPick: chosen < 0 ? sets.length : chosen,
   }
 }
@@ -155,7 +156,7 @@ export function skillChoices(skill: NiceSkill, effects: Effect[]): SkillSpec['ch
     const own = skill.functions.filter((f) => forPlayer(f) && act(f) === i)
     const stars = own.find((f) => f.funcType === 'lossStar')?.svals[0]?.Value
     const label = names[i] || [...new Set(own.map((f) => f.buffs[0]?.name).filter(Boolean))].join('・') || (own.length ? `効果 ${i + 1}` : '通常')
-    return { label, ...(stars ? { needStars: stars } : {}) }
+    return { label, icons: effectIcons(own), ...(stars ? { needStars: stars } : {}) }
   })
 }
 export function toSkillSpec(owner: 'svt' | 'mc', slot: number, original: NiceSkill, level: number, picks?: RandomPicks): SkillSpec {

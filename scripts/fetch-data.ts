@@ -4,7 +4,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
-import { buildEffectIndex, EFFECT_CATEGORIES } from '../src/data/effectIndex.ts'
+import { buildEffectIndex, EFFECT_ICONS } from '../src/data/effectIndex.ts'
 import { buildFaceRefs, assetStore, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
 import type {
   BasicServant,
@@ -394,7 +394,7 @@ async function main() {
     }),
   )
   // 画面のコードに URL を直接書いている画像
-  const fixed = [...Object.values(CLASS_ICON_ID).map(classIconUrl), ...EFFECT_CATEGORIES.map((c) => skillIconUrl(c.icon)), ATK_FOU_IMAGE]
+  const fixed = [...Object.values(CLASS_ICON_ID).map(classIconUrl), ...EFFECT_ICONS.map(skillIconUrl), ATK_FOU_IMAGE]
   await Promise.all(fixed.map((url) => images.asset(url)))
   total += await save('items.json', items)
   const quests = await questInfo(wars, freeWars, eventWars, items, localFace)

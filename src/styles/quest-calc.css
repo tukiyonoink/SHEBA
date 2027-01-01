@@ -41,6 +41,7 @@
 .qc-choose { position: absolute; top: 0; left: 0; right: 0; z-index: 20; border: 1px solid var(--accent); border-radius: 8px; padding: 6px; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
 .qc-np-kind { font-size: 0.7em; margin-right: 2px; }
 .qc-step .qc-pick { font-size: 0.75rem; }
+.choice-mark { display: inline-flex; gap: 1px; vertical-align: middle; }
 .qc-code { border-radius: 4px; }
 .qc-card { position: relative; }
 .qc-code-mini { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 3px; pointer-events: none; }

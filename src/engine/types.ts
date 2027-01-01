@@ -257,7 +257,7 @@ export interface SkillSpec {
   /** アペンド 5（スキル再装填）の対象：1 回だけ CT が短くなる */
   reload?: boolean
   /** 選択式のスキルの選択肢。needStars = その選択肢を選ぶのに使うスター */
-  choices?: { label: string; needStars?: number }[]
+  choices?: { label: string; needStars?: number; icons?: number[] }[]
   /** 指定が無いときに選ぶ番号 */
   defaultPick?: number
   /** 選択肢が、ランダムに決まる効果（出目など）のどれが出たか */

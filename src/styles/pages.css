@@ -55,7 +55,7 @@ summary.effect-head { cursor: pointer; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
 /* 検索タブ：系統の表（アイコンと名前の 5 列） */
-.cat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.cat-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .cat-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 1px; min-height: 62px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--accent); font-size: 0.68rem; font-weight: bold; line-height: 1.2; }
 .cat-btn img, .cat-btn .cat-noicon { width: 30px; height: 30px; }
 .cat-btn.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
@@ -63,6 +63,7 @@ summary.effect-head { cursor: pointer; }
 .effect-total ul { margin: 2px 0 0; padding: 0; list-style: none; text-align: left; }
 .effect-text { margin-top: 2px; white-space: pre-line; }
 .cat-group { margin: 10px 0 4px; font-size: 0.85rem; text-align: left; }
+.cat-more { display: block; width: 100%; margin-top: 10px; text-align: left; font-weight: bold; }
 .sum-box { margin-top: 14px; border-top: 1px solid var(--line); }
 
 /* クラススコア */
