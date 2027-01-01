@@ -1,9 +1,10 @@
 // 検索タブ：系統を選ぶと、詳細絞り込みと、その効果を持つサーヴァント（数値つき）が下に出る。
 import { useMemo, useState } from 'react'
-import { getEffectIndex, REGION } from '../../data/atlas'
-import { EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL, type EffectRow, type EffectTarget } from '../../data/effectIndex'
+import { skillIconUrl } from '../../data/assets'
+import { getEffectIndex } from '../../data/atlas'
+import { buffTotals, EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL, type EffectRow, type EffectTarget } from '../../data/effectIndex'
 import type { AppState } from '../../state/store'
-import { CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
+import { AssetImg, CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
 import { ClassIcon, FilterChips } from './ServantGrid'
 
 const keyLabel = (key: string) =>
@@ -13,7 +14,6 @@ const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
 const RANGE_LABEL = { all: '全体', one: '単体', support: '補助' } as const
 const PAGE = 60
-const iconUrl = (n: number) => `https://static.atlasacademy.io/${REGION}/SkillIcons/skill_${String(n).padStart(5, '0')}.png`
 
 export function EffectTab({ state }: { state: AppState }) {
   const index = useAsync(getEffectIndex, [])
@@ -33,6 +33,8 @@ export function EffectTab({ state }: { state: AppState }) {
   const [ranges, setRanges] = useState<string[]>([])
   const [ownedOnly, setOwnedOnly] = useState(false)
   const [limit, setLimit] = useState(PAGE)
+  /** 累計が多い順に並べる（既定はレア度順） */
+  const [byTotal, setByTotal] = useState(false)
 
   const category = EFFECT_CATEGORIES.find((c) => c.label === catLabel)
   // 持つサーヴァントがいない系統は押せない（宝具だけの系統はアイコンが無いので、アイコンの有無では決めない）
@@ -65,10 +67,11 @@ export function EffectTab({ state }: { state: AppState }) {
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
-        return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k) }]
+        const totals = buffTotals(m.map((x) => ({ k: x.row.k, e: x.hit }))).sort((x, y) => subKeys.indexOf(x.key) - subKeys.indexOf(y.key))
+        return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k), totals, score: totals.reduce((sum, t) => sum + t.value, 0) }]
       })
-      .sort((x, y) => y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
-  }, [index.data, byId, category, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned])
+      .sort((x, y) => (byTotal ? y.score - x.score : 0) || y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
+  }, [index.data, byId, category, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, byTotal, subKeys])
 
   const choose = (label: string) => {
     setLimit(PAGE)
@@ -98,7 +101,7 @@ export function EffectTab({ state }: { state: AppState }) {
         <div className="cat-grid">
           {EFFECT_CATEGORIES.map((c) => (
             <button key={c.label} className={`cat-btn ${catLabel === c.label ? 'on' : ''}`} aria-pressed={catLabel === c.label} disabled={!!index.data && !present.has(c.label)} onClick={() => choose(c.label)}>
-              <img src={iconUrl(c.icon)} alt="" loading="lazy" />
+              <AssetImg src={skillIconUrl(c.icon)} alt="" loading="lazy" />
               {c.label}
             </button>
           ))}
@@ -139,6 +142,17 @@ export function EffectTab({ state }: { state: AppState }) {
 
           <Section title={`${category.label}：サーヴァント（${results.length}）`}>
             {results.length === 0 && !index.loading && <p className="muted">該当するサーヴァントがいません。</p>}
+            {results.some((r) => r.totals.length > 0) && (
+              <>
+                <label>
+                  <input type="checkbox" checked={byTotal} onChange={(e) => setByTotal(e.target.checked)} />
+                  累計が多い順に並べる
+                </label>
+                <p className="muted">
+                  <small>累計は、絞り込みに合うスキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。</small>
+                </p>
+              </>
+            )}
             <table className="effect-result">
               <thead>
                 <tr>
@@ -147,7 +161,7 @@ export function EffectTab({ state }: { state: AppState }) {
                 </tr>
               </thead>
               <tbody>
-                {results.slice(0, limit).map(({ b, rows }) => (
+                {results.slice(0, limit).map(({ b, rows, totals }) => (
                   <tr key={b.id}>
                     <td className="effect-svt">
                       <Face src={b.face} size={52} />
@@ -159,6 +173,19 @@ export function EffectTab({ state }: { state: AppState }) {
                         ★{b.rarity}
                         {owned.has(b.id) ? '・所持' : ''}
                       </small>
+                      {totals.length > 0 && (
+                        <ul className="effect-total">
+                          {totals.map((t) => (
+                            <li key={t.key + t.unit}>
+                              <small className="muted">累計</small> {keyLabel(t.key)}{' '}
+                              <strong>
+                                {t.value}
+                                {t.unit}
+                              </strong>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </td>
                     <td>
                       {rows.map(({ row: r, hit }, i) => (

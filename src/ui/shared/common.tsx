@@ -1,3 +1,5 @@
+import type { ImgHTMLAttributes } from 'react'
+import { bundledAsset } from '../../data/assets'
 import { useEffect, useState, type ReactNode } from 'react'
 import { getBasicServants } from '../../data/atlas'
 
@@ -116,5 +118,18 @@ export function Section({ title, children, actions }: { title: string; children:
       </div>
       {children}
     </section>
+  )
+}
+
+/** サイトに同梱した画像を出す。無いとき（開発中など）は元の URL を読む */
+export function AssetImg({ src, ...props }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
+  return (
+    <img
+      {...props}
+      src={bundledAsset(src)}
+      onError={(e) => {
+        if (e.currentTarget.getAttribute('src') !== src) e.currentTarget.src = src
+      }}
+    />
   )
 }

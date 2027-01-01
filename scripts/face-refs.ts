@@ -2,7 +2,7 @@
 // 画像は .cache/faces/ に保存して再利用する（CI でもキャッシュする）。
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
 import type { NiceEquip, NiceServant } from '../src/data/atlasTypes.ts'
@@ -138,51 +138,66 @@ export async function writeIcons(sources: FaceSource[], dir: string, size = 96):
 }
 
 /**
- * 画面に出す顔アイコンをサイトに同梱する（`${outDir}/face/`）。返す関数は URL をサイト内の相対パスに差し替える。
- * サーヴァントの顔（Faces）は不透明なので JPEG に、敵の顔（Enemys）は透過があるので PNG のままにする。
- * 取れない画像は元の URL のまま
+ * 画面に出す画像をサイトに同梱する。返す関数は URL をサイト内の相対パスに差し替える（取れない画像は元の URL のまま）。
+ * サーヴァントの顔（Faces）は不透明なので JPEG にして `face/` へ、敵の顔（Enemys）は透過があるので PNG のまま `face/` へ、
+ * ほかのアイコンやバナーは Atlas と同じ並びで `asset/` へ置く
  */
-export function faceStore(outDir: string) {
+export function assetStore(outDir: string) {
   const done = new Map<string, Promise<string>>()
   const stats = { count: 0, bytes: 0 }
   // 同時に取りに行く数を抑える
   let active = 0
   const waiting: (() => void)[] = []
-  const save = async (url: string, name: string, enemy: boolean) => {
+  const save = async (url: string, out: string, jpg: boolean) => {
     while (active >= 16) await new Promise<void>((r) => waiting.push(r))
     active++
     try {
       await mkdir(CACHE, { recursive: true })
-      await mkdir(join(outDir, 'face'), { recursive: true })
+      await mkdir(dirname(join(outDir, out)), { recursive: true })
+      // キャッシュの名前は、顔は今までどおりファイル名、ほかはパス全体
+      const name = out.startsWith('face/') ? out.slice(5).replace(/\.(jpg|png)$/, '') : out.replace(/\.png$/, '').replaceAll('/', '_')
       const file = join(CACHE, `${name}.png`)
       if (!existsSync(file)) await download(url, file)
       let data = await readFile(file)
-      if (!enemy) {
+      if (jpg) {
         const png = PNG.sync.read(data)
         data = jpeg.encode({ width: png.width, height: png.width, data: resize(png, png.width) }, 85).data
       }
-      const out = `${name}.${enemy ? 'png' : 'jpg'}`
-      await writeFile(join(outDir, 'face', out), data)
+      await writeFile(join(outDir, out), data)
       stats.count++
       stats.bytes += data.length
-      return `data/JP/face/${out}`
+      return `data/JP/${out}`
     } catch (e) {
-      console.warn(`face ${url}: ${e}`)
+      console.warn(`asset ${url}: ${e}`)
       return url
     } finally {
       active--
       waiting.shift()?.()
     }
   }
-  const local = (url: string): Promise<string> => {
-    const m = url.match(/\/(Faces|Enemys)\/([^/]+)\.png$/)
-    if (!m) return Promise.resolve(url)
-    const enemy = m[1] === 'Enemys'
-    // 名前が重ならないように分ける
-    const name = enemy ? `enemy_${m[2]}` : m[2]
-    let p = done.get(name)
-    if (!p) done.set(name, (p = save(url, name, enemy)))
+  const once = (url: string, out: string, jpg = false) => {
+    let p = done.get(out)
+    if (!p) done.set(out, (p = save(url, out, jpg)))
     return p
   }
-  return { local, stats }
+  /** 顔アイコン。顔でない URL はそのまま返す */
+  const face = (url: string): Promise<string> => {
+    const m = url.match(/\/(Faces|Enemys)\/([^/]+)\.png$/)
+    if (!m) return Promise.resolve(url)
+    // 名前が重ならないように分ける
+    return m[1] === 'Enemys' ? once(url, `face/enemy_${m[2]}.png`) : once(url, `face/${m[2]}.jpg`, true)
+  }
+  /** 加工せずに置く画像 */
+  const asset = (url: string): Promise<string> => {
+    const m = url.match(/^https:\/\/static\.atlasacademy\.io\/JP\/(.+\.png)$/)
+    return m ? once(url, `asset/${m[1]}`) : Promise.resolve(url)
+  }
+  /** JSON の中のスキル・クラス・報酬などのアイコンをまとめて差し替える */
+  const icons = async (json: string): Promise<string> => {
+    const re = /https:\/\/static\.atlasacademy\.io\/JP\/(?:SkillIcons|BuffIcons|ClassIcons|ClassBoard|Items)\/[^"]+?\.png/g
+    const found = [...new Set(json.match(re) ?? [])]
+    const local = new Map(await Promise.all(found.map(async (u) => [u, await asset(u)] as const)))
+    return json.replace(re, (u) => local.get(u)!)
+  }
+  return { face, asset, icons, stats }
 }

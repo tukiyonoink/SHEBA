@@ -44,7 +44,7 @@ export type { DropItem, QuestInfo, GrandWar, CommandCodeSummary, ClassBoardSumma
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 39
+const CACHE_VERSION = 40
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'

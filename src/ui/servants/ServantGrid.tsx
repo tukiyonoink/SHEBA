@@ -1,35 +1,17 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { CLASS_ICON_ID, classIconUrl } from '../../data/assets'
 import type { BasicServant } from '../../data/atlasTypes'
 import { useKept } from '../shared/useKept'
-import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
-
-/** クラスアイコン（Atlas の金枠アイコン）の ID */
-export const CLASS_ICON_ID: Record<string, number> = {
-  saber: 1,
-  archer: 2,
-  lancer: 3,
-  rider: 4,
-  caster: 5,
-  assassin: 6,
-  berserker: 7,
-  shielder: 8,
-  ruler: 9,
-  alterEgo: 10,
-  avenger: 11,
-  moonCancer: 23,
-  foreigner: 25,
-  pretender: 28,
-  beast: 33,
-}
+import { AssetImg, ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
 
 export function ClassIcon({ className, size = 28 }: { className: string; size?: number }) {
   const id = CLASS_ICON_ID[className]
   const label = CLASS_LABEL[className] ?? 'その他'
   if (!id) return <span className="class-text">{label}</span>
   return (
-    <img
+    <AssetImg
       className="class-icon"
-      src={`https://static.atlasacademy.io/JP/ClassIcons/class3_${id}.png`}
+      src={classIconUrl(id)}
       width={size}
       height={size}
       alt={label}

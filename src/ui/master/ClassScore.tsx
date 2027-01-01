@@ -5,7 +5,8 @@ import { getClassBoards, type ClassBoardSummary } from '../../data/atlas'
 import { buffValue } from '../../engine/describe'
 import type { AppState } from '../../state/store'
 import { Section, useAsync } from '../shared/common'
-import { CLASS_ICON_ID, ClassIcon } from '../servants/ServantGrid'
+import { CLASS_ICON_ID } from '../../data/assets'
+import { ClassIcon } from '../servants/ServantGrid'
 
 /** 項目の並び順（ここに無い名前は後ろに付ける） */
 const ITEM_ORDER = [

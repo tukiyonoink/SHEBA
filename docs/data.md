@@ -8,6 +8,7 @@
   - サーヴァントの `pool`（普通の召喚＝恒常・フレポで出る。ストーリー限定は除く）は Atlas に無いので、Chaldea のデータ（`data.chaldea.center` の `wiki.servants.*.json` の `obtains`）から付ける。取れなくても生成は続ける。
   - 敵の情報：メインストーリーのフリクエ（章の ID < 1000 の `free_quest_wars`。画面の既定の＝最後の進行度）と奏章（フリクエ・高難易度などの `free` / `event`）は `quests/<クエストID>_<進行度>.json` に同梱する。`getQuestPhase` は同梱を先に読み、無ければ API。整形は `slim.ts` の `slimQuestPhase`。
   - 奏章のクエスト一覧は `wars/<章ID>.json` に控えを同梱する。`getWarQuests` は API を先に読み、失敗したときだけ控えを使う。
+  - アイコンとバナー：生成する JSON の中のスキル・クラス・クラススコア・報酬のアイコンと、メインストーリーの章（ID < 1000）のバナーは `asset/` に Atlas と同じ並びで置き、URL を `data/JP/asset/…` に差し替える（`face-refs.ts` の `assetStore`）。報酬の礼装は `ce/` を使い回す。画面のコードに直接書く画像（クラス・検索の系統・ATK フォウ）は `src/data/assets.ts` にまとめ、`AssetImg`（同梱版が無ければ元の URL）で出す。イベント・冠位戴冠戦のバナー、地点の画像、コマンドコード、マスター礼装の絵は同梱しない。
   - ほかのクエストと章の一覧は実行時に API から取得し、IndexedDB にキャッシュする。
   - 顔アイコン：サーヴァントの全再臨・霊衣（128px の JPEG）と、同梱するクエストの敵（透過があるので PNG のまま）を `face/` に置く（`face-refs.ts` の `faceStore`）。生成する JSON の URL はサイト内の相対パス `data/JP/face/…` に差し替える。`skillForms.ts` の顔は読み込み時に差し替える（`localizeFormFaces`）。Atlas に画像が無いもの（敵の一部）は元の URL のまま。
 - `src/data/`

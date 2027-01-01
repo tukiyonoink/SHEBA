@@ -402,3 +402,36 @@ export function buildEffectIndex(servants: NiceServant[]): EffectRow[] {
   }
   return rows
 }
+
+export interface BuffTotal {
+  key: string
+  value: number
+  /** '%' '個' など。単位の無い値（ダメージプラスなど）は空 */
+  unit: string
+}
+
+/**
+ * 累計：1 騎の効果の値を分類ごとに合計する。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
+ * 段階で変わる値は最初の値（宝具 Lv1・OC1）。値の無い効果と確率だけのもの、特攻宝具（値が威力の倍率）、味方にかかるダウンは数えない
+ */
+export function buffTotals(rows: { k: EffectRow['k']; e: EffectRow['e'] }[]): BuffTotal[] {
+  const total = new Map<string, BuffTotal>()
+  const npMax = new Map<string, BuffTotal>()
+  const add = (to: Map<string, BuffTotal>, t: BuffTotal) => {
+    const id = `${t.key}\n${t.unit}`
+    const cur = to.get(id)
+    to.set(id, cur ? { ...cur, value: Math.round((cur.value + t.value) * 100) / 100 } : t)
+  }
+  for (const row of rows) {
+    const own = new Map<string, BuffTotal>()
+    for (const [key, target, , text] of row.e) {
+      // 味方にかかる「〜ダウン」はデメリットなので足さない
+      if (key.endsWith('ダウン') && target && !target.startsWith('enemy')) continue
+      const m = /^(?:OC )?(\d+(?:\.\d+)?)(?:\/[\d.]+)*(%|個|段階|ターン)?/.exec(text)
+      if (m && !key.startsWith(SPECIAL_NP)) add(row.k === 1 ? own : total, { key, value: Number(m[1]), unit: m[2] ?? '' })
+    }
+    for (const [id, t] of own) if (!(npMax.get(id)?.value! >= t.value)) npMax.set(id, t)
+  }
+  for (const t of npMax.values()) add(total, t)
+  return [...total.values()]
+}

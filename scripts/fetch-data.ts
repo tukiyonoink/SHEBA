@@ -4,8 +4,8 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NiceWarFull } from '../src/data/slim.ts'
-import { buildEffectIndex } from '../src/data/effectIndex.ts'
-import { buildFaceRefs, faceStore, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
+import { buildEffectIndex, EFFECT_CATEGORIES } from '../src/data/effectIndex.ts'
+import { buildFaceRefs, assetStore, equipFaces, servantFaces, writeIcons } from './face-refs.ts'
 import type {
   BasicServant,
   NiceClassBoard,
@@ -40,6 +40,8 @@ import {
   slimWarQuests,
   slimServant,
 } from '../src/data/slim.ts'
+
+import { ATK_FOU_IMAGE, CLASS_ICON_ID, classIconUrl, skillIconUrl } from '../src/data/assets.ts'
 
 const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
@@ -233,9 +235,11 @@ async function questInfo(
   return { info: out, bytes }
 }
 
+const images = assetStore(OUT)
+
 async function save(name: string, data: unknown) {
   const file = join(OUT, name)
-  const json = JSON.stringify(data)
+  const json = await images.icons(JSON.stringify(data))
   await writeFile(file, json)
   return json.length
 }
@@ -255,7 +259,7 @@ async function main() {
   const { pool, fp } = await summonPool()
   const junrei = await junreiServants()
   console.log(`summon pool: ${pool.size} (フレポ ${fp.size}) / 巡霊の祝祭: ${junrei.size}`)
-  const { local: localFace, stats: faceStats } = faceStore(OUT)
+  const localFace = images.face
   const basicOut = playable.map((b) => slimBasicServant(b, niceById.get(b.id), pool.has(b.collectionNo), { fp: fp.has(b.collectionNo), junrei: junrei.has(b.id) }))
   await Promise.all(basicOut.map(async (b) => void (b.face = await localFace(b.face))))
   total += await save('basic_servant.json', basicOut)
@@ -336,6 +340,8 @@ async function main() {
   console.log('free quests…')
   const wars = await fetchJson<NiceWarFull[]>(`/export/${REGION}/nice_war.json`)
   const freeWars = slimFreeQuestWars(wars)
+  // メインストーリーの章（期間限定の章は ID 1000 以上）のバナーは同梱する
+  await Promise.all(freeWars.filter((w) => w.id < 1000).map(async (w) => void (w.banner &&= await images.asset(w.banner))))
   total += await save('free_quest_wars.json', freeWars)
   // 奏章の一覧は API から取るので、落ちているときの控えを同梱する
   await mkdir(join(OUT, 'wars'), { recursive: true })
@@ -351,11 +357,20 @@ async function main() {
     fetchJson<Parameters<typeof slimItems>[1]>(`/export/${REGION}/basic_svt.json`),
   ])
   const items = slimItems(niceItems, svts)
+  // 報酬の礼装は同梱済みの礼装アイコンを使い、種火・フォウなどの顔は顔アイコンにする
+  await Promise.all(
+    Object.entries(items).map(async ([id, item]) => {
+      item.icon = icons.ids.has(Number(id)) ? `data/JP/ce/${id}.jpg` : await localFace(item.icon)
+    }),
+  )
+  // 画面のコードに URL を直接書いている画像
+  const fixed = [...Object.values(CLASS_ICON_ID).map(classIconUrl), ...EFFECT_CATEGORIES.map((c) => skillIconUrl(c.icon)), ATK_FOU_IMAGE]
+  await Promise.all(fixed.map((url) => images.asset(url)))
   total += await save('items.json', items)
   const quests = await questInfo(wars, freeWars, eventWars, items, localFace)
   total += quests.bytes + (await save('quest_info.json', quests.info))
-  total += faceStats.bytes
-  console.log(`face icons: ${faceStats.count}（${(faceStats.bytes / 1e6).toFixed(1)} MB）`)
+  total += images.stats.bytes
+  console.log(`bundled images: ${images.stats.count}（${(images.stats.bytes / 1e6).toFixed(1)} MB）`)
 
   const meta = {
     region: REGION,

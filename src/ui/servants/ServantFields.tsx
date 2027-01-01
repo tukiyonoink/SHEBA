@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BasicServant, NiceSkill } from '../../data/atlasTypes'
+import { ATK_FOU_IMAGE } from '../../data/assets'
 import { getServant } from '../../data/atlas'
 import { formOf } from '../../data/skillForms'
 import { latestSkills } from '../../engine/parse/skills'
@@ -7,7 +8,7 @@ import { skillTip } from '../../engine/describe'
 import { GRAND_ATK, SPACE_ERESH_ID, type ServantEntry } from '../../state/store'
 import { FouInput } from '../shared/FouInput'
 import { npSecondsNote, npSecondsOf } from '../../data/npSeconds'
-import { CLASS_LABEL, Face, NumberInput, useAsync } from '../shared/common'
+import { CLASS_LABEL, Face, NumberInput, useAsync, AssetImg } from '../shared/common'
 import { appmediaSearchUrl } from '../shared/links'
 import { RandomSelect } from './RandomSelect'
 import { VariantSelect } from './VariantSelect'
@@ -19,7 +20,6 @@ import { ClassIcon } from './ServantGrid'
 const NATURAL_MAX_LEVEL: Record<number, number> = { 5: 90, 4: 80, 3: 70, 2: 65, 1: 60, 0: 65 }
 
 /** ATK フォウの画像（日輪のフォウくん） */
-const ATK_FOU_IMAGE = 'https://static.atlasacademy.io/JP/Faces/f_96704000.png'
 
 /** 0（未開放）は「-」で表す */
 const skillText = (v: number) => (v === 0 ? '-' : String(v))
@@ -232,7 +232,7 @@ export function ServantFields({
       {e.grand && otherGrand && <p className="error">グランドはクラス枠ごとに 1 騎です（{otherGrand} も指定されています）。</p>}
       <div className="svt-card-row">
         <span className={`field ${icons ? 'fou-box' : ''}`}>
-          {icons ? <img className="fou-img" src={ATK_FOU_IMAGE} alt="ATKフォウ" title="ATKフォウ" width={30} height={30} loading="lazy" /> : 'ATKフォウ'}
+          {icons ? <AssetImg className="fou-img" src={ATK_FOU_IMAGE} alt="ATKフォウ" title="ATKフォウ" width={30} height={30} loading="lazy" /> : 'ATKフォウ'}
           {icons ? <FouInput value={e.fou} onChange={(v) => onPatch({ fou: v })} /> : <NumberInput value={e.fou} min={0} max={3000} width={64} onChange={(v) => onPatch({ fou: v })} />}
         </span>
         {!icons && special}
