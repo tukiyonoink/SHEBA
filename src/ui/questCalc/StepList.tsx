@@ -68,7 +68,10 @@ export function StepList({
           <span key={k} className={t && framed ? `qc-hitbox ${color}` : undefined}>
             {t && (
               <>
-                <b>{t.damage.toLocaleString()}</b>
+                <b>
+                  {t.instant && <span className="qc-instant">即死</span>}
+                  {t.damage.toLocaleString()}
+                </b>
                 <small>
                   {t.stars > 0 && <span>★{starText(t.stars)}</span>}
                   {t.np > 0 && <span>NP{Math.floor(t.np / 10) / 10}%</span>}

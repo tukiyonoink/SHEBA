@@ -197,7 +197,7 @@ export interface CommandRecord {
   crit: boolean
   oc?: number
   /** stars・np は、その敵への攻撃で出たスターと、増えた NP（10000 = 100%） */
-  targets: { enemy: EnemyState; hp: number; damage: number; stars?: number; np?: number }[]
+  targets: { enemy: EnemyState; hp: number; damage: number; stars?: number; np?: number; instant?: boolean }[]
   /** このカードで出たスター（次のターンに配られる） */
   stars: number
   /** このカードで wave の敵が全員倒れた */

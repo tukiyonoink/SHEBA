@@ -144,6 +144,9 @@ export class Battle {
     return this.enemies.filter((e) => e.hp > 0)
   }
 
+  /** このカードで即死させた敵（結果の表示用） */
+  private instantDeaths = new Set<EnemyState>()
+
   refillEnemies() {
     if (this.holdRefill) return
     const alive = this.enemies.filter((e) => e.hp > 0)
@@ -421,6 +424,7 @@ export class Battle {
         if (chance >= 1000) {
           en.hp = 0
           killed = true
+          this.instantDeaths.add(en)
         }
       }
       this.refillEnemies()
@@ -998,8 +1002,9 @@ export class Battle {
         halt()
         run({ card: 'np', actor: p.actor, crit: false }, () => {
           const before = [...this.enemies, ...this.reserve].map((e) => ({ e, hp: e.hp }))
+          this.instantDeaths.clear()
           const rec = this.fireNp(p.actor, nps++)
-          return { oc: rec?.oc, targets: before.filter((b) => b.e.hp !== b.hp).map((b) => ({ enemy: b.e, hp: b.hp, damage: b.hp - b.e.hp })) }
+          return { oc: rec?.oc, targets: before.filter((b) => b.e.hp !== b.hp).map((b) => ({ enemy: b.e, hp: b.hp, damage: b.hp - b.e.hp, ...(this.instantDeaths.has(b.e) ? { instant: true } : {}) })) }
         })
         halt()
         return

@@ -37,7 +37,10 @@ export function SlotPicker({
   onClose,
   defaults = DEFAULT_ADD,
   onDefaults,
+  duplicates = false,
 }: {
+  /** 同じサーヴァントを何騎でも入れられる */
+  duplicates?: boolean
   /** 編成の枠の中身 */
   slots: ({ svtId: number } | null)[]
   /** サポートの枠の番号 */
@@ -133,7 +136,7 @@ export function SlotPicker({
   )
   /** 自分の騎は同じサーヴァントを 2 騎入れられない（サポートは自由）。入っている枠を返す */
   const isSupport = (i: number) => supportSlots.includes(i)
-  const ownSlot = (svtId: number) => slots.findIndex((m, i) => !isSupport(i) && m?.svtId === svtId)
+  const ownSlot = (svtId: number) => (duplicates ? -1 : slots.findIndex((m, i) => !isSupport(i) && m?.svtId === svtId))
   /** サポート候補は、サポートの枠（選んでいる枠がそうでなければ、空いているサポートの枠）へ */
   const targetOf = (it: Item, to: number) => (it.source !== 'supports' || isSupport(to) ? to : (supportSlots.find((i) => !slots[i]) ?? supportSlots[0] ?? to))
 

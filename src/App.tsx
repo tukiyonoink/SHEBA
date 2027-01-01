@@ -8,6 +8,7 @@ import { ClassScoreTab } from './ui/master/ClassScore'
 import { MasterTab } from './ui/master/MasterTab'
 import { Playground } from './ui/playground/Playground'
 import { QuestCalc } from './ui/questCalc/QuestCalc'
+import { RankingTab } from './ui/ranking/RankingTab'
 import { SearchTab } from './ui/search/SearchTab'
 import { OwnedTab } from './ui/servants/OwnedTab'
 import { ServantTab } from './ui/servants/ServantTab'
@@ -24,6 +25,7 @@ const TABS = [
   ['search', '探索'],
   ['damage', '手動計算'],
   ['effects', '検索'],
+  ['ranking', 'ランキング'],
   ['settings', '設定'],
   ['playground', 'プレイグラウンド'],
 ] as const
@@ -62,6 +64,7 @@ export default function App() {
         {tab === 'search' && <SearchTab state={state} update={update} />}
         {tab === 'damage' && <DamageCalc state={state} />}
         {tab === 'effects' && <EffectTab state={state} />}
+        {tab === 'ranking' && <RankingTab state={state} update={update} />}
         {tab === 'settings' && <SettingsTab state={state} update={update} replace={replace} />}
         {tab === 'playground' && <Playground />}
       </main>

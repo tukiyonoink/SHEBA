@@ -172,7 +172,7 @@ export interface QcTurnResult {
   /** skills / cards と同じ並び。実行できなければ理由 */
   skillErrors: (string | null)[]
   cardErrors: (string | null)[]
-  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; stars: number; cleared?: boolean; skipped?: boolean; targets: { index: number; hp: number; damage: number; stars: number; np: number }[] }[]
+  attacks: { card: CommandRecord['card']; actor: string; crit: boolean; oc?: number; stars: number; cleared?: boolean; skipped?: boolean; targets: { index: number; hp: number; damage: number; stars: number; np: number; instant?: boolean }[] }[]
   cleared: boolean
 }
 
@@ -338,7 +338,7 @@ export function runQuestCalc(
       stars: r.stars,
       cleared: r.cleared,
       skipped: r.skipped,
-      targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage, stars: Math.round((t.stars ?? 0) * 1000) / 1000, np: t.np ?? 0 })),
+      targets: r.targets.map((t) => ({ index: all.indexOf(t.enemy), hp: t.hp, damage: t.damage, stars: Math.round((t.stars ?? 0) * 1000) / 1000, np: t.np ?? 0, ...(t.instant ? { instant: true } : {}) })),
     }))
     // 攻撃で敵に付いた状態（毒・呪いなど）と、コマンドコードで味方に付いた状態も、このターンの欄に出す
     all.forEach((e, i) => {

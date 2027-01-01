@@ -30,16 +30,15 @@
   .fx-side { position: sticky; top: 48px; margin-bottom: 20px; }
   .fx-side-body { max-height: calc(100vh / var(--z) - 80px); overflow-y: auto; margin-bottom: 0; padding-bottom: 18px; }
 }
-/* タブは低くし、左に系統のアイコン */
+/* タブは低くする */
 .fx-tabs .calc-tabbar button { min-height: 28px; padding: 2px 4px; font-size: 0.82rem; line-height: 1.3; }
-.fx-tabs .calc-tabbar .calc-tab > button.fx-tab-icon { flex: none; display: flex; align-items: center; padding: 2px 4px 2px 8px; border: 0; border-radius: 0; background: transparent; }
 .fx-tabs .calc-tab.on { background: var(--accent, #2563eb); }
-.fx-tabs .calc-tab .cat-sum { font-size: 0.8rem; background: var(--panel); color: var(--text); }
 .fx-tabs .calc-tabbar { background: var(--panel); }
 .fx-panel .fx-field { grid-template-columns: minmax(0, 1fr); }
 .fx-panel .fx-label { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0; }
 .fx-cond + .fx-cond { margin-top: 8px; border-top: 3px solid var(--accent); }
-.fx-cond-head { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+.fx-cond-head { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
+.fx-cond + .fx-cond > .fx-cond-head { padding-top: 6px; }
 .fx-cond-head > strong { white-space: nowrap; font-size: 0.85rem; }
 .fx-effect-button { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 3px 10px; text-align: left; }
 .fx-effect-button .muted { margin-left: auto; font-size: 0.8rem; }
@@ -68,7 +67,6 @@
 .fx-sum-color .chips { flex-direction: column; flex-wrap: nowrap; gap: 3px; }
 .fx-sum-color .effect-chip { flex-direction: column; align-items: stretch; }
 .fx-sum-color .chip { justify-content: center; padding: 3px 0; }
-.fx-sum-color .fx-color-all { min-height: 22px; padding: 0; font-weight: bold; font-size: 0.75rem; }
 .fx-sum-color .effect-range { align-items: center; }
 /* 対象範囲：サポートの右に味方バフ・敵デバフの 2 行、下に自身。サポートと 2 行はそれぞれ枠で囲む */
 .fx-targets { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -77,8 +75,13 @@
 .fx-target-row { display: flex; gap: 4px; }
 .fx-target-rows > .fx-target-row { padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 .fx-targets .chip { justify-content: center; min-height: 30px; padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; }
-.fx-target-support > .chip { align-self: stretch; }
-.fx-targets .fx-target-group { min-width: 5.6em; font-weight: bold; }
+.fx-target-support > .fx-frame-label { align-self: stretch; padding: 0 6px; }
+.fx-targets .fx-target-group { min-width: 5.6em; }
+/* 押せる枠（中の見出しは枠なし。空いた所を押しても切り替わる） */
+.fx-frame { cursor: pointer; }
+.fx-frame.on { border-color: var(--accent); background: var(--accent-soft); }
+@media (hover: hover) { .fx-frame:hover { border-color: var(--accent); } }
+.fx-frame-label { border: 0; background: transparent; min-height: 26px; padding: 0 4px; font-size: 0.75rem; font-weight: bold; white-space: nowrap; }
 /* 絞り込み用の効果のまとまり */
 .fx-groups { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .fx-groups .chip { position: relative; justify-content: center; }

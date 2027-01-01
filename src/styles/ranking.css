@@ -1,0 +1,23 @@
+/* === ランキングタブ === */
+@media (min-width: 900px) {
+  .app:has(.np-rank) { max-width: none; padding-left: 20px; padding-right: 20px; }
+  .rank-top { display: grid; grid-template-columns: clamp(340px, 32vw, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+}
+.rank-quest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rank-party { min-width: 0; }
+.rank-slots { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.rank-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 104px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
+.rank-slot-side { border-style: dashed; }
+.rank-face { position: relative; display: inline-block; }
+.rank-face > .qc-remove { position: absolute; top: -4px; right: -10px; }
+.rank-skills { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 3px; }
+.rank-skill { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.rank-skill select { max-width: 96px; min-height: 22px; padding: 0 2px; font-size: 0.65rem; }
+.rank-skill-btn { min-height: 0; padding: 1px; line-height: 0; border: 2px solid transparent; background: transparent; opacity: 0.35; filter: grayscale(1); }
+.rank-skill-btn.on { border-color: var(--accent); opacity: 1; filter: none; }
+.rank-main { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rank-main .effect-skill .rank-skills { justify-content: flex-start; margin: 4px 0; }
+.rank-self { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rank-no { display: inline-block; min-width: 1.8em; font-variant-numeric: tabular-nums; }
+.rank-damage { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.rank-kill { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 0.65rem; font-weight: bold; }

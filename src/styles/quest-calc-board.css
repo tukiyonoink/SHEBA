@@ -151,7 +151,8 @@
 .qc-attack > .qc-foes .qc-enemies { margin: 4px 0; }
 .qc-hits { align-items: start; }
 .qc-hits > span { direction: ltr; display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.qc-hits b { font-size: 0.75rem; }
+.qc-hits b { font-size: 0.75rem; white-space: nowrap; }
+.qc-instant { margin-right: 3px; padding: 0 3px; border-radius: 4px; background: var(--danger, #d9463b); color: #fff; font-size: 0.62rem; font-weight: bold; }
 .qc-attack .qc-step.card { min-height: 42px; box-sizing: border-box; align-self: start; }
 .qc-attack > .qc-hits { align-self: start; }
 .qc-hits .qc-hitbox { box-sizing: border-box; height: 42px; justify-content: center; border: 1px solid var(--line); border-radius: 8px; }

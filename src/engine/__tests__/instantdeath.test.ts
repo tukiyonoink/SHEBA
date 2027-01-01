@@ -1,5 +1,7 @@
 // 敵への即死：設定 ON のときだけ、確殺（成功率 100% 以上）なら倒す。
 import { describe, expect, it } from 'vitest'
+import { rankNp } from '../../calc/npRanking'
+import { runQuestCalc } from '../../calc/questCalc'
 import { simulate } from '../simulate'
 import type { Plan } from '../battleTypes'
 import type { Effect, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
@@ -56,5 +58,24 @@ describe('敵への即死', () => {
   it('Atlas の instantDeath を敵対象の kill に変換する', () => {
     const f = { funcType: 'instantDeath', funcTargetType: 'enemyAll', functvals: [] } as unknown as NiceFunction
     expect(functionToEffects(f, { Rate: 1000 })).toEqual([{ kind: 'kill', target: 'enemyAll', rate: 1000, force: false, targetTraits: [] }])
+  })
+})
+
+describe('即死の表示とランキング', () => {
+  const opts = { ...base, allowStar: false, allowInstantDeath: true }
+  const shooter = (): UnitSpec => {
+    const u = unit([], [{ kind: 'damage', target: 'enemyAll', multiplier: 3000 } as Effect, kill(1000)])
+    return { ...u, np: { ...u.np, damaging: true } }
+  }
+  it('宝具の即死で倒した敵には instant が付く', () => {
+    const [r] = runQuestCalc([{ uid: 'a', spec: shooter(), ce: null }], null, quest(1000), rel, opts, [{ wave: 0, skills: [], cards: [{ actor: 'a', card: 'np' }], target: 0 }], true)
+    expect(r.attacks[0].targets.map((t) => [t.instant, t.damage])).toEqual([[true, 1_000_000], [true, 1_000_000]])
+  })
+  it('ランキングは敵の HP で頭打ちにせず、味方を足しても対象の騎の宝具を撃つ', () => {
+    const input = { helpers: [{ member: { uid: 'h', spec: unit([]), ce: null }, sel: {} }], mc: null, mcSel: {}, quest: quest(1000), wave: 0, target: 1, rel, opts: { ...opts, allowInstantDeath: false } }
+    const res = rankNp(input, shooter(), null, {})!
+    expect(res.hits.map((h) => h.index)).toEqual([0, 1])
+    expect(res.main).toBeGreaterThan(0)
+    expect(res.total).toBe(res.hits[0].damage + res.hits[1].damage)
   })
 })

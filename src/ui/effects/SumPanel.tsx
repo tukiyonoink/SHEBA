@@ -6,6 +6,7 @@ import { CARD_COLORS, EFFECT_CATEGORIES, SUM_ROWS } from '../../data/effectIndex
 import type { EffectCondition } from '../../data/effectSearch'
 import { CARD_MODES, HIDDEN_KEYS } from './labels'
 import { EffectChips, Formula, TargetsControl, type Patch } from './parts'
+import { frameClick } from './frameClick'
 import { Popup } from './Popup'
 import { AssetImg } from '../shared/common'
 
@@ -57,9 +58,10 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
   const colorColumn = ({ label, keys }: (typeof CARD_COLORS)[number]) => {
     const on = keys.every((k) => cond.sumKeys.includes(k))
     const rest = cond.sumKeys.filter((k) => !keys.includes(k))
+    const toggle = () => patch({ sumKeys: on ? rest : [...rest, ...keys] })
     return (
-      <div key={label} className="fx-sum-color">
-        <button type="button" className={`chip fx-color-all formula-${label} ${on ? 'on' : ''}`} aria-pressed={on} title={`${label} をまとめて選ぶ・外す`} onClick={() => patch({ sumKeys: on ? rest : [...rest, ...keys] })}>
+      <div key={label} className={`fx-sum-color fx-frame ${on ? 'on' : ''}`} onClick={frameClick(toggle)}>
+        <button type="button" className={`fx-frame-label formula-${label}`} aria-pressed={on} title={`${label} をまとめて選ぶ・外す`} onClick={toggle}>
           {label}
         </button>
         {chips(keys, true)}

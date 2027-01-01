@@ -34,8 +34,8 @@ function CategoryMark({ cond, size }: { cond: EffectCondition; size: number }) {
   )
 }
 
-/** タブ（タブごとに別の検索）。左のアイコンは 1 つ目の条件の系統で、押すと変えられる */
-function SearchTabs({ search, onPickEffect }: { search: EffectSearch; onPickEffect: () => void }) {
+/** タブ（タブごとに別の検索） */
+function SearchTabs({ search }: { search: EffectSearch }) {
   return (
     <div className="fx-tabs">
       <TabBar
@@ -45,31 +45,12 @@ function SearchTabs({ search, onPickEffect }: { search: EffectSearch; onPickEffe
         onAdd={() => search.addTab()}
         onDuplicate={() => search.addTab(search.tab)}
         onRemove={search.tabs.length > 1 ? search.removeTab : undefined}
-        leading={(i) => {
-          const first = search.tabs[i].conditions[0]
-          const label = `タブ${i + 1}の効果（${first.catLabel ?? '未選択'}）を変える`
-          return (
-            <button
-              type="button"
-              className="fx-tab-icon"
-              aria-label={label}
-              title={label}
-              aria-haspopup="dialog"
-              onClick={() => {
-                search.selectTab(i)
-                onPickEffect()
-              }}
-            >
-              <CategoryMark cond={first} size={20} />
-            </button>
-          )
-        }}
       />
     </div>
   )
 }
 
-/** 絞り込みの中身。条件を上から並べる。2 つ目からの条件は、見出しで効果を変える */
+/** 絞り込みの中身。条件を上から並べ、見出しのボタンで効果を変える */
 function Panel({ search, onPickEffect }: { search: EffectSearch; onPickEffect: (i: number) => void }) {
   const multi = search.conditions.length > 1
   return (
@@ -78,23 +59,19 @@ function Panel({ search, onPickEffect }: { search: EffectSearch; onPickEffect: (
         const patch = (p: Partial<EffectCondition>) => search.patch(i, p)
         return (
           <div key={`${search.tabs[search.tab].id}:${cond.id}`} className="fx-cond">
-            {multi && (
-              <div className="fx-cond-head">
-                <strong>条件{i + 1}</strong>
-                {i > 0 && (
-                  <>
-                    <button type="button" className="fx-effect-button" aria-haspopup="dialog" onClick={() => onPickEffect(i)}>
-                      <CategoryMark cond={cond} size={22} />
-                      <strong>{cond.catLabel ?? '効果を選ぶ'}</strong>
-                      <span className="muted">変更 ▾</span>
-                    </button>
-                    <button type="button" className="mini danger" aria-label={`条件${i + 1}を削除`} title="この条件を削除" onClick={() => search.remove(i)}>
-                      ×
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="fx-cond-head">
+              {multi && <strong>条件{i + 1}</strong>}
+              <button type="button" className="fx-effect-button" aria-haspopup="dialog" onClick={() => onPickEffect(i)}>
+                <CategoryMark cond={cond} size={22} />
+                <strong>{cond.catLabel ?? '効果を選ぶ'}</strong>
+                <span className="muted">変更 ▾</span>
+              </button>
+              {i > 0 && (
+                <button type="button" className="mini danger" aria-label={`条件${i + 1}を削除`} title="この条件を削除" onClick={() => search.remove(i)}>
+                  ×
+                </button>
+              )}
+            </div>
             <div className="fx-table">
               {cond.catLabel === SUM ? (
                 <SumPanel cond={cond} patch={patch} />
@@ -164,7 +141,7 @@ export function EffectTab({ state }: { state: AppState }) {
     <div className="effect-tab">
       {search.loading && <p className="muted">読み込み中…</p>}
       {search.error && <p className="error">読み込み失敗: {search.error}</p>}
-      <SearchTabs search={search} onPickEffect={() => setPicking(0)} />
+      <SearchTabs search={search} />
       <div className="fx-split">
         {wide && (
           <aside className="fx-side">

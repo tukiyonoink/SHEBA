@@ -6,6 +6,7 @@ import { CT_OPTIONS, isPicked, setPickMode, SUM, togglePick, TURN_OPTIONS, type 
 import { ClassIcon, FilterChips } from '../servants/ServantGrid'
 import { AssetImg, CLASS_ORDER } from '../shared/common'
 import { keyChip, keyLabel, KIND_LABEL, NP_CARD_LABEL, RANGE_LABEL } from './labels'
+import { frameClick } from './frameClick'
 import type { EffectSearch } from './useEffectSearch'
 
 /** 条件を変える */
@@ -163,32 +164,38 @@ const DEBUFF_TARGETS: [EffectTarget, string][] = [
 /** 対象範囲：サポート（味方バフ・敵デバフ）と自身。見出しを押すと中をまとめて選ぶ・外す */
 export function TargetsControl({ cond, patch }: { cond: EffectCondition; patch: Patch }) {
   const value = cond.targets
-  const button = (label: string, targets: EffectTarget[], extra = '') => {
+  /** まとまりの状態と切り替え */
+  const group = (targets: EffectTarget[]) => {
     const on = targets.every((t) => value.includes(t))
     const rest = value.filter((t) => !targets.includes(t))
+    return { on, toggle: () => patch({ targets: on ? rest : [...rest, ...targets] }) }
+  }
+  const button = (label: string, targets: EffectTarget[], extra = 'chip') => {
+    const { on, toggle } = group(targets)
     return (
-      <button key={label} type="button" className={`chip ${extra} ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => patch({ targets: on ? rest : [...rest, ...targets] })}>
+      <button key={label} type="button" className={`${extra} ${on ? 'on' : ''}`} aria-pressed={on} onClick={toggle}>
         {label}
       </button>
     )
   }
-  const row = (label: string, list: [EffectTarget, string][]) => (
-    <div className="fx-target-row">
-      {button(
-        label,
-        list.map(([t]) => t),
-        'fx-target-group',
-      )}
-      {list.map(([t, name]) => button(name, [t]))}
-    </div>
-  )
+  const row = (label: string, list: [EffectTarget, string][]) => {
+    const { on, toggle } = group(list.map(([t]) => t))
+    return (
+      <div className={`fx-target-row fx-frame ${on ? 'on' : ''}`} onClick={frameClick(toggle)}>
+        {button(
+          label,
+          list.map(([t]) => t),
+          'fx-frame-label fx-target-group',
+        )}
+        {list.map(([t, name]) => button(name, [t]))}
+      </div>
+    )
+  }
+  const support = [...BUFF_TARGETS, ...DEBUFF_TARGETS].map(([t]) => t)
   return (
     <div className="fx-targets" role="group" aria-label="対象範囲">
-      <div className="fx-target-support">
-        {button(
-          'サポート',
-          [...BUFF_TARGETS, ...DEBUFF_TARGETS].map(([t]) => t),
-        )}
+      <div className={`fx-target-support fx-frame ${group(support).on ? 'on' : ''}`} onClick={frameClick(group(support).toggle)}>
+        {button('サポート', support, 'fx-frame-label')}
         <div className="fx-target-rows">
           {row('味方バフ', BUFF_TARGETS)}
           {row('敵デバフ', DEBUFF_TARGETS)}
