@@ -1,4 +1,4 @@
-// 累計の選択肢。攻撃力とカードは見出しの右に or / and の切り替え、カードは合計のしかたの右にアイコンだけのボタン。
+// 累計の選択肢。攻撃力とカードは見出しの右に or / and の切り替え、カードは合計のしかたの右に、色ごとの列（上の B・Q・A・EX でバフとデバフをまとめて選ぶ）のアイコンだけのボタン。
 // OC・NP・星・CT・貫通は絞り込み用のボタンにまとめ、押すと中の効果と効果量を画面に重ねて選ぶ。
 import { useId, useState } from 'react'
 import { skillIconUrl } from '../../data/assets'
@@ -53,9 +53,19 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
       </button>
     )
   }
-  const card = rowKeys('カード')
-  // 性能アップ（と EX）の段と、耐性ダウンの段。色の順（B・Q・A・EX）に並べる
-  const cardRows = [0, 1].map((n) => CARD_COLORS.flatMap((c) => c.keys.slice(n, n + 1)).filter((k) => card.includes(k)))
+  /** 色の列。上の B・Q・A・EX を押すと、その色のバフとデバフをまとめて選ぶ・外す */
+  const colorColumn = ({ label, keys }: (typeof CARD_COLORS)[number]) => {
+    const on = keys.every((k) => cond.sumKeys.includes(k))
+    const rest = cond.sumKeys.filter((k) => !keys.includes(k))
+    return (
+      <div key={label} className="fx-sum-color">
+        <button type="button" className={`chip fx-color-all formula-${label} ${on ? 'on' : ''}`} aria-pressed={on} title={`${label} をまとめて選ぶ・外す`} onClick={() => patch({ sumKeys: on ? rest : [...rest, ...keys] })}>
+          {label}
+        </button>
+        {chips(keys, true)}
+      </div>
+    )
+  }
 
   return (
     <div className="fx-effects fx-sum">
@@ -80,12 +90,8 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
               </label>
             ))}
           </div>
-          <div className="fx-card-icons">
-            {cardRows.map((keys) => (
-              <div key={keys[0]} className="fx-sum-colors">
-                {chips(keys, true)}
-              </div>
-            ))}
+          <div className="fx-card-icons" role="group" aria-label="カードの効果">
+            {CARD_COLORS.map(colorColumn)}
           </div>
         </div>
       </div>

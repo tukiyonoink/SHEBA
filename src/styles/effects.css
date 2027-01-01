@@ -62,17 +62,20 @@
 .fx-card-grid .card-mode { margin: 0; }
 .fx-card-grid .card-mode label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4px; line-height: 1.3; }
 .fx-card-grid .card-mode small { grid-column: 2; }
-.fx-card-icons { display: flex; flex-direction: column; gap: 4px; }
-.fx-sum-colors .chips { display: grid; grid-template-columns: repeat(4, 34px); gap: 3px; }
-.fx-card-grid.numeric .fx-sum-colors .chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.fx-sum-colors .effect-chip { flex-direction: column; }
-.fx-sum-colors .chip { justify-content: center; padding: 3px 0; }
-.fx-sum-colors .effect-range { align-items: center; }
-/* 対象範囲：サポートの右に味方バフ・敵デバフの 2 行、下に自身 */
+.fx-card-icons { display: grid; grid-template-columns: repeat(4, 38px); gap: 2px; align-items: stretch; padding: 3px; border: 1px solid var(--muted); border-radius: 10px; }
+.fx-card-grid.numeric .fx-card-icons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fx-sum-color { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+.fx-sum-color .chips { flex-direction: column; flex-wrap: nowrap; gap: 3px; }
+.fx-sum-color .effect-chip { flex-direction: column; align-items: stretch; }
+.fx-sum-color .chip { justify-content: center; padding: 3px 0; }
+.fx-sum-color .fx-color-all { min-height: 22px; padding: 0; font-weight: bold; font-size: 0.75rem; }
+.fx-sum-color .effect-range { align-items: center; }
+/* 対象範囲：サポートの右に味方バフ・敵デバフの 2 行、下に自身。サポートと 2 行はそれぞれ枠で囲む */
 .fx-targets { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
-.fx-target-support { display: flex; align-items: center; gap: 4px; }
+.fx-target-support { display: flex; align-self: flex-start; align-items: center; gap: 4px; max-width: 100%; padding: 3px; border: 1px solid var(--muted); border-radius: 10px; }
 .fx-target-rows { display: flex; flex-direction: column; gap: 4px; }
 .fx-target-row { display: flex; gap: 4px; }
+.fx-target-rows > .fx-target-row { padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 .fx-targets .chip { justify-content: center; min-height: 30px; padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; }
 .fx-target-support > .chip { align-self: stretch; }
 .fx-targets .fx-target-group { min-width: 5.6em; font-weight: bold; }
