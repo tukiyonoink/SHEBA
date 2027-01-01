@@ -1,6 +1,7 @@
 // プレイグラウンドタブ：検索タブの詳細絞り込みの新レイアウト案を並べて試す。
 // どの案も検索タブと同じ状態と部品（ui/effects/）を使うので、案を切り替えても選んだ条件は残る。
 import { useState } from 'react'
+import { SUM } from '../../data/effectSearch'
 import type { AppState } from '../../state/store'
 import { useEffectSearch } from '../effects/useEffectSearch'
 import { LayoutCards } from './LayoutCards'
@@ -9,13 +10,13 @@ import { LayoutSteps } from './LayoutSteps'
 
 const LAYOUTS = [
   { id: 'steps', name: '案A 3ステップ', note: '効果 → 効き方 → サーヴァントの順に並べ、使わない段は閉じておけます。閉じても見出しに選んだ内容が出ます。' },
-  { id: 'split', name: '案B 左右分割', note: '絞り込みと結果を並べ、押すとすぐ結果が変わります。スマホでは結果を先に出し、下のボタンで絞り込みを開きます。' },
+  { id: 'split', name: '案B 左右分割', note: 'ベースにする案。効果はポップアップで選び、絞り込みは 1 列に並べます。スマホでは下のボタンで絞り込みを開きます。' },
   { id: 'cards', name: '案C 条件カード', note: '効果ごとのカードに、条件を札で並べます。変えたい札だけを開きます。複数の効果を比べやすい形です。' },
 ] as const
 
 export function Playground({ state }: { state: AppState }) {
-  const search = useEffectSearch(state)
-  const [layout, setLayout] = useState<(typeof LAYOUTS)[number]['id']>('steps')
+  const search = useEffectSearch(state, SUM)
+  const [layout, setLayout] = useState<(typeof LAYOUTS)[number]['id']>('split')
   return (
     <div className="playground effect-tab">
       <div className="pg-switch" role="tablist" aria-label="レイアウト案">

@@ -50,7 +50,23 @@
 }
 .pg-panel .fx-field { grid-template-columns: minmax(0, 1fr); }
 .pg-panel .fx-label { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0; }
-.pg-panel .cat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pg-effect-button { display: flex; width: 100%; align-items: center; gap: 8px; margin-bottom: 2px; text-align: left; }
+.pg-effect-button .muted { margin-left: auto; font-size: 0.8rem; }
+.pg-sum-row { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 8px; align-items: start; }
+.pg-sum-side { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.pg-sum-title { border: 0; background: transparent; padding: 4px 0 0; font-size: 0.8rem; font-weight: bold; white-space: nowrap; }
+.pg-sum-title.on { color: var(--accent); }
+.pg-andor { display: flex; flex-direction: column; align-items: flex-start; }
+.pg-andor button { min-height: 0; padding: 0 3px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--muted); font-size: 0.62rem; line-height: 1.4; opacity: 0.4; }
+.pg-andor button.on { border-color: var(--line); opacity: 0.85; }
+.pg-sum-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pg-sum-card > .pg-sum-title { align-self: flex-start; padding-top: 0; }
+.pg-sum-card .card-mode { margin: 0; }
+.pg-sum-colors .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pg-sum-colors .effect-chip { flex-direction: column; }
+.pg-sum-colors .chip { justify-content: center; padding-left: 1px; padding-right: 1px; }
+.pg-sum-colors .effect-range { align-items: center; }
+.pg-sum hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
 .pg-current { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.85rem; font-weight: bold; }
 .pg-main .effect-result, .pg-main .effect-result tbody { display: block; border: 0; }
 .pg-main .effect-result thead { display: none; }

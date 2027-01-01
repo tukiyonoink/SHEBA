@@ -19,10 +19,11 @@ import { classKey, useAsync, useBasicServants } from '../shared/common'
 
 export const PAGE = 60
 
-export function useEffectSearch(state: AppState) {
+/** defaultCat = 新しい条件で初めに選んでおく系統 */
+export function useEffectSearch(state: AppState, defaultCat: string | null = null) {
   const index = useAsync(getEffectIndex, [])
   const { data: basics } = useBasicServants()
-  const [conditions, setConditions] = useState<EffectCondition[]>([newCondition(1)])
+  const [conditions, setConditions] = useState<EffectCondition[]>(() => [newCondition(1, defaultCat)])
   const [current, setCurrent] = useState(0)
   const [filter, setFilter] = useState<ServantFilter>(emptyServantFilter)
   const [order, setOrder] = useState<Order>({ by: 'amount', condition: 0 })
@@ -49,12 +50,12 @@ export function useEffectSearch(state: AppState) {
   }
   const add = (from?: number) => {
     const id = Math.max(...conditions.map((c) => c.id)) + 1
-    setConditions((cs) => [...cs, from === undefined ? newCondition(id) : { ...cs[from], id }])
+    setConditions((cs) => [...cs, from === undefined ? newCondition(id, defaultCat) : { ...cs[from], id }])
     setCurrent(conditions.length)
     setLimit(PAGE)
   }
   const remove = (i: number) => {
-    setConditions((cs) => (cs.length > 1 ? cs.filter((_, j) => j !== i) : [newCondition(cs[0].id)]))
+    setConditions((cs) => (cs.length > 1 ? cs.filter((_, j) => j !== i) : [newCondition(cs[0].id, defaultCat)]))
     setCurrent((c) => Math.max(0, c > i || c >= conditions.length - 1 ? c - 1 : c))
     setOrder((o) => ({ ...o, condition: 0 }))
     setLimit(PAGE)

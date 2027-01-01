@@ -1,12 +1,12 @@
 // 検索の絞り込みの部品。検索タブとプレイグラウンドの各レイアウトが並べ方を変えて使う。
 import { useId, useState, type ReactNode } from 'react'
 import { skillIconUrl } from '../../data/assets'
-import { CARD_COLORS, CATEGORY_GROUPS, EFFECT_CATEGORIES, MULTI_COLOR, SUM_ROWS, TARGET_LABEL, VALUELESS_KEYS, type CardMode, type EffectTarget } from '../../data/effectIndex'
-import { CT_OPTIONS, isPicked, setPickMode, SUM, togglePick, TURN_OPTIONS, type EffectCondition, type NumPick, type RangeText, type ServantFilter } from '../../data/effectSearch'
+import { CARD_COLORS, CATEGORY_GROUPS, EFFECT_CATEGORIES, MULTI_COLOR, SUM_ROWS, TARGET_LABEL, VALUELESS_KEYS, type EffectTarget } from '../../data/effectIndex'
+import { CT_OPTIONS, isPicked, setPickMode, SUM, togglePick, TURN_OPTIONS, type EffectCondition, type NumPick, type PickMode, type RangeText, type ServantFilter } from '../../data/effectSearch'
 import { ClassIcon, FilterChips } from '../servants/ServantGrid'
 import { AssetImg, CLASS_ORDER } from '../shared/common'
 import { TabBar } from '../shared/TabBar'
-import { effectText, keyChip, keyLabel, KIND_LABEL, NP_CARD_LABEL, RANGE_LABEL } from './labels'
+import { CARD_MODES, effectText, keyChip, keyLabel, KIND_LABEL, NP_CARD_LABEL, RANGE_LABEL } from './labels'
 import type { EffectSearch } from './useEffectSearch'
 
 /** 条件を変える */
@@ -31,8 +31,9 @@ export function ConditionTabs({ search }: { search: EffectSearch }) {
   )
 }
 
-/** 系統の表。「防御・回復系」より下は「その他」で開く */
-export function CategoryGrid({ search, index }: { search: EffectSearch; index: number }) {
+/** 系統の表。「防御・回復系」より下は「その他」で開く（allOpen ではすべて出し、onPick があれば押したときに代わりに呼ぶ） */
+export function CategoryGrid({ search, index, allOpen = false, onPick }: { search: EffectSearch; index: number; allOpen?: boolean; onPick?: (label: string) => void }) {
+  const pick = onPick ?? ((label: string) => search.choose(index, label))
   const catLabel = search.conditions[index].catLabel
   // 閉じる側の系統を選んでいるときは、初めから開いておく
   const [showMore, setShowMore] = useState(() => CATEGORY_GROUPS.slice(1).some(([, labels]) => labels.includes(catLabel ?? '')))
@@ -41,19 +42,19 @@ export function CategoryGrid({ search, index }: { search: EffectSearch; index: n
     <>
       {CATEGORY_GROUPS.map(([group, labels], i) => (
         <div key={group}>
-          {i === 1 && (
+          {i === 1 && !allOpen && (
             <button className="cat-more" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
               {showMore ? '▼' : '▶'} その他
             </button>
           )}
-          {(i === 0 || showMore) && (
+          {(i === 0 || allOpen || showMore) && (
             <>
               <h4 className="cat-group">{group}</h4>
               <div className="cat-grid">
                 {labels.map((label) => {
                   const c = EFFECT_CATEGORIES.find((x) => x.label === label)!
                   return (
-                    <button key={label} style={label === 'OC' ? { gridColumnStart: 1 } : undefined} className={`cat-btn ${catLabel === label ? 'on' : ''}`} aria-pressed={catLabel === label} disabled={search.ready && !search.present.has(label)} onClick={() => search.choose(index, label)}>
+                    <button key={label} style={label === 'OC' ? { gridColumnStart: 1 } : undefined} className={`cat-btn ${catLabel === label ? 'on' : ''}`} aria-pressed={catLabel === label} disabled={search.ready && !search.present.has(label)} onClick={() => pick(label)}>
                       {c.icons ? (
                         <span className="cat-icons">
                           {c.icons.map((n) => (
@@ -68,7 +69,7 @@ export function CategoryGrid({ search, index }: { search: EffectSearch; index: n
                   )
                 })}
                 {i === 0 && (
-                  <button className={`cat-btn ${summing ? 'on' : ''}`} aria-pressed={summing} onClick={() => search.choose(index, SUM)}>
+                  <button className={`cat-btn ${summing ? 'on' : ''}`} aria-pressed={summing} onClick={() => pick(SUM)}>
                     <span className="cat-sum" aria-hidden="true">
                       Σ
                     </span>
@@ -85,7 +86,7 @@ export function CategoryGrid({ search, index }: { search: EffectSearch; index: n
 }
 
 /** 効果の選択肢。数値入力をするときは、右に以上・以下の欄を出す */
-function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: string[]; value: string[]; onChange: (v: string[]) => void; ranges: RangeText | null; onRange: (key: string, v: [string, string]) => void }) {
+export function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: string[]; value: string[]; onChange: (v: string[]) => void; ranges: RangeText | null; onRange: (key: string, v: [string, string]) => void }) {
   return (
     <div className="chips">
       {keys.map((key) => {
@@ -125,7 +126,7 @@ function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: string[
 }
 
 /** 計算式の B・Q・A・EX に色を付ける。その色の効果を選んでいれば明るく、いなければ薄くする */
-function Formula({ text, selected }: { text: string; selected: string[] }) {
+export function Formula({ text, selected }: { text: string; selected: string[] }) {
   return (
     <small className="card-formula">
       {text.split(/(EX|B|Q|A)/).map((part, i) => {
@@ -140,14 +141,8 @@ function Formula({ text, selected }: { text: string; selected: string[] }) {
     </small>
   )
 }
-const CARD_MODES: [CardMode, string, string][] = [
-  ['main', '最大量の1色（とEX）', '(B or Q or A) + EX'],
-  ['one', '色とEXの中から最大量', 'B or Q or A or EX'],
-  ['all', '全色を合計', 'B + Q + A + EX'],
-]
-
 /** 枠で囲んだ選択肢。枠（見出し）を押すと中身をまとめて選ぶ・外す */
-function ChipBox({ title, all, value, onChange, extra, children }: { title: string; all: string[]; value: string[]; onChange: (v: string[]) => void; extra?: ReactNode; children: ReactNode }) {
+export function ChipBox({ title, all, value, onChange, extra, children }: { title: string; all: string[]; value: string[]; onChange: (v: string[]) => void; extra?: ReactNode; children: ReactNode }) {
   const on = all.every((k) => value.includes(k))
   const rest = value.filter((k) => !all.includes(k))
   const toggle = () => onChange(on ? rest : [...rest, ...all])
@@ -297,25 +292,27 @@ export function TargetsControl({ cond, patch }: { cond: EffectCondition; patch: 
   )
 }
 
-/** 以上／選択の切り替え */
-function PickMode({ pick, options, onChange }: { pick: NumPick; options: number[]; onChange: (p: NumPick) => void }) {
+const PICK_LABEL: Record<PickMode, string> = { atMost: '以下', atLeast: '以上', pick: '選択' }
+
+/** 以上・以下・選択の切り替え */
+function PickModes({ pick, modes, options, onChange }: { pick: NumPick; modes: PickMode[]; options: number[]; onChange: (p: NumPick) => void }) {
   const name = useId()
   return (
     <span className="pick-mode" role="radiogroup">
-      {([true, false] as const).map((atLeast) => (
-        <label key={String(atLeast)}>
-          <input type="radio" name={name} checked={pick.atLeast === atLeast} onChange={() => onChange(setPickMode(pick, atLeast, options))} />
-          {atLeast ? '以上' : '選択'}
+      {modes.map((mode) => (
+        <label key={mode}>
+          <input type="radio" name={name} checked={pick.mode === mode} onChange={() => onChange(setPickMode(pick, mode, options))} />
+          {PICK_LABEL[mode]}
         </label>
       ))}
     </span>
   )
 }
 
-/** 持続・最小CT：以上／選択のラジオボタンと、値の選択肢 */
-function PickField({ label, pick, options, suffix, onChange }: { label: string; pick: NumPick; options: number[]; suffix: string; onChange: (p: NumPick) => void }) {
+/** 持続・最小CT：選び方のラジオボタンと、値の選択肢 */
+function PickField({ label, pick, modes, options, suffix, onChange }: { label: string; pick: NumPick; modes: PickMode[]; options: number[]; suffix: string; onChange: (p: NumPick) => void }) {
   return (
-    <Field label={label} extra={<PickMode pick={pick} options={options} onChange={onChange} />}>
+    <Field label={label} extra={<PickModes pick={pick} modes={modes} options={options} onChange={onChange} />}>
       <div className="chips">
         {options.map((n) => (
           <button key={n} type="button" className={`chip ${isPicked(pick, n) ? 'on' : ''}`} aria-pressed={isPicked(pick, n)} onClick={() => onChange(togglePick(pick, n, options))}>
@@ -327,8 +324,8 @@ function PickField({ label, pick, options, suffix, onChange }: { label: string; 
     </Field>
   )
 }
-export const TurnsField = ({ cond, patch }: { cond: EffectCondition; patch: Patch }) => <PickField label="持続" pick={cond.turns} options={TURN_OPTIONS} suffix="T" onChange={(turns) => patch({ turns })} />
-export const CtsField = ({ cond, patch }: { cond: EffectCondition; patch: Patch }) => <PickField label="最小CT" pick={cond.cts} options={CT_OPTIONS} suffix="" onChange={(cts) => patch({ cts })} />
+export const TurnsField = ({ cond, patch }: { cond: EffectCondition; patch: Patch }) => <PickField label="持続" pick={cond.turns} modes={['atLeast', 'pick']} options={TURN_OPTIONS} suffix="T" onChange={(turns) => patch({ turns })} />
+export const CtsField = ({ cond, patch }: { cond: EffectCondition; patch: Patch }) => <PickField label="最小CT" pick={cond.cts} modes={['atMost', 'atLeast', 'pick']} options={CT_OPTIONS} suffix="" onChange={(cts) => patch({ cts })} />
 
 /** スキル/宝具・対象範囲・持続・最小CT */
 export function ConditionFields({ cond, patch }: { cond: EffectCondition; patch: Patch }) {

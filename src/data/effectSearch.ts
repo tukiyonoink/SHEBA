@@ -21,40 +21,48 @@ import {
 /** 効果を足し合わせる「累計」の項目（系統と同じ表に並べる） */
 export const SUM = '累計'
 
-/** 持続・最小CT の選び方。atLeast = 選んだ値「以上」（values にはそれ以上の選択肢がすべて入る） */
+/**
+ * 持続・最小CT の選び方。atLeast = 選んだ値「以上」、atMost = 「以下」（values には当てはまる選択肢がすべて入る）、pick = 選んだ値だけ
+ */
+export type PickMode = 'atLeast' | 'atMost' | 'pick'
 export interface NumPick {
-  atLeast: boolean
+  mode: PickMode
   values: number[]
 }
-export const emptyPick = (atLeast = true): NumPick => ({ atLeast, values: [] })
+export const emptyPick = (mode: PickMode): NumPick => ({ mode, values: [] })
 
-/** 当てはまるか。以上では選択肢に無い値（4T など）も、選んだいちばん小さい値以上なら当てはまる */
+/** 以上・以下の境目の値（選択のときは使わない） */
+const edge = (mode: PickMode, values: number[]) => (mode === 'atMost' ? Math.max(...values) : Math.min(...values))
+const within = (mode: PickMode, n: number, limit: number) => (mode === 'atMost' ? n <= limit : n >= limit)
+
+/** 当てはまるか。以上・以下では選択肢に無い値（4T など）も、境目より先なら当てはまる */
 export function matchPick(p: NumPick, value: number | undefined): boolean {
   if (!p.values.length) return true
   if (value === undefined) return false
-  return p.atLeast ? value >= Math.min(...p.values) : p.values.includes(value)
+  return p.mode === 'pick' ? p.values.includes(value) : within(p.mode, value, edge(p.mode, p.values))
 }
 
 /** 選択肢が選ばれた見た目か */
-export const isPicked = (p: NumPick, n: number) => (p.atLeast ? p.values.length > 0 && n >= Math.min(...p.values) : p.values.includes(n))
+export const isPicked = (p: NumPick, n: number) => p.values.length > 0 && matchPick(p, n)
 
-/** 選択肢を押した後。以上では、いま選んでいるいちばん小さい値を押すと全部外し、それ以外はその値以上をまとめて選ぶ */
+/** 選択肢を押した後。以上・以下では、いまの境目を押すと全部外し、それ以外は押した値からまとめて選ぶ */
 export function togglePick(p: NumPick, n: number, options: number[]): NumPick {
-  if (!p.atLeast) return { ...p, values: p.values.includes(n) ? p.values.filter((x) => x !== n) : [...p.values, n] }
-  const clear = p.values.length > 0 && Math.min(...p.values) === n
-  return { ...p, values: clear ? [] : options.filter((x) => x >= n) }
+  if (p.mode === 'pick') return { ...p, values: p.values.includes(n) ? p.values.filter((x) => x !== n) : [...p.values, n] }
+  const clear = p.values.length > 0 && edge(p.mode, p.values) === n
+  return { ...p, values: clear ? [] : options.filter((x) => within(p.mode, x, n)) }
 }
 
-/** 以上／選択を切り替える。以上にするときは、選んでいたいちばん小さい値以上にする */
-export function setPickMode(p: NumPick, atLeast: boolean, options: number[]): NumPick {
-  if (!atLeast || !p.values.length) return { atLeast, values: p.values }
-  const min = Math.min(...p.values)
-  return { atLeast, values: options.filter((x) => x >= min) }
+/** 以上・以下・選択を切り替える。以上と以下の間では境目の値を引き継ぐ */
+export function setPickMode(p: NumPick, mode: PickMode, options: number[]): NumPick {
+  if (mode === 'pick' || !p.values.length) return { mode, values: p.values }
+  const limit = edge(p.mode === 'pick' ? mode : p.mode, p.values)
+  return { mode, values: options.filter((x) => within(mode, x, limit)) }
 }
 
 export const pickText = (p: NumPick, unit: string): string => {
   if (!p.values.length) return ''
-  return p.atLeast ? `${Math.min(...p.values)}${unit}以上` : [...p.values].sort((a, b) => a - b).map((n) => `${n}${unit}`).join('・')
+  if (p.mode !== 'pick') return `${edge(p.mode, p.values)}${unit}${p.mode === 'atMost' ? '以下' : '以上'}`
+  return [...p.values].sort((a, b) => a - b).map((n) => `${n}${unit}`).join('・')
 }
 
 export const TURN_OPTIONS = [6, 5, 3, 2, 1]
@@ -91,9 +99,9 @@ export interface EffectCondition {
   amounts: RangeText
 }
 
-export const newCondition = (id: number): EffectCondition => ({
+export const newCondition = (id: number, catLabel: string | null = null): EffectCondition => ({
   id,
-  catLabel: null,
+  catLabel,
   picked: [],
   multiColor: false,
   sumKeys: [],
@@ -101,14 +109,14 @@ export const newCondition = (id: number): EffectCondition => ({
   cardMode: 'main',
   kinds: DEFAULT_KINDS,
   targets: [],
-  turns: emptyPick(),
-  cts: emptyPick(),
+  turns: emptyPick('atLeast'),
+  cts: emptyPick('atMost'),
   numeric: false,
   amounts: {},
 })
 
 /** 絞り込みだけを初めに戻す（系統は残す） */
-export const clearedCondition = (c: EffectCondition): EffectCondition => ({ ...newCondition(c.id), catLabel: c.catLabel, turns: emptyPick(c.turns.atLeast), cts: emptyPick(c.cts.atLeast) })
+export const clearedCondition = (c: EffectCondition): EffectCondition => ({ ...newCondition(c.id, c.catLabel), turns: emptyPick(c.turns.mode), cts: emptyPick(c.cts.mode) })
 
 export const categoryOf = (c: EffectCondition) => EFFECT_CATEGORIES.find((x) => x.label === c.catLabel)
 /** 検索に使う条件か（系統を選んでいるか、累計で効果を選んでいる） */

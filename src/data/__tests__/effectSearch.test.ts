@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { EffectRow } from '../effectIndex'
 import {
   clearedCondition,
+  CT_OPTIONS,
   emptyPick,
   emptyServantFilter,
   isPicked,
   matchPick,
   newCondition,
+  pickText,
   searchServants,
   setPickMode,
   TURN_OPTIONS,
@@ -17,7 +19,7 @@ import {
 
 describe('持続・最小CT の選び方', () => {
   it('以上は押した値より大きい選択肢をまとめて選ぶ', () => {
-    const p = togglePick(emptyPick(), 3, TURN_OPTIONS)
+    const p = togglePick(emptyPick('atLeast'), 3, TURN_OPTIONS)
     expect([...p.values].sort()).toEqual([3, 5, 6])
     expect(isPicked(p, 5)).toBe(true)
     expect(isPicked(p, 2)).toBe(false)
@@ -27,18 +29,27 @@ describe('持続・最小CT の選び方', () => {
     expect(matchPick(p, undefined)).toBe(false)
   })
   it('以上は、選んでいる下限を押すと全部外し、ほかを押すと下限を移す', () => {
-    const p = togglePick(emptyPick(), 3, TURN_OPTIONS)
+    const p = togglePick(emptyPick('atLeast'), 3, TURN_OPTIONS)
     expect(togglePick(p, 3, TURN_OPTIONS).values).toEqual([])
     expect(togglePick(p, 5, TURN_OPTIONS).values).toEqual([6, 5])
     expect(togglePick(p, 1, TURN_OPTIONS).values).toEqual([6, 5, 3, 2, 1])
   })
   it('選択は 1 つずつ切り替え、以上に戻すと下限からまとめる', () => {
-    let p = togglePick(togglePick(emptyPick(false), 1, TURN_OPTIONS), 5, TURN_OPTIONS)
+    let p = togglePick(togglePick(emptyPick('pick'), 1, TURN_OPTIONS), 5, TURN_OPTIONS)
     expect(p.values).toEqual([1, 5])
     expect(matchPick(p, 3)).toBe(false)
-    p = setPickMode(p, true, TURN_OPTIONS)
+    p = setPickMode(p, 'atLeast', TURN_OPTIONS)
     expect(p.values).toEqual([6, 5, 3, 2, 1])
-    expect(setPickMode(p, false, TURN_OPTIONS).values).toEqual(p.values)
+    expect(setPickMode(p, 'pick', TURN_OPTIONS).values).toEqual(p.values)
+  })
+  it('以下は押した値より小さい選択肢をまとめて選び、以上と切り替えると境目を引き継ぐ', () => {
+    const p = togglePick(emptyPick('atMost'), 6, CT_OPTIONS)
+    expect(p.values).toEqual([6, 5, 4, 3, 1])
+    expect(matchPick(p, 2)).toBe(true)
+    expect(matchPick(p, 7)).toBe(false)
+    expect(pickText(p, '')).toBe('6以下')
+    expect(togglePick(p, 6, CT_OPTIONS).values).toEqual([])
+    expect(setPickMode(p, 'atLeast', CT_OPTIONS).values).toEqual([10, 8, 7, 6])
   })
 })
 
@@ -64,7 +75,7 @@ describe('複数の条件', () => {
     expect(ids([atk, np])).toEqual([2, 1])
   })
   it('条件ごとに別の絞り込みを掛ける', () => {
-    const long = cond(1, { catLabel: '攻撃力', targets: ['party'], turns: { atLeast: true, values: [3, 5, 6] } })
+    const long = cond(1, { catLabel: '攻撃力', targets: ['party'], turns: { mode: 'atLeast', values: [3, 5, 6] } })
     const self = cond(2, { catLabel: 'NP', targets: ['self'] })
     expect(ids([long])).toEqual([1])
     expect(ids([long, self])).toEqual([1])
@@ -84,7 +95,7 @@ describe('複数の条件', () => {
     expect(first.rows.map((r) => r.bold)).toEqual([[true], [true]])
   })
   it('絞り込みの解除は系統と選び方を残す', () => {
-    const c = cond(1, { catLabel: '攻撃力', targets: ['party'], turns: { atLeast: false, values: [3] } })
-    expect(clearedCondition(c)).toMatchObject({ catLabel: '攻撃力', targets: [], turns: { atLeast: false, values: [] } })
+    const c = cond(1, { catLabel: '攻撃力', targets: ['party'], turns: { mode: 'pick', values: [3] } })
+    expect(clearedCondition(c)).toMatchObject({ catLabel: '攻撃力', targets: [], turns: { mode: 'pick', values: [] } })
   })
 })

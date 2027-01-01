@@ -1,6 +1,6 @@
 // 効果の呼び名と、条件を短い言葉にする処理
 import { skillIconUrl } from '../../data/assets'
-import { keyIcon, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL } from '../../data/effectIndex'
+import { keyIcon, type CardMode, SPECIAL_ALL, SPECIAL_BUFF, SPECIAL_NP, TARGET_LABEL } from '../../data/effectIndex'
 import { DEFAULT_KINDS, pickText, SUM, type EffectCondition, type ServantFilter } from '../../data/effectSearch'
 import { AssetImg, CLASS_LABEL } from '../shared/common'
 
@@ -44,6 +44,13 @@ export const keyChip = (key: string) => {
     </span>
   )
 }
+
+/** 累計のカードの合計のしかた（値, 呼び名, 計算式） */
+export const CARD_MODES: [CardMode, string, string][] = [
+  ['main', '最大量の1色（とEX）', '(B or Q or A) + EX'],
+  ['one', '色とEXの中から最大量', 'B or Q or A or EX'],
+  ['all', '全色を合計', 'B + Q + A + EX'],
+]
 
 export const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 export const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
