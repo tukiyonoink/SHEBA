@@ -8,8 +8,35 @@ import type { AppState } from '../../state/store'
 import { AssetImg, CLASS_ORDER, classKey, Face, Section, useAsync, useBasicServants } from '../shared/common'
 import { ClassIcon, FilterChips } from './ServantGrid'
 
+/** 効果の短い呼び名（無いものは分類キーのまま） */
+const SHORT_LABEL: Record<string, string> = {
+  [SPECIAL_ALL]: '特攻アップ',
+  バスター性能アップ: 'Bアップ',
+  バスター耐性ダウン: 'B耐性ダウン',
+  クイック性能アップ: 'Qアップ',
+  クイック耐性ダウン: 'Q耐性ダウン',
+  アーツ性能アップ: 'Aアップ',
+  アーツ耐性ダウン: 'A耐性ダウン',
+  EX性能アップ: 'EXアップ',
+  攻撃力アップ: '攻撃アップ',
+  防御力ダウン: '防御ダウン',
+  宝具威力アップ: '宝具アップ',
+  宝具威力アップブースト: '宝具ブースト',
+  クリ威力アップ: 'クリアップ',
+  毎ターンNP獲得: '毎TのNP',
+  NP獲得量アップ: 'NP効率',
+  被ダメNP獲得量アップ: '被ダメNP',
+  毎ターンスター獲得: '毎Tの星',
+  スター獲得: '星獲得',
+  スター集中度アップ: '星集中',
+  スター集中度ダウン: '星集中ダウン',
+  スター発生率アップ: '星発生',
+  スキルCT短縮: 'CT短縮',
+  防御無視付与: '防御無視',
+  防御無視攻撃: '無視宝具',
+}
 const keyLabel = (key: string) =>
-  key === SPECIAL_ALL ? '特攻威力アップ' : key === 'EX性能アップ' ? 'EXアタック性能アップ' : key.startsWith(SPECIAL_NP) ? `特攻宝具〔${key.slice(SPECIAL_NP.length)}〕` : key.startsWith(SPECIAL_BUFF) ? `特攻付与〔${key.slice(SPECIAL_BUFF.length)}〕` : key
+  SHORT_LABEL[key] ? SHORT_LABEL[key] : key.startsWith(SPECIAL_NP) ? `特攻宝具〔${key.slice(SPECIAL_NP.length)}〕` : key.startsWith(SPECIAL_BUFF) ? `特攻付与〔${key.slice(SPECIAL_BUFF.length)}〕` : key
 
 const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
@@ -52,6 +79,8 @@ export function EffectTab({ state }: { state: AppState }) {
   const [order, setOrder] = useState<'amount' | 'rarity'>('amount')
   /** 防御・回復系より下を開く */
   const [showMore, setShowMore] = useState(false)
+  /** 累計でカードは、いちばん高い色だけを数える（false = すべて足す） */
+  const [bestColor, setBestColor] = useState(true)
   /** カードの中で、複合色バフだけに絞る */
   const [multiColor, setMultiColor] = useState(false)
 
@@ -90,14 +119,14 @@ export function EffectTab({ state }: { state: AppState }) {
         if (cards.length && !(b.npCard && cards.includes(b.npCard))) return []
         if (ranges.length && !(b.npTarget && ranges.includes(b.npTarget))) return []
         if (ownedOnly && !owned.has(id)) return []
-        const sum = summing ? sumEffects(m.map((x) => ({ k: x.row.k, e: x.hit })), sumKeys) : null
+        const sum = summing ? sumEffects(m.map((x) => ({ k: x.row.k, e: x.hit })), sumKeys, bestColor) : null
         const score: [number, number] = sum
           ? [sum.total.find((t) => t.unit === '%')?.value ?? 0, sum.total.find((t) => t.unit !== '%')?.value ?? 0]
           : largestAmount(m.flatMap((x) => x.hit))
         return [{ b, rows: m.sort((x, y) => x.row.k - y.row.k), sum, score }]
       })
       .sort((x, y) => (order === 'amount' ? y.score[0] - x.score[0] || y.score[1] - x.score[1] : 0) || y.b.rarity - x.b.rarity || y.b.collectionNo - x.b.collectionNo)
-  }, [index.data, byId, summing, sumKeys, category, multiColor, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, order])
+  }, [index.data, byId, summing, sumKeys, category, multiColor, bestColor, picked, kinds, targets, turns, cts, rarities, classes, cards, ranges, ownedOnly, owned, order])
 
   const choose = (label: string) => {
     setLimit(PAGE)
@@ -183,7 +212,18 @@ export function EffectTab({ state }: { state: AppState }) {
                   SUM_ROWS.map((row, i) =>
                     row ? (
                       <tr key={row[0]}>
-                        <th>{row[0]}</th>
+                        <th>
+                          {row[0]}
+                          {row[0] === 'カード' && (
+                            <div className="card-mode">
+                              {([true, false] as const).map((best) => (
+                                <button key={String(best)} className={`chip ${bestColor === best ? 'on' : ''}`} aria-pressed={bestColor === best} onClick={() => setBestColor(best)}>
+                                  {best ? '最高の色' : 'すべて'}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </th>
                         <td>
                           <FilterChips
                             options={row[1].map(keyChip)}
@@ -242,7 +282,7 @@ export function EffectTab({ state }: { state: AppState }) {
             <p className="muted">
               <small>
                 {summing
-                  ? '累計は、スキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。'
+                  ? '累計は、スキル・クラススキル・宝具の値の合計です（スキル Lv10、宝具 Lv1・OC1。宝具が複数あるときは大きいほう）。持続ターンや条件は考えません。カードが「最高の色」のときは、色ごとに足していちばん大きい色だけを数えます。'
                   : '効果量の順は、当てはまる効果のうちいちばん大きい値で比べます（スキル Lv10、宝具 Lv1・OC1）。'}
               </small>
             </p>

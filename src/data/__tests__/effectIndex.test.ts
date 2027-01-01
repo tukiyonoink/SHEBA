@@ -44,6 +44,17 @@ describe('sumEffects', () => {
   })
 })
 
+describe('sumEffects のカード', () => {
+  it('最高の色は、色ごとに足していちばん大きい色だけ', () => {
+    const rows: Parameters<typeof sumEffects>[0] = [
+      { k: 0, e: [['バスター性能アップ', 'self', 3, '30%'], ['バスター耐性ダウン', 'enemy', 3, '10%'], ['アーツ性能アップ', 'self', 3, '35%'], ['攻撃力アップ', 'self', 3, '20%']] },
+    ]
+    const keys = ['バスター性能アップ', 'バスター耐性ダウン', 'アーツ性能アップ', '攻撃力アップ']
+    expect(sumEffects(rows, keys, true).total).toEqual([{ value: 60, unit: '%' }])
+    expect(sumEffects(rows, keys).total).toEqual([{ value: 95, unit: '%' }])
+  })
+})
+
 describe('sumEffects の特攻', () => {
   it('特性が違う特攻は足さない。敵にかかるアップは数えない', () => {
     const rows: Parameters<typeof sumEffects>[0] = [

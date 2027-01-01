@@ -538,7 +538,7 @@ export interface BuffSum {
  * 累計：選んだ効果の値を 1 騎ぶん足し合わせる。スキルとクラススキルは足し、宝具は複数あっても同時に使えないので大きいほうだけ。
  * スキルは Lv10、宝具は宝具 Lv1・OC1。持続ターンや条件は考えない
  */
-export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[]): BuffSum {
+export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], keys: string[], bestColor = false): BuffSum {
   const add = <T extends Amount>(to: Map<string, T>, id: string, a: T) => {
     const cur = to.get(id)
     to.set(id, cur ? { ...cur, value: Math.round((cur.value + a.value) * 100) / 100 } : { ...a })
@@ -558,6 +558,17 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
   if (keys.includes(SPECIAL_ALL)) {
     const special = [...parts].filter(([, a]) => a.key.startsWith(SPECIAL_BUFF) && !keys.includes(a.key)).sort(([, a], [, b]) => b.value - a.value)
     for (const [id] of special.slice(1)) parts.delete(id)
+  }
+  // カードは色ごと（性能アップ＋耐性ダウン。EX も 1 つの色とみなす）に足して、いちばん大きい色だけにする
+  if (bestColor) {
+    const colorOf = (key: string) => ['バスター', 'アーツ', 'クイック', 'EX'].find((c) => key.startsWith(c))
+    const colors = new Map<string, number>()
+    for (const a of parts.values()) {
+      const c = colorOf(a.key)
+      if (c) colors.set(c, (colors.get(c) ?? 0) + a.value)
+    }
+    const best = [...colors].sort((a, b) => b[1] - a[1])[0]?.[0]
+    for (const [id, a] of parts) if (colorOf(a.key) && colorOf(a.key) !== best) parts.delete(id)
   }
   const total = new Map<string, Amount>()
   for (const { value, unit } of parts.values()) add(total, unit, { value, unit })
