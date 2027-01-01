@@ -104,3 +104,17 @@ describe('複数の条件', () => {
     expect(clearedCondition(c)).toMatchObject({ catLabel: '攻撃力', targets: [], turns: { mode: 'pick', values: [] } })
   })
 })
+
+describe('対象で絞るときのスター', () => {
+  const rows = [
+    row(1, 0, 6, [['スター獲得', 'self', 0, '50個'], ['クリ威力アップ', 'party', 3, '30%']]),
+    row(2, 0, 6, [['NPチャージ', 'self', 0, '50%'], ['クリ威力アップ', 'party', 3, '30%']]),
+  ]
+  const basics = [1, 2].map((id): SearchServant => ({ id, rarity: 5, collectionNo: id, classKey: 'saber' }))
+  const ids = (patch: Partial<EffectCondition>) => searchServants(rows, basics, [{ ...newCondition(1, '累計'), ...patch }], emptyServantFilter, new Set(), { by: 'rarity', condition: 0 }).map((h) => h.b.id)
+  it('スター獲得は「自身」でもパーティの星なので、味方を対象にした絞り込みに当てはまる。ほかの自身の効果は当てはまらない', () => {
+    expect(ids({ sumKeys: ['クリ威力アップ', 'スター獲得'], amounts: { スター獲得: ['1', ''] }, targets: ['party', 'others', 'one'] })).toEqual([1])
+    expect(ids({ sumKeys: ['NPチャージ'], targets: ['party'] })).toEqual([])
+    expect(ids({ sumKeys: ['スター獲得'], targets: ['enemy'] })).toEqual([])
+  })
+})

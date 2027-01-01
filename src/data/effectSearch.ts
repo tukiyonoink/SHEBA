@@ -175,6 +175,11 @@ interface Matched {
   score: [number, number]
 }
 
+/** スターはパーティで共有するので、データ上の対象が「自身」でも、味方を対象にした絞り込みに当てはめる */
+const SHARED_KEYS = ['スター獲得', '毎ターンスター獲得']
+const targetOk = (targets: EffectTarget[], key: string, target: EffectTarget | '') =>
+  !targets.length || (!!target && targets.includes(target)) || (SHARED_KEYS.includes(key) && !target.startsWith('enemy') && targets.some((t) => !t.startsWith('enemy')))
+
 /** 1 騎ぶんの行が条件を満たすなら、当てはまった行と合計を返す */
 export function matchCondition(c: EffectCondition, rows: EffectRow[], subKeys: string[]): Matched | null {
   const summing = c.catLabel === SUM
@@ -187,7 +192,7 @@ export function matchCondition(c: EffectCondition, rows: EffectRow[], subKeys: s
     const own = summing
       ? r.e.filter((e) => isSumKey(e[0], c.sumKeys) && (filterKeys.includes(e[0]) || amountValue(e)))
       : matchCategory(r, c.multiColor && category!.label === MULTI_COLOR.label ? MULTI_COLOR : category!).filter(([k]) => !c.picked.length || c.picked.includes(k))
-    const hit = own.filter(([, t, turn]) => (!c.targets.length || (t && c.targets.includes(t))) && matchPick(c.turns, turn))
+    const hit = own.filter(([k, t, turn]) => targetOk(c.targets, k, t) && matchPick(c.turns, turn))
     if (hit.length) matched.push({ row: r, hit })
   }
   if (!matched.length) return null

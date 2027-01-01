@@ -67,7 +67,7 @@ export type NpCards = (typeof NP_CARDS)[number][0]
 export const HIT_CARDS = [[0, 'なし'], [1, '1枚'], [2, '2枚'], [3, '3枚＋EX']] as const
 export type HitCards = (typeof HIT_CARDS)[number][0]
 
-export const DEFAULT_OC = 5
+export const DEFAULT_OC = 1
 
 export interface RankTab {
   questRef?: QuestRef | null
@@ -93,7 +93,7 @@ export interface RankTab {
   /** 殴りを確定クリティカルにする */
   crit: boolean
   rate?: number
-  /** 宝具の OC の段階（省略 = 5） */
+  /** 宝具の OC の段階（省略 = 1） */
   oc?: number
   /** 並び順：狙った敵へのダメージ・全部の敵の合計 */
   sort: 'main' | 'total'
