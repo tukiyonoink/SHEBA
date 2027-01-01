@@ -1,8 +1,9 @@
-// 案B の累計の選択肢。攻撃力とカードは左に見出しと or / and、下の区切りは項目名を出さずに並べる。
-import { useId, type ReactNode } from 'react'
+// 案B の累計の選択肢。攻撃力とカードは見出しの右に or / and の切り替え、カードは合計のしかたの右にアイコンだけのボタン。
+// 下の区切りは項目名を出さずに並べる。
+import { useId } from 'react'
 import { CARD_COLORS, SUM_ROWS } from '../../data/effectIndex'
 import type { EffectCondition } from '../../data/effectSearch'
-import { CARD_MODES } from '../effects/labels'
+import { CARD_MODES, HIDDEN_KEYS } from '../effects/labels'
 import { EffectChips, Formula, type Patch } from '../effects/parts'
 
 const rowKeys = (label: string) => SUM_ROWS.find((r) => r?.[0] === label)![1]
@@ -10,9 +11,10 @@ const FILTER_START = SUM_ROWS.indexOf(null)
 
 export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch }) {
   const radioName = useId()
-  const chips = (keys: string[]) => (
+  const chips = (keys: string[], iconOnly = false) => (
     <EffectChips
-      keys={keys}
+      iconOnly={iconOnly}
+      keys={keys.filter((k) => !HIDDEN_KEYS.includes(k))}
       value={cond.sumKeys.filter((k) => keys.includes(k))}
       onChange={(next) => patch({ sumKeys: [...cond.sumKeys.filter((k) => !keys.includes(k)), ...next] })}
       ranges={cond.numeric ? cond.amounts : null}
@@ -30,32 +32,34 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
       </button>
     )
   }
-  const andOr = (label: string): ReactNode => (
-    <span className="pg-andor">
-      {([false, true] as const).map((all) => (
-        <button key={String(all)} type="button" className={!!cond.allOf[label] === all ? 'on' : ''} aria-pressed={!!cond.allOf[label] === all} title={all ? '選んだ効果をすべて持つ' : '選んだ効果のどれかを持つ'} onClick={() => patch({ allOf: { ...cond.allOf, [label]: all } })}>
-          {all ? 'and' : 'or'}
-        </button>
-      ))}
-    </span>
-  )
+  /** or / and の切り替え（どこを押しても入れ替わる） */
+  const andOr = (label: string) => {
+    const all = !!cond.allOf[label]
+    return (
+      <button type="button" role="switch" aria-checked={all} aria-label={`${label}：選んだ効果をすべて持つ（and）`} title={all ? 'and：選んだ効果をすべて持つ' : 'or：選んだ効果のどれかを持つ'} className="pg-toggle" onClick={() => patch({ allOf: { ...cond.allOf, [label]: !all } })}>
+        <span className={all ? '' : 'on'}>or</span>
+        <span className={all ? 'on' : ''}>and</span>
+      </button>
+    )
+  }
   const card = rowKeys('カード')
   // 性能アップ（と EX）の段と、耐性ダウンの段。色の順（B・Q・A・EX）に並べる
   const cardRows = [0, 1].map((n) => CARD_COLORS.flatMap((c) => c.keys.slice(n, n + 1)).filter((k) => card.includes(k)))
 
   return (
     <div className="fx-effects pg-sum">
-      <div className="pg-sum-row">
-        <div className="pg-sum-side">
-          {title('攻撃力')}
-          {andOr('攻撃力')}
-        </div>
+      <div className="pg-sum-attack">
+        {title('攻撃力')}
+        {andOr('攻撃力')}
         {chips(rowKeys('攻撃力'))}
       </div>
       <div className="pg-sum-card">
-        {title('カード')}
-        <div className="pg-sum-row">
-          <div className="pg-sum-side">{andOr('カード')}</div>
+        <div className="pg-sum-head">
+          {title('カード')}
+          {andOr('カード')}
+        </div>
+        {/* 数値の欄を出すときは横に収まらないので、ボタンを下に回す */}
+        <div className={`pg-card-grid ${cond.numeric ? 'numeric' : ''}`}>
           <div className="card-mode">
             {CARD_MODES.map(([mode, label, formula]) => (
               <label key={mode}>
@@ -65,12 +69,14 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
               </label>
             ))}
           </div>
-        </div>
-        {cardRows.map((keys) => (
-          <div key={keys[0]} className="pg-sum-colors">
-            {chips(keys)}
+          <div className="pg-card-icons">
+            {cardRows.map((keys) => (
+              <div key={keys[0]} className="pg-sum-colors">
+                {chips(keys, true)}
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
       {SUM_ROWS.slice(0, FILTER_START).map((row) => row && !row[0] && <div key="rest">{chips(row[1])}</div>)}
       <hr />

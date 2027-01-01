@@ -1,13 +1,15 @@
 // 案B：PC は左に絞り込み・右に結果。スマホは結果を先に出し、下のボタンで絞り込みをシートで開く。
 import { useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { skillIconUrl } from '../../data/assets'
-import { categoryOf, SUM } from '../../data/effectSearch'
-import { conditionTags, effectText, servantTags } from '../effects/labels'
-import { CategoryGrid, ConditionFields, ConditionTabs, EffectPicker, ServantFields } from '../effects/parts'
+import { categoryOf, SUM, type EffectCondition } from '../../data/effectSearch'
+import { conditionTags, effectText, HIDDEN_KEYS } from '../effects/labels'
+import { CardTypeControl, CategoryGrid, ClassControl, ConditionFields, EffectPicker, NpRangeControl, OwnedControl, RarityControl } from '../effects/parts'
 import { ResultEmpty, ResultList, ResultNote, SortSelect } from '../effects/Results'
 import type { EffectSearch } from '../effects/useEffectSearch'
 import { AssetImg } from '../shared/common'
 import { Modal } from '../shared/Modal'
+import { TabBar } from '../shared/TabBar'
 import { SumPanel } from './SumPanel'
 import { Tags } from './Tags'
 
@@ -18,42 +20,121 @@ const subscribe = (onChange: () => void) => {
   return () => m.removeEventListener('change', onChange)
 }
 
-/** 絞り込みの中身。効果・効き方・サーヴァントを上から並べる */
-function Panel({ search }: { search: EffectSearch }) {
-  const [picking, setPicking] = useState(false)
-  const i = search.current
-  const cond = search.conditions[i]
-  const patch = (p: Partial<typeof cond>) => search.patch(i, p)
+/** 系統のアイコン（累計は Σ） */
+function CategoryMark({ cond, size }: { cond: EffectCondition; size: number }) {
   const category = categoryOf(cond)
+  return category ? (
+    <AssetImg src={skillIconUrl(category.icon)} alt="" width={size} height={size} />
+  ) : (
+    <span className="cat-sum" style={{ width: size, height: size }} aria-hidden="true">
+      Σ
+    </span>
+  )
+}
+
+/** タブ（タブごとに別の検索）。左のアイコンは 1 つ目の条件の系統で、押すと変えられる */
+function SearchTabs({ search, onPickEffect }: { search: EffectSearch; onPickEffect: () => void }) {
+  return (
+    <div className="pg-tabs">
+      <TabBar
+        labels={search.tabs.map((_, i) => `タブ${i + 1}`)}
+        idx={search.tab}
+        onSelect={search.selectTab}
+        onAdd={() => search.addTab()}
+        onDuplicate={() => search.addTab(search.tab)}
+        onRemove={search.tabs.length > 1 ? search.removeTab : undefined}
+        leading={(i) => {
+          const first = search.tabs[i].conditions[0]
+          const label = `タブ${i + 1}の効果（${first.catLabel ?? '未選択'}）を変える`
+          return (
+            <button
+              type="button"
+              className="pg-tab-icon"
+              aria-label={label}
+              title={label}
+              aria-haspopup="dialog"
+              onClick={() => {
+                search.selectTab(i)
+                onPickEffect()
+              }}
+            >
+              <CategoryMark cond={first} size={20} />
+            </button>
+          )
+        }}
+      />
+    </div>
+  )
+}
+
+/** 絞り込みの中身。条件を上から並べる。2 つ目からの条件は、見出しで効果を変える */
+function Panel({ search, onPickEffect }: { search: EffectSearch; onPickEffect: (i: number) => void }) {
+  const multi = search.conditions.length > 1
   return (
     <div className="pg-panel">
-      <ConditionTabs search={search} />
-      <button type="button" className="pg-effect-button" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-        {category ? <AssetImg src={skillIconUrl(category.icon)} alt="" width={26} height={26} /> : <span className="cat-sum" aria-hidden="true">Σ</span>}
-        <strong>{cond.catLabel ?? '効果を選ぶ'}</strong>
-        <span className="muted">変更 ▾</span>
-      </button>
-      {picking && (
-        <Modal title="効果を選ぶ" className="effect-tab" onClose={() => setPicking(false)}>
-          <CategoryGrid
-            search={search}
-            index={i}
-            allOpen
-            onPick={(label) => {
-              if (label !== cond.catLabel) search.choose(i, label)
-              setPicking(false)
-            }}
-          />
-        </Modal>
-      )}
-      <div className="fx-table">
-        {cond.catLabel === SUM ? <SumPanel key={cond.id} cond={cond} patch={patch} /> : <EffectPicker key={cond.id} search={search} cond={cond} patch={patch} />}
-        <ConditionFields cond={cond} patch={patch} />
-        <ServantFields search={search} />
-      </div>
-      <button className="mini" onClick={() => search.clear(i)}>
+      {search.conditions.map((cond, i) => {
+        const patch = (p: Partial<EffectCondition>) => search.patch(i, p)
+        return (
+          <div key={`${search.tabs[search.tab].id}:${cond.id}`} className="pg-cond">
+            {multi && (
+              <div className="pg-cond-head">
+                <strong>条件{i + 1}</strong>
+                {i > 0 && (
+                  <>
+                    <button type="button" className="pg-effect-button" aria-haspopup="dialog" onClick={() => onPickEffect(i)}>
+                      <CategoryMark cond={cond} size={22} />
+                      <strong>{cond.catLabel ?? '効果を選ぶ'}</strong>
+                      <span className="muted">変更 ▾</span>
+                    </button>
+                    <button type="button" className="mini danger" aria-label={`条件${i + 1}を削除`} title="この条件を削除" onClick={() => search.remove(i)}>
+                      ×
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="fx-table">
+              {cond.catLabel === SUM ? <SumPanel cond={cond} patch={patch} /> : <EffectPicker search={search} cond={cond} patch={patch} hidden={HIDDEN_KEYS} />}
+              <ConditionFields cond={cond} patch={patch} />
+            </div>
+          </div>
+        )
+      })}
+      <button className="mini" onClick={search.clearAll}>
         絞り込みを解除
       </button>
+    </div>
+  )
+}
+
+/** 枠の下辺に重ねる「条件を追加」。PC は近づくと浮かび上がる */
+const AddCondition = ({ search }: { search: EffectSearch }) => (
+  <div className="pg-add-cond">
+    <button type="button" className="mini" onClick={() => search.add()}>
+      ＋条件を追加
+    </button>
+  </div>
+)
+
+/** サーヴァントの絞り込み。結果の一番上に、レア度・宝具タイプ・宝具の範囲の行と、クラスの行を置く */
+function ServantBar({ search }: { search: EffectSearch }) {
+  const { filter, patchFilter: patch } = search
+  return (
+    <div className="pg-svt-filters">
+      <div className="pg-svt-row">
+        <div role="group" aria-label="レア度">
+          <RarityControl filter={filter} patch={patch} />
+        </div>
+        <div role="group" aria-label="宝具タイプ">
+          <CardTypeControl filter={filter} patch={patch} />
+        </div>
+        <div role="group" aria-label="宝具の範囲">
+          <NpRangeControl filter={filter} patch={patch} />
+        </div>
+      </div>
+      <div className="pg-svt-row classes" role="group" aria-label="クラス">
+        <ClassControl filter={filter} patch={patch} />
+      </div>
     </div>
   )
 }
@@ -61,48 +142,77 @@ function Panel({ search }: { search: EffectSearch }) {
 export function LayoutSplit({ search }: { search: EffectSearch }) {
   const wide = useSyncExternalStore(subscribe, () => window.matchMedia(WIDE).matches)
   const [sheet, setSheet] = useState(false)
-  const i = search.current
-  const cond = search.conditions[i]
-  const tags = [...conditionTags(cond, (p) => search.patch(i, p)), ...servantTags(search.filter, search.patchFilter)]
+  /** 効果を選んでいる条件の番号 */
+  const [picking, setPicking] = useState<number | null>(null)
+  const multi = search.conditions.length > 1
+  const tags = search.conditions.flatMap((c, i) =>
+    conditionTags(c, (p) => search.patch(i, p)).map(([text, remove]): [string, () => void] => [multi ? `条件${i + 1}：${text}` : text, remove]),
+  )
+  const picked = picking === null ? undefined : search.conditions[picking]
 
   return (
-    <div className="pg-split">
-      {wide && (
-        <aside className="section pg-side">
-          <Panel search={search} />
-        </aside>
-      )}
-      <div className="section pg-main">
-        <div className="pg-bar">
-          <strong>該当 {search.results.length} 騎</strong>
-          <SortSelect search={search} />
+    <>
+      <SearchTabs search={search} onPickEffect={() => setPicking(0)} />
+      <div className="pg-split">
+        {wide && (
+          <aside className="pg-side">
+            <div className="section pg-side-body">
+              <Panel search={search} onPickEffect={setPicking} />
+            </div>
+            <AddCondition search={search} />
+          </aside>
+        )}
+        <div className="section pg-main">
+          <ServantBar search={search} />
+          <div className="pg-bar">
+            <strong>該当 {search.results.length} 騎</strong>
+            <OwnedControl filter={search.filter} patch={search.patchFilter} />
+            <SortSelect search={search} />
+          </div>
+          <p className="pg-current">
+            {search.conditions.map((c, n) => (
+              <span key={c.id}>
+                {multi ? `条件${n + 1}：` : ''}
+                {effectText(c)}
+              </span>
+            ))}
+          </p>
+          <Tags tags={tags} />
+          <ResultNote search={search} />
+          <ResultEmpty search={search} />
+          <ResultList search={search} />
         </div>
-        <p className="pg-current">
-          {search.conditions.map((c, n) => (
-            <span key={c.id}>
-              {search.conditions.length > 1 ? `条件${n + 1}：` : ''}
-              {effectText(c)}
-            </span>
-          ))}
-        </p>
-        <Tags tags={tags} />
-        <ResultNote search={search} />
-        <ResultEmpty search={search} />
-        <ResultList search={search} />
-      </div>
-      {!wide && (
-        <button type="button" className="primary pg-fab" onClick={() => setSheet(true)}>
-          絞り込み{tags.length ? `（${tags.length}）` : ''}
-        </button>
-      )}
-      {!wide && sheet && (
-        <Modal title="絞り込み" className="pg-sheet effect-tab" onClose={() => setSheet(false)}>
-          <Panel search={search} />
-          <button type="button" className="primary pg-apply" onClick={() => setSheet(false)}>
-            {search.results.length} 騎を表示
+        {!wide && (
+          <button type="button" className="primary pg-fab" onClick={() => setSheet(true)}>
+            絞り込み{tags.length ? `（${tags.length}）` : ''}
           </button>
-        </Modal>
-      )}
-    </div>
+        )}
+        {!wide && sheet && (
+          <Modal title="絞り込み" className="pg-sheet effect-tab" onClose={() => setSheet(false)}>
+            <Panel search={search} onPickEffect={setPicking} />
+            <AddCondition search={search} />
+            <button type="button" className="primary pg-apply" onClick={() => setSheet(false)}>
+              {search.results.length} 騎を表示
+            </button>
+          </Modal>
+        )}
+      </div>
+      {picked &&
+        // 固定した左の枠の中に置くと上のタブの下に潜るので、外（#root の直下）に出す
+        createPortal(
+          <Modal title="効果を選ぶ" className="effect-tab" onClose={() => setPicking(null)}>
+            <CategoryGrid
+              search={search}
+              index={picking!}
+              allOpen
+              onPick={(label) => {
+                if (label !== picked.catLabel) search.choose(picking!, label)
+                setPicking(null)
+              }}
+            />
+          </Modal>,
+          document.getElementById('root')!,
+        )}
+    </>
   )
 }

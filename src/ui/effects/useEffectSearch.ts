@@ -19,15 +19,51 @@ import { classKey, useAsync, useBasicServants } from '../shared/common'
 
 export const PAGE = 60
 
+/** タブ 1 つぶんの検索（条件・サーヴァントの絞り込み・並び順） */
+interface SearchState {
+  id: number
+  conditions: EffectCondition[]
+  /** 案A・C で開いている条件 */
+  current: number
+  filter: ServantFilter
+  order: Order
+}
+const newSearch = (id: number, defaultCat: string | null): SearchState => ({ id, conditions: [newCondition(1, defaultCat)], current: 0, filter: emptyServantFilter, order: { by: 'amount', condition: 0 } })
+
 /** defaultCat = 新しい条件で初めに選んでおく系統 */
 export function useEffectSearch(state: AppState, defaultCat: string | null = null) {
   const index = useAsync(getEffectIndex, [])
   const { data: basics } = useBasicServants()
-  const [conditions, setConditions] = useState<EffectCondition[]>(() => [newCondition(1, defaultCat)])
-  const [current, setCurrent] = useState(0)
-  const [filter, setFilter] = useState<ServantFilter>(emptyServantFilter)
-  const [order, setOrder] = useState<Order>({ by: 'amount', condition: 0 })
+  const [tabs, setTabs] = useState(() => ({ list: [newSearch(1, defaultCat)], idx: 0 }))
   const [limit, setLimit] = useState(PAGE)
+  const tab = tabs.list[tabs.idx]
+  const { conditions, filter, order, current } = tab
+  /** 開いているタブを変える */
+  const setTab = (fn: (t: SearchState) => SearchState) => setTabs((s) => ({ ...s, list: s.list.map((t, j) => (j === s.idx ? fn(t) : t)) }))
+  const setConditions = (fn: (cs: EffectCondition[]) => EffectCondition[]) => setTab((t) => ({ ...t, conditions: fn(t.conditions) }))
+  const setCurrent = (fn: number | ((c: number) => number)) => setTab((t) => ({ ...t, current: typeof fn === 'number' ? fn : fn(t.current) }))
+  const setOrder = (next: Order) => setTab((t) => ({ ...t, order: next }))
+
+  const selectTab = (idx: number) => {
+    setLimit(PAGE)
+    setTabs((s) => ({ ...s, idx }))
+  }
+  /** タブを足す。from があればそのタブを複製する */
+  const addTab = (from?: number) => {
+    setLimit(PAGE)
+    setTabs((s) => {
+      const id = Math.max(...s.list.map((t) => t.id)) + 1
+      const added = from === undefined ? newSearch(id, defaultCat) : { ...s.list[from], id }
+      return { list: [...s.list, added], idx: s.list.length }
+    })
+  }
+  const removeTab = (i: number) => {
+    setLimit(PAGE)
+    setTabs((s) => {
+      const list = s.list.filter((_, j) => j !== i)
+      return { list, idx: Math.min(list.length - 1, s.idx > i ? s.idx - 1 : s.idx) }
+    })
+  }
 
   const owned = useMemo(() => new Set(state.owned.map((e) => e.svtId)), [state.owned])
   const servants = useMemo(() => (basics ?? []).map((b) => ({ ...b, classKey: classKey(b.className) })), [basics])
@@ -57,21 +93,31 @@ export function useEffectSearch(state: AppState, defaultCat: string | null = nul
   const remove = (i: number) => {
     setConditions((cs) => (cs.length > 1 ? cs.filter((_, j) => j !== i) : [newCondition(cs[0].id, defaultCat)]))
     setCurrent((c) => Math.max(0, c > i || c >= conditions.length - 1 ? c - 1 : c))
-    setOrder((o) => ({ ...o, condition: 0 }))
+    setTab((t) => ({ ...t, order: { ...t.order, condition: 0 } }))
     setLimit(PAGE)
   }
   const patchFilter = (p: Partial<ServantFilter>) => {
     setLimit(PAGE)
-    setFilter((f) => ({ ...f, ...p }))
+    setTab((t) => ({ ...t, filter: { ...t.filter, ...p } }))
   }
   /** i 番目の条件の絞り込みと、サーヴァントの絞り込みを初めに戻す */
   const clear = (i: number) => {
-    setConditions((cs) => cs.map((c, j) => (j === i ? clearedCondition(c) : c)))
-    setFilter(emptyServantFilter)
+    setTab((t) => ({ ...t, conditions: t.conditions.map((c, j) => (j === i ? clearedCondition(c) : c)), filter: emptyServantFilter }))
+    setLimit(PAGE)
+  }
+  /** すべての条件の絞り込みと、サーヴァントの絞り込みを初めに戻す */
+  const clearAll = () => {
+    setTab((t) => ({ ...t, conditions: t.conditions.map(clearedCondition), filter: emptyServantFilter }))
     setLimit(PAGE)
   }
 
   return {
+    tabs: tabs.list,
+    tab: tabs.idx,
+    selectTab,
+    addTab,
+    removeTab,
+    clearAll,
     loading: index.loading,
     error: index.error,
     ready: !!index.data,

@@ -1,7 +1,7 @@
 // 検索の絞り込みの部品。検索タブとプレイグラウンドの各レイアウトが並べ方を変えて使う。
 import { useId, useState, type ReactNode } from 'react'
 import { skillIconUrl } from '../../data/assets'
-import { CARD_COLORS, CATEGORY_GROUPS, EFFECT_CATEGORIES, MULTI_COLOR, SUM_ROWS, TARGET_LABEL, VALUELESS_KEYS, type EffectTarget } from '../../data/effectIndex'
+import { CARD_COLORS, CATEGORY_GROUPS, EFFECT_CATEGORIES, keyIcon, MULTI_COLOR, SUM_ROWS, TARGET_LABEL, VALUELESS_KEYS, type EffectTarget } from '../../data/effectIndex'
 import { CT_OPTIONS, isPicked, setPickMode, SUM, togglePick, TURN_OPTIONS, type EffectCondition, type NumPick, type PickMode, type RangeText, type ServantFilter } from '../../data/effectSearch'
 import { ClassIcon, FilterChips } from '../servants/ServantGrid'
 import { AssetImg, CLASS_ORDER } from '../shared/common'
@@ -86,7 +86,7 @@ export function CategoryGrid({ search, index, allOpen = false, onPick }: { searc
 }
 
 /** 効果の選択肢。数値入力をするときは、右に以上・以下の欄を出す */
-export function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: string[]; value: string[]; onChange: (v: string[]) => void; ranges: RangeText | null; onRange: (key: string, v: [string, string]) => void }) {
+export function EffectChips({ keys, value, onChange, ranges, onRange, iconOnly = false }: { keys: string[]; value: string[]; onChange: (v: string[]) => void; ranges: RangeText | null; onRange: (key: string, v: [string, string]) => void; iconOnly?: boolean }) {
   return (
     <div className="chips">
       {keys.map((key) => {
@@ -94,8 +94,8 @@ export function EffectChips({ keys, value, onChange, ranges, onRange }: { keys: 
         const range = ranges?.[key] ?? ['', '']
         return (
           <span key={key} className="effect-chip">
-            <button type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== key) : [...value, key])}>
-              {keyChip(key)}
+            <button type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} aria-label={iconOnly ? keyLabel(key) : undefined} title={iconOnly ? keyLabel(key) : undefined} onClick={() => onChange(on ? value.filter((x) => x !== key) : [...value, key])}>
+              {iconOnly ? <AssetImg src={skillIconUrl(keyIcon(key)!)} alt="" width={24} height={24} loading="lazy" /> : keyChip(key)}
             </button>
             {ranges && !VALUELESS_KEYS.includes(key) && (
               <span className="effect-range">
@@ -180,10 +180,10 @@ export function Field({ label, children, extra }: { label: string; children: Rea
 }
 
 /** 効果の中身（系統の中の効果、累計の足し合わせる効果、数値の範囲） */
-export function EffectPicker({ search, cond, patch }: { search: EffectSearch; cond: EffectCondition; patch: Patch }) {
+export function EffectPicker({ search, cond, patch, hidden = [] }: { search: EffectSearch; cond: EffectCondition; patch: Patch; hidden?: string[] }) {
   const radioName = useId()
   const summing = cond.catLabel === SUM
-  const subKeys = search.subKeys(cond)
+  const subKeys = search.subKeys(cond).filter((k) => !hidden.includes(k))
   const chips = (keys: string[], value: string[], onChange: (v: string[]) => void) => (
     <EffectChips keys={keys} value={value} onChange={onChange} ranges={cond.numeric ? cond.amounts : null} onRange={(key, v) => patch({ amounts: { ...cond.amounts, [key]: v } })} />
   )

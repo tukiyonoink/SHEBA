@@ -52,6 +52,9 @@ export const CARD_MODES: [CardMode, string, string][] = [
   ['all', '全色を合計', 'B + Q + A + EX'],
 ]
 
+/** 案B ではボタンを出さない効果 */
+export const HIDDEN_KEYS = ['防御無視攻撃']
+
 export const KIND_LABEL = ['スキル', '宝具', 'クラススキル']
 export const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
 export const RANGE_LABEL = { all: '全体', one: '単体', support: '補助' } as const

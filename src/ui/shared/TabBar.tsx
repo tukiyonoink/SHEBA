@@ -8,6 +8,7 @@ export function TabBar({
   onAdd,
   onDuplicate,
   onRemove,
+  leading,
 }: {
   labels: ReactNode[]
   idx: number
@@ -16,6 +17,8 @@ export function TabBar({
   onDuplicate: () => void
   /** 無ければ削除ボタンを出さない（タブが 1 つのとき） */
   onRemove?: (i: number) => void
+  /** 見出しの左に置くもの（見出しとは別に押せる） */
+  leading?: (i: number) => ReactNode
 }) {
   const [menu, setMenu] = useState(false)
   useEffect(() => {
@@ -30,6 +33,7 @@ export function TabBar({
         <nav className="calc-tabbar">
           {labels.map((label, i) => (
             <span key={i} className={`calc-tab ${idx === i ? 'on' : ''}`}>
+              {leading?.(i)}
               <button className={idx === i ? 'on' : ''} onClick={() => onSelect(i)}>
                 {label}
               </button>

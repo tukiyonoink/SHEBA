@@ -46,27 +46,62 @@
 /* 案B */
 @media (min-width: 900px) {
   .pg-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 12px; align-items: start; }
-  .pg-side { position: sticky; top: 48px; max-height: calc(100vh / var(--z) - 64px); overflow-y: auto; }
+  .pg-side { position: sticky; top: 48px; margin-bottom: 20px; }
+  .pg-side-body { max-height: calc(100vh / var(--z) - 80px); overflow-y: auto; margin-bottom: 0; padding-bottom: 18px; }
 }
+/* タブは低くし、左に系統のアイコン */
+.pg-tabs .calc-tabbar button { min-height: 28px; padding: 2px 4px; font-size: 0.82rem; line-height: 1.3; }
+.pg-tabs .calc-tabbar .calc-tab > button.pg-tab-icon { flex: none; display: flex; align-items: center; padding: 2px 4px 2px 8px; border: 0; border-radius: 0; background: transparent; }
+.pg-tabs .calc-tab.on { background: var(--accent, #2563eb); }
+.pg-tabs .calc-tab .cat-sum { font-size: 0.8rem; background: var(--panel); color: var(--text); }
+.pg-tabs .calc-tabbar { background: var(--panel); }
 .pg-panel .fx-field { grid-template-columns: minmax(0, 1fr); }
 .pg-panel .fx-label { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0; }
-.pg-effect-button { display: flex; width: 100%; align-items: center; gap: 8px; margin-bottom: 2px; text-align: left; }
+.pg-cond + .pg-cond { margin-top: 8px; border-top: 3px solid var(--accent); }
+.pg-cond-head { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+.pg-cond-head > strong { white-space: nowrap; font-size: 0.85rem; }
+.pg-effect-button { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 3px 10px; text-align: left; }
 .pg-effect-button .muted { margin-left: auto; font-size: 0.8rem; }
-.pg-sum-row { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 8px; align-items: start; }
-.pg-sum-side { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.pg-sum-title { border: 0; background: transparent; padding: 4px 0 0; font-size: 0.8rem; font-weight: bold; white-space: nowrap; }
+.pg-add-cond { display: flex; justify-content: center; align-items: center; height: 26px; }
+.pg-add-cond button { background: var(--panel); border-radius: 999px; padding: 0 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; transition: opacity 0.15s, transform 0.15s; }
+.pg-side > .pg-add-cond { position: absolute; left: 0; right: 0; bottom: -13px; z-index: 3; }
+@media (hover: hover) {
+  .pg-add-cond button { opacity: 0; transform: scale(0.92); }
+  .pg-add-cond:hover button, .pg-add-cond button:focus-visible { opacity: 1; transform: none; }
+}
+.pg-sum-attack, .pg-sum-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pg-sum-title { border: 0; background: transparent; padding: 0; font-size: 0.8rem; font-weight: bold; white-space: nowrap; }
 .pg-sum-title.on { color: var(--accent); }
-.pg-andor { display: flex; flex-direction: column; align-items: flex-start; }
-.pg-andor button { min-height: 0; padding: 0 3px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--muted); font-size: 0.62rem; line-height: 1.4; opacity: 0.4; }
-.pg-andor button.on { border-color: var(--line); opacity: 0.85; }
+.pg-toggle { display: inline-flex; min-height: 0; padding: 1px; gap: 0; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 0.65rem; line-height: 1.5; }
+.pg-toggle span { padding: 0 6px; border-radius: 999px; color: var(--muted); opacity: 0.55; }
+.pg-toggle span.on { background: var(--accent-soft); color: var(--text); opacity: 1; }
 .pg-sum-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.pg-sum-card > .pg-sum-title { align-self: flex-start; padding-top: 0; }
-.pg-sum-card .card-mode { margin: 0; }
-.pg-sum-colors .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pg-card-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.pg-card-grid.numeric { grid-template-columns: minmax(0, 1fr); }
+.pg-card-grid .card-mode { margin: 0; }
+.pg-card-grid .card-mode label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4px; line-height: 1.3; }
+.pg-card-grid .card-mode small { grid-column: 2; }
+.pg-card-icons { display: flex; flex-direction: column; gap: 4px; }
+.pg-sum-colors .chips { display: grid; grid-template-columns: repeat(4, 34px); gap: 3px; }
+.pg-card-grid.numeric .pg-sum-colors .chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pg-sum-colors .effect-chip { flex-direction: column; }
-.pg-sum-colors .chip { justify-content: center; padding-left: 1px; padding-right: 1px; }
+.pg-sum-colors .chip { justify-content: center; padding: 3px 0; }
 .pg-sum-colors .effect-range { align-items: center; }
 .pg-sum hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+/* 結果の上のサーヴァントの絞り込み：幅が狭くても 1 行に収める */
+.pg-svt-filters { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pg-svt-row { display: flex; justify-content: space-between; gap: 8px; }
+.pg-svt-row .chips { flex-wrap: nowrap; gap: 2px; }
+.pg-svt-row .chip { justify-content: center; min-height: 30px; padding: 0 6px; white-space: nowrap; font-size: 0.75rem; }
+.pg-svt-row.classes .class-grid { flex: 1; min-width: 0; }
+.pg-svt-row.classes .chips { display: flex; max-width: none; }
+.pg-svt-row.classes .chip { flex: 1; min-width: 0; padding: 0; }
+.pg-svt-row.classes .class-icon { width: 100%; max-width: 26px; height: auto; }
+@media (max-width: 600px) {
+  .pg-svt-row { gap: 4px; }
+  .pg-svt-row .chips { gap: 1px; }
+  .pg-svt-row .chip { padding: 0 2px; font-size: 0.66rem; }
+}
 .pg-current { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.85rem; font-weight: bold; }
 .pg-main .effect-result, .pg-main .effect-result tbody { display: block; border: 0; }
 .pg-main .effect-result thead { display: none; }
@@ -100,3 +135,4 @@
 .pg-editor > .mini { align-self: flex-end; }
 .pg-add { display: block; width: 100%; margin-bottom: 8px; border-style: dashed; font-weight: bold; color: var(--accent); }
 .pg-editor .fx-effects { padding: 0; border: 0; }
+.pg-side-body .pg-panel > .pg-cond:first-child .fx-effects { padding-top: 0; }
