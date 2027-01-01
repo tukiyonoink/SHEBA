@@ -3,9 +3,11 @@ import { getEquips, type EquipSummary } from '../../data/atlas'
 import { DEFAULT_ADD, type AddDefaults, type CeDefault, type CeEntry } from '../../state/store'
 import { buildCe } from '../../engine/parse/ce'
 import { isRelevantEffect } from '../../engine/parse/effects'
-import { Face, useAsync } from '../shared/common'
+import { Face } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 import { useKept } from '../shared/useKept'
-import { CeFilterTable, groupCes, tagsOf, type Tag } from './ceGroups'
+import { CeFilterTable } from './ceGroups'
+import { groupCes, tagsOf, type Tag } from './ceList'
 
 /** 概念礼装を選ぶポップアップ。選ぶと閉じる（中身は CePickerBody） */
 export function CePickerModal({ onClose, ...props }: Parameters<typeof CePickerBody>[0] & { onClose: () => void }) {

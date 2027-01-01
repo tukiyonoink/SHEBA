@@ -2,7 +2,7 @@ import { getServant } from '../../data/atlas'
 import { formIndex, SKILL_FORMS } from '../../data/skillForms'
 import { npVariants } from '../../engine/parse/skills'
 import type { ServantEntry } from '../../state/store'
-import { useAsync } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 
 /**
  * 宝具タイプ変更のある宝具と、霊基でスキルが入れ替わるサーヴァントの霊基の選択。

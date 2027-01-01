@@ -1,7 +1,7 @@
 // クエストの枠の下：消費・絆・EXP と「詳細」、ドロップは 1 行。詳しい内容はポップアップで見る。
 import { useState } from 'react'
 import { getDropItems, getQuestPhase, type DropItem } from '../../data/atlas'
-import { useAsync } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 import { Modal } from '../shared/Modal'
 
 /** 1 周あたりの数：1 未満は確率（%）、それ以上は個数 */

@@ -12,7 +12,9 @@ import { defaultServantLevel, type AppState } from '../../state/store'
 import type { EnemySpec } from '../../engine/types'
 import { questFromPhase } from '../../engine/quest'
 import { appmediaSearchUrl } from '../shared/links'
-import { CLASS_LABEL, CLASS_ORDER, Face, useAsync } from '../shared/common'
+import { Face } from '../shared/common'
+import { useAsync } from '../shared/hooks'
+import { CLASS_LABEL, CLASS_ORDER } from '../shared/constants'
 
 /** 入力欄はすべて文字列で持つ（空欄 = 0） */
 interface Calc extends ManualInput {
@@ -96,10 +98,11 @@ export function DamageCalc({ state }: { state: AppState }) {
   const [picking, setPicking] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [lvOpen, setLvOpen] = useState(false)
-  const [svt, setSvt] = useState<NiceServant | null>(null)
+  const [loadedSvt, setSvt] = useState<NiceServant | null>(null)
+  // 別の騎を選んで読み込んでいる間は、前の騎を使わない
+  const svt = loadedSvt?.id === c.svtId ? loadedSvt : null
   useEffect(() => {
     let live = true
-    setSvt(null)
     if (c.svtId !== null) getServant(c.svtId).then((s) => live && setSvt(s)).catch(() => {})
     return () => {
       live = false

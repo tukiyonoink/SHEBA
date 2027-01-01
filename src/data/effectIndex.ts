@@ -566,7 +566,7 @@ export function sumEffects(rows: { k: EffectRow['k']; e: EffectRow['e'] }[], key
       const a = isSumKey(item[0], keys) ? amountValue(item) : null
       if (a) add(row.k === 1 ? own : parts, `${item[0]}\n${a.unit}`, { ...a, key: item[0] })
     }
-    for (const [id, a] of own) if (!(npMax.get(id)?.value! >= a.value)) npMax.set(id, a)
+    for (const [id, a] of own) if (!((npMax.get(id)?.value ?? -Infinity) >= a.value)) npMax.set(id, a)
   }
   for (const [id, a] of npMax) add(parts, id, a)
   // 「特攻」でまとめて選んだときは、相手の特性が違う特攻は足さず、いちばん大きいものだけにする

@@ -7,7 +7,6 @@ import type { BuffEffect, Effect, QuestSpec, Relations, UnitSpec } from '../type
 
 const rel: Relations = { classAttackRate: { saber: 1000 }, classRelation: { saber: { saber: 1000 } }, attributeRelation: { earth: { earth: 1000 } } }
 const opts = { allowPunch: false, allowCrit: false, overkillOnKillingHit: false }
-const cond = { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }
 
 const fn = (quest: number[]) =>
   ({

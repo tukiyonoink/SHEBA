@@ -11,8 +11,9 @@ import { loadQuest, prepareSearch } from '../../state/prepare'
 import type { AppState } from '../../state/store'
 import { QuestModal } from '../quest/QuestModal'
 import { PartySelect } from '../servants/PartyPanel'
-import { Section, useAsync, useBasicServants } from '../shared/common'
-import { COLUMNS, type Grouped, type Sort, type SortKey } from './ResultTable'
+import { Section } from '../shared/common'
+import { useAsync, useBasicServants } from '../shared/hooks'
+import { COLUMNS, type Grouped, type Sort, type SortKey } from './columns'
 import { SearchResults } from './SearchResults'
 import { SearchTree, type TraceUnit } from './SearchTree'
 import { StepPanel } from './StepPanel'
@@ -42,7 +43,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [nears, setNears] = useState<NearMiss['near'][]>([])
   const lastExhaustive = useRef(false)
-  const lastPreset = useRef(false)
+  const [lastPreset, setLastPreset] = useState(false)
   const solutionsRef = useRef<Solution[]>([])
   const sortedRef = useRef<Solution[]>([])
   const [running, setRunning] = useState(false)
@@ -127,7 +128,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
     }
     setSuggestions([])
     lastExhaustive.current = exhaustive
-    lastPreset.current = !!presetSize
+    setLastPreset(!!presetSize)
     traceParties.current = []
     traceOverflow.current = []
     setTraceView(null)
@@ -379,7 +380,7 @@ export function SearchTab({ state, update }: { state: AppState; update: (fn: (s:
           <SearchTree parties={traceView.parties} units={traceUnits} overflow={traceView.overflow} version={traceView.version} turnWaves={traceWaves} />
         </Section>
       )}
-      {!running && progress?.done && !lastPreset.current && (
+      {!running && progress?.done && !lastPreset && (
         <Section title="追加探索">
           <div className="row">
             <button onClick={() => start(lastExhaustive.current, undefined, true)} title="今の育成のままでは足りない分を、宝具 Lv・スキル Lv・フォウ・アペンド・レベルを上げた場合として探し、必要な強化だけを出します">

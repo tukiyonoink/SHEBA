@@ -194,7 +194,10 @@ export class Battle {
   private runEntry(i: number, later: boolean) {
     for (const b of this.units[i].buffs) {
       if (b.trigger?.phase !== 'entry') continue
-      for (const e of b.trigger.effects) if (e.kind === 'gainStar') later ? (this.starsNext = Math.min(99, this.starsNext + e.value)) : (this.stars = Math.min(99, this.stars + e.value))
+      for (const e of b.trigger.effects) if (e.kind === 'gainStar') {
+        if (later) this.starsNext = Math.min(99, this.starsNext + e.value)
+        else this.stars = Math.min(99, this.stars + e.value)
+      }
     }
   }
 

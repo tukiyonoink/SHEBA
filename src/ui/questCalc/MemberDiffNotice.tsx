@@ -5,9 +5,6 @@ import type { AppState, ServantEntry } from '../../state/store'
 import { OwnedDiffNotice } from '../servants/OwnedDiffNotice'
 import type { SavedMember } from './saved'
 
-/** 所持の登録との違い（サポートは対象外） */
-export const diffOfMember = (state: AppState, m: SavedMember, support: boolean) => (support ? null : diffFromOwned(state.owned, m.entry))
-
 export function MemberDiffNotice({
   member: m,
   state,

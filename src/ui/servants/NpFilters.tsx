@@ -1,15 +1,6 @@
 // 宝具の色と範囲（全体・単体・補助）の絞り込み。サーヴァントを選ぶポップアップで使う。
-import type { BasicServant } from '../../data/atlasTypes'
 import { FilterChips } from './ServantGrid'
-
-export interface NpFilter {
-  cards: string[]
-  targets: string[]
-}
-export const NO_NP_FILTER: NpFilter = { cards: [], targets: [] }
-
-export const matchesNp = (s: BasicServant, f: NpFilter) =>
-  (!f.cards.length || (!!s.npCard && f.cards.includes(s.npCard))) && (!f.targets.length || (!!s.npTarget && f.targets.includes(s.npTarget)))
+import type { NpFilter } from './npFilter'
 
 export function NpFilters({ value, onChange, single }: { value: NpFilter; onChange: (v: NpFilter) => void; single?: boolean }) {
   return (
@@ -18,9 +9,9 @@ export function NpFilters({ value, onChange, single }: { value: NpFilter; onChan
       <FilterChips
         single={single}
         options={[
-          ['buster', <span className="c-b">Buster</span>],
-          ['arts', <span className="c-a">Arts</span>],
-          ['quick', <span className="c-q">Quick</span>],
+          ['buster', <span key="Buster" className="c-b">Buster</span>],
+          ['arts', <span key="Arts" className="c-a">Arts</span>],
+          ['quick', <span key="Quick" className="c-q">Quick</span>],
         ]}
         value={value.cards}
         onChange={(cards) => onChange({ ...value, cards })}

@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getBasicServants } from '../../data/atlas'
 import type { BasicServant } from '../../data/atlasTypes'
 import { FilterChips } from './ServantGrid'
-import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
-import { CLASS_LABEL, CLASS_ORDER, classKey, Face, useAsync } from '../shared/common'
+import { NpFilters } from './NpFilters'
+import { NO_NP_FILTER, matchesNp } from './npFilter'
+import { Face } from '../shared/common'
+import { useAsync } from '../shared/hooks'
+import { CLASS_LABEL, CLASS_ORDER, classKey } from '../shared/constants'
 
 /** サーヴァントを 1 騎選ぶポップアップ（★・クラス・名前で絞り込み） */
 export function ServantPicker({ onPick, onClose }: { onPick: (b: BasicServant) => void; onClose: () => void }) {

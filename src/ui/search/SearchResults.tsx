@@ -4,7 +4,8 @@ import { bestPerCriterion, paretoFront } from '../../search/metrics'
 import { CRITERION_LABEL, type Criterion, type NearMiss, type SearchProgress, type Solution, type Suggestion } from '../../search/types'
 import { Section } from '../shared/common'
 import { PlanView } from './PlanView'
-import { ResultTable, SolutionCard, type Grouped, type Sort, type SortKey } from './ResultTable'
+import { ResultTable, SolutionCard } from './ResultTable'
+import { type Grouped, type Sort, type SortKey } from './columns'
 
 const NEAR_FAIL: Record<string, string> = { gauge: 'NP が足りず', damage: '火力が足りず', cooldown: 'スキルの CT が足りず', invalid: '行動できず' }
 

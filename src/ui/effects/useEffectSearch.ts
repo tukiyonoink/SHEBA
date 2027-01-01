@@ -15,7 +15,8 @@ import {
   type ServantFilter,
 } from '../../data/effectSearch'
 import type { AppState } from '../../state/store'
-import { classKey, useAsync, useBasicServants } from '../shared/common'
+import { useAsync, useBasicServants } from '../shared/hooks'
+import { classKey } from '../shared/constants'
 
 export const PAGE = 60
 

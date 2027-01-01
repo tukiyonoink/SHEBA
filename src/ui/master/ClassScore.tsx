@@ -4,7 +4,8 @@ import { openSquares, setSquares, squareKey, type ClassPick } from '../../state/
 import { getClassBoards, type ClassBoardSummary } from '../../data/atlas'
 import { buffValue } from '../../engine/describe'
 import type { AppState } from '../../state/store'
-import { Section, useAsync } from '../shared/common'
+import { Section } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 import { CLASS_ICON_ID } from '../../data/assets'
 import { ClassIcon } from '../servants/ServantGrid'
 

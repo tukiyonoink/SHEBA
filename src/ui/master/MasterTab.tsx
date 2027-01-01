@@ -1,6 +1,7 @@
 import { getMysticCodes } from '../../data/atlas'
 import type { AppState } from '../../state/store'
-import { NumberInput, Section, useAsync } from '../shared/common'
+import { NumberInput, Section } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 import { McSkills } from './McSkills'
 
 export function MasterTab({ state, update }: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {

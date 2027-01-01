@@ -4,7 +4,8 @@ import { npTable, npTip, skillTable, skillTip, type LevelRow } from '../../engin
 import { latestSkills } from '../../engine/parse/skills'
 import type { NiceNP, NiceServant, NiceSkill } from '../../data/atlasTypes'
 import type { ServantEntry } from '../../state/store'
-import { ATTRIBUTE_LABEL, useAsync } from '../shared/common'
+import { useAsync } from '../shared/hooks'
+import { ATTRIBUTE_LABEL } from '../shared/constants'
 import { servantTraitLabels } from '../shared/traitNames'
 
 const CARD_LABEL: Record<string, { label: string; cls: string }> = {

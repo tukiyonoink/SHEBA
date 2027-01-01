@@ -1,11 +1,11 @@
 // 自爆・退避（宝具の直後に倒れる、ターン終了時に倒れる、控えが自動で出る）の確認。
 import { describe, expect, it } from 'vitest'
-import { simulate, orderedUses } from '../simulate'
+import { simulate } from '../simulate'
 import type { Plan, SkillUse } from '../battleTypes'
 import { searchParties } from '../../search/parties'
 import { compareSolutions } from '../../search/metrics'
 import type { Solution, SearchInput } from '../../search/types'
-import type { BuffEffect, Effect, McSpec, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
+import type { BuffEffect, Effect, QuestSpec, Relations, SkillSpec, UnitSpec } from '../types'
 
 const rel: Relations = {
   classAttackRate: { saber: 1000 },
@@ -72,7 +72,6 @@ function withNp(u: UnitSpec, extra: Effect[]): UnitSpec {
 }
 
 describe('自爆のシミュレーション', () => {
-  const dmgOf = (r: ReturnType<typeof simulate>, turn: number) => r.turns[turn - 1].nps[0].targets[0].damage
   const plan = (units: UnitSpec[], npOrder: number[][], skillUses: SkillUse[] = []): Plan => ({
     units,
     ces: units.map(() => null),

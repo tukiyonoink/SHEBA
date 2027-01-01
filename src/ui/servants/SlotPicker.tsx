@@ -5,8 +5,11 @@ import { createPortal } from 'react-dom'
 import type { BasicServant } from '../../data/atlasTypes'
 import { DEFAULT_ADD, type AddDefaults, type ServantEntry } from '../../state/store'
 import { ClassIcon, FilterChips } from './ServantGrid'
-import { NO_NP_FILTER, NpFilters, matchesNp } from './NpFilters'
-import { CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
+import { NpFilters } from './NpFilters'
+import { NO_NP_FILTER, matchesNp } from './npFilter'
+import { Face } from '../shared/common'
+import { useBasicServants } from '../shared/hooks'
+import { CLASS_LABEL, CLASS_ORDER, classKey } from '../shared/constants'
 import { useKept } from '../shared/useKept'
 import { useMemberDrag } from '../shared/useMemberDrag'
 
@@ -364,7 +367,7 @@ export function SlotPicker({
             <FilterChips single={!multi} options={[5, 4, 3, 2, 1, 0].map((r) => [r, `★${r}`])} value={rarities} onChange={setRarities} />
           </div>
           <div className="picker-classes">
-            <FilterChips single={!multi} options={CLASS_ORDER.map((c) => [c, <ClassIcon className={c} />])} value={classes} onChange={setClasses} />
+            <FilterChips single={!multi} options={CLASS_ORDER.map((c) => [c, <ClassIcon key={c} className={c} />])} value={classes} onChange={setClasses} />
           </div>
           <NpFilters single={!multi} value={np} onChange={setNp} />
           <div className="row wrap">

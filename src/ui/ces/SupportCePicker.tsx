@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { getEquips } from '../../data/atlas'
 import { CePickerModal } from './CePickerModal'
 import type { CePreset } from '../../state/store'
-import { Face, useAsync } from '../shared/common'
+import { Face } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 
 /**
  * サポートに持たせる概念礼装の指定（完凸・最大レベルとして扱う）。

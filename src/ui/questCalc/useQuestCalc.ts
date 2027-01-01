@@ -9,7 +9,7 @@ import type { QuestSpec } from '../../engine/types'
 import { withExtra } from '../../state/classScore'
 import { classBoardInputs, loadQuest, toBuild } from '../../state/prepare'
 import type { AppState } from '../../state/store'
-import { useAsync } from '../shared/common'
+import { useAsync } from '../shared/hooks'
 import { effectiveKs, normalizeTurns, type Saved, supportsOf, DEFAULT_FIELD_LIMIT } from './saved'
 import { virtualToSpec } from './virtualCe'
 
@@ -52,7 +52,9 @@ export function useQuestCalc(saved: Saved, state: AppState, autoCrit: AutoCrit) 
       const ce = m.ce?.virtual ? virtualToSpec(m.ce.virtual) : equip ? buildCe(equip, m.ce!.mlb, m.ce!.level) : null
       return { uid: m.entry.uid, spec, ce, front: m.slot < 3, manual: m.manual }
     })
-  }, [base.data, svts.data, saved.members, state, saved.classExtra])
+    // saved のうち使うのは members・classExtra・supports だけ
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base.data, svts.data, saved.members, saved.supports, state, saved.classExtra])
 
   const mc = useMemo(() => {
     const found = saved.mc && base.data?.mcs.find((m) => m.id === saved.mc!.mcId)

@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CLASS_ICON_ID, classIconUrl } from '../../data/assets'
 import type { BasicServant } from '../../data/atlasTypes'
 import { useKept } from '../shared/useKept'
-import { AssetImg, ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, classKey, Face, useBasicServants } from '../shared/common'
+import { AssetImg, Face } from '../shared/common'
+import { useBasicServants } from '../shared/hooks'
+import { ATTRIBUTE_LABEL, CLASS_LABEL, CLASS_ORDER, classKey } from '../shared/constants'
 
 export function ClassIcon({ className, size = 28 }: { className: string; size?: number }) {
   const id = CLASS_ICON_ID[className]
@@ -24,12 +26,12 @@ export function ClassIcon({ className, size = 28 }: { className: string; size?: 
 const NP_CARD_LABEL = { buster: 'Buster', arts: 'Arts', quick: 'Quick' } as const
 const NP_TARGET_LABEL = { all: '全体', one: '単体', support: '補助' } as const
 const DECKS: [string, ReactNode][] = [
-  ['BBBAQ', <span className="c-b">B3</span>],
-  ['BAAAQ', <span className="c-a">A3</span>],
-  ['BAQQQ', <span className="c-q">Q3</span>],
-  ['BBAAQ', <><span className="c-b">B2</span><span className="c-a">A2</span></>],
-  ['BBAQQ', <><span className="c-b">B2</span><span className="c-q">Q2</span></>],
-  ['BAAQQ', <><span className="c-a">A2</span><span className="c-q">Q2</span></>],
+  ['BBBAQ', <span key="B3" className="c-b">B3</span>],
+  ['BAAAQ', <span key="A3" className="c-a">A3</span>],
+  ['BAQQQ', <span key="Q3" className="c-q">Q3</span>],
+  ['BBAAQ', <Fragment key="mix"><span key="B2" className="c-b">B2</span><span key="A2" className="c-a">A2</span></Fragment>],
+  ['BBAQQ', <Fragment key="mix"><span key="B2" className="c-b">B2</span><span key="Q2" className="c-q">Q2</span></Fragment>],
+  ['BAAQQ', <Fragment key="mix"><span key="A2" className="c-a">A2</span><span key="Q2" className="c-q">Q2</span></Fragment>],
 ]
 
 /** 複数選択できる絞り込みボタン群（何も選ばなければ全件） */
@@ -256,7 +258,7 @@ export function ServantGrid({
             <th>クラス</th>
             <td>
               <FilterChips
-                options={CLASS_ORDER.map((c): [string, ReactNode] => [c, <ClassIcon className={c} />])}
+                options={CLASS_ORDER.map((c): [string, ReactNode] => [c, <ClassIcon key={c} className={c} />])}
                 value={classes}
                 onChange={setClasses}
               />
@@ -268,7 +270,7 @@ export function ServantGrid({
                 <th>宝具</th>
                 <td>
                   <FilterChips
-                    options={(['buster', 'arts', 'quick'] as const).map((c) => [c, <span className={`c-${c[0]}`}>{NP_CARD_LABEL[c]}</span>])}
+                    options={(['buster', 'arts', 'quick'] as const).map((c) => [c, <span key={c} className={`c-${c[0]}`}>{NP_CARD_LABEL[c]}</span>])}
                     value={npCards}
                     onChange={setNpCards}
                   />

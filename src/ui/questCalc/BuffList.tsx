@@ -2,9 +2,8 @@
 import type { ReactNode } from 'react'
 import type { QcBuff } from '../../calc/questCalc'
 import { buffValue } from '../../engine/describe'
+import { isDebuff } from './isDebuff'
 import { FitLine } from './FitLine'
-
-export const isDebuff = (b: QcBuff) => /^(down|sub)|donot|reduceHp/.test(b.type)
 
 /** 同じスキル（宝具）で付いたものを 1 つの枠にまとめ、左にアイコン、右に効果を並べる（敵の枠は効果で色を分けない） */
 export function BuffList({ list, enemy = false, face }: { list: QcBuff[]; enemy?: boolean; face: (uid: string, size?: number) => ReactNode }) {

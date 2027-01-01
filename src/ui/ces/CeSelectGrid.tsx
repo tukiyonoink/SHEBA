@@ -6,7 +6,8 @@ import { isRelevantEffect } from '../../engine/parse/effects'
 import { favoritesOf, toggleFavorite, type AppState } from '../../state/store'
 import { Face } from '../shared/common'
 import { ClearButton } from '../servants/ServantGrid'
-import { CeFilterTable, groupCes, tagsOf, type CeInfo, type Tag } from './ceGroups'
+import { CeFilterTable } from './ceGroups'
+import { groupCes, tagsOf, type CeInfo, type Tag } from './ceList'
 
 export function CeSelectGrid({
   equips,
