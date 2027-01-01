@@ -323,3 +323,11 @@
 .qc-drop-item img { width: 32px; height: 35px; object-fit: contain; }
 .qc-drop-item small { font-variant-numeric: tabular-nums; }
 .np-rate { margin-left: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* ターンの追加：枠の下辺に重ね、近づいたときだけ浮かび上がる */
+.qc-turn { position: relative; padding-bottom: 14px; }
+.qc-turn > .qc-add-turn { position: absolute; left: 0; right: 0; bottom: -13px; z-index: 3; display: flex; justify-content: center; align-items: center; height: 26px; }
+.qc-add-turn button { background: var(--panel); border-radius: 999px; padding: 0 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; transition: opacity 0.15s, transform 0.15s; }
+@media (hover: hover) {
+  .qc-add-turn button { opacity: 0; transform: scale(0.92); }
+  .qc-add-turn:hover button, .qc-add-turn button:focus-visible { opacity: 1; transform: none; }
+}

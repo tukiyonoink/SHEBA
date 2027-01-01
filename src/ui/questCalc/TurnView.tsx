@@ -202,9 +202,6 @@ export function TurnView({
           {/* スキルでフィールドが変わったターンだけ出す */}
           {fieldLabels(r.field).join() !== fieldLabels(quest.fieldTraits).join() && <small className="qc-field">フィールド：{fieldLabels(r.field).join('・')}</small>}
           <span className="qc-head-right">
-            <button className="mini" onClick={onAdd}>
-              ＋このWaveにターンを追加
-            </button>
             {count > 1 && (
               <button className="mini danger" onClick={remove}>
                 このターンを削除
@@ -323,6 +320,12 @@ export function TurnView({
             ))}
           </div>
         )}
+        {/* 下辺に重ねる。近づくと浮かび上がる */}
+        <div className="qc-add-turn">
+          <button className="mini" onClick={onAdd}>
+            ＋このWaveにターンを追加
+          </button>
+        </div>
       </div>
     </div>
   )
