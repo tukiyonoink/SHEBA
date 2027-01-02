@@ -9,6 +9,7 @@ import {
   matchesSelection,
   MULTI_COLOR,
   SUM_FILTER_ROWS,
+  SPECIAL_BUFF,
   SUM_ROWS,
   sumEffects,
   type Bounds,
@@ -86,6 +87,8 @@ export interface EffectCondition {
   multiColor: boolean
   /** 累計で足し合わせる効果 */
   sumKeys: string[]
+  /** 累計の「特攻アップ」で数える特性（特攻付与のキー。空はすべて） */
+  specials: string[]
   /** 累計の攻撃力・カードは、選んだ効果をすべて持つ騎に絞る（and）か、どれかでよい（or） */
   allOf: Record<string, boolean>
   /** 累計のカードの合計のしかた */
@@ -105,6 +108,7 @@ export const newCondition = (id: number, catLabel: string | null = null): Effect
   picked: [],
   multiColor: false,
   sumKeys: [],
+  specials: [],
   allOf: {},
   cardMode: 'main',
   kinds: DEFAULT_KINDS,
@@ -180,6 +184,9 @@ const SHARED_KEYS = ['スター獲得', '毎ターンスター獲得']
 const targetOk = (targets: EffectTarget[], key: string, target: EffectTarget | '') =>
   !targets.length || (!!target && targets.includes(target)) || (SHARED_KEYS.includes(key) && !target.startsWith('enemy') && targets.some((t) => !t.startsWith('enemy')))
 
+/** 特攻の特性を選んでいれば、ほかの特性の特攻は数えない */
+const specialOk = (c: EffectCondition, key: string) => !c.specials.length || !key.startsWith(SPECIAL_BUFF) || c.specials.includes(key)
+
 /** 1 騎ぶんの行が条件を満たすなら、当てはまった行と合計を返す */
 export function matchCondition(c: EffectCondition, rows: EffectRow[], subKeys: string[]): Matched | null {
   const summing = c.catLabel === SUM
@@ -190,7 +197,7 @@ export function matchCondition(c: EffectCondition, rows: EffectRow[], subKeys: s
     if (c.kinds.length && !c.kinds.includes(r.k)) continue
     if (!matchPick(c.cts, r.ct)) continue
     const own = summing
-      ? r.e.filter((e) => isSumKey(e[0], c.sumKeys) && (filterKeys.includes(e[0]) || amountValue(e)))
+      ? r.e.filter((e) => isSumKey(e[0], c.sumKeys) && specialOk(c, e[0]) && (filterKeys.includes(e[0]) || amountValue(e)))
       : matchCategory(r, c.multiColor && category!.label === MULTI_COLOR.label ? MULTI_COLOR : category!).filter(([k]) => !c.picked.length || c.picked.includes(k))
     const hit = own.filter(([k, t, turn]) => targetOk(c.targets, k, t) && matchPick(c.turns, turn))
     if (hit.length) matched.push({ row: r, hit })

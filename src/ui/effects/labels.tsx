@@ -63,7 +63,7 @@ export const RANGE_LABEL = { all: '全体', one: '単体', support: '補助' } a
 export function effectText(c: EffectCondition): string {
   if (!c.catLabel) return '未選択'
   const keys = c.catLabel === SUM ? c.sumKeys : c.picked
-  const names = keys.map(keyLabel)
+  const names = keys.map((k) => (k === SPECIAL_ALL && c.specials.length ? `${keyLabel(k)}〔${c.specials.map((x) => x.slice(SPECIAL_BUFF.length)).join('・')}〕` : keyLabel(k)))
   const text = names.length > 3 ? `${names.slice(0, 3).join('・')} ほか${names.length - 3}` : names.join('・')
   const base = text ? `${c.catLabel}（${text}）` : c.catLabel
   return c.multiColor ? `${base}・複合色` : base

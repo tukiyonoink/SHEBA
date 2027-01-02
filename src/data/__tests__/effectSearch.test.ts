@@ -105,6 +105,16 @@ describe('複数の条件', () => {
   })
 })
 
+describe('特攻の特性', () => {
+  const rows = [row(1, 0, 6, [['特攻付与:竜', 'self', 3, '50%']]), row(2, 0, 6, [['特攻付与:魔性', 'self', 3, '80%']])]
+  const basics = [1, 2].map((id): SearchServant => ({ id, rarity: 5, collectionNo: id, classKey: 'saber' }))
+  const hits = (specials: string[]) => searchServants(rows, basics, [{ ...newCondition(1, '累計'), sumKeys: ['特攻'], specials }], emptyServantFilter, new Set(), { by: 'amount', condition: 0 }).map((h) => h.b.id)
+  it('選んだ特性の特攻だけを数える。選ばなければすべて', () => {
+    expect(hits([])).toEqual([2, 1])
+    expect(hits(['特攻付与:竜'])).toEqual([1])
+  })
+})
+
 describe('対象で絞るときのスター', () => {
   const rows = [
     row(1, 0, 6, [['スター獲得', 'self', 0, '50個'], ['クリ威力アップ', 'party', 3, '30%']]),

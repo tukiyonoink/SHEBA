@@ -126,3 +126,4 @@
 .fx-side-body .fx-panel > .fx-cond:first-child .fx-effects { padding-top: 0; }
 .fx-sum-rest .chips { flex-wrap: nowrap; gap: 3px; }
 .fx-sum-rest .chip { padding-left: 5px; padding-right: 5px; white-space: nowrap; }
+.fx-special { align-self: flex-start; height: auto; white-space: normal; text-align: left; }

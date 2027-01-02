@@ -74,7 +74,7 @@ function Panel({ search, onPickEffect }: { search: EffectSearch; onPickEffect: (
             </div>
             <div className="fx-table">
               {cond.catLabel === SUM ? (
-                <SumPanel cond={cond} patch={patch} />
+                <SumPanel cond={cond} patch={patch} specials={search.specials} />
               ) : (
                 <>
                   <EffectPicker search={search} cond={cond} patch={patch} hidden={HIDDEN_KEYS} />

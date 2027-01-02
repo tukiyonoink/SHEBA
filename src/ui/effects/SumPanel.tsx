@@ -2,14 +2,16 @@
 // OC・NP・星・CT・貫通は絞り込み用のボタンにまとめ、押すと中の効果と効果量を画面に重ねて選ぶ。
 import { useId, useState } from 'react'
 import { skillIconUrl } from '../../data/assets'
-import { CARD_COLORS, EFFECT_CATEGORIES, SUM_ROWS } from '../../data/effectIndex'
+import { CARD_COLORS, EFFECT_CATEGORIES, SPECIAL_ALL, SPECIAL_BUFF, SUM_ROWS } from '../../data/effectIndex'
 import type { EffectCondition } from '../../data/effectSearch'
 import { CARD_MODES, HIDDEN_KEYS } from './labels'
 import { EffectChips, Formula, TargetsControl, type Patch } from './parts'
 import { frameClick } from './frameClick'
 import { Popup } from './Popup'
+import { FilterChips } from '../servants/ServantGrid'
 import { AssetImg } from '../shared/common'
 
+const traitOf = (key: string) => key.slice(SPECIAL_BUFF.length)
 const rowKeys = (label: string) => SUM_ROWS.find((r) => r?.[0] === label)![1]
 const FILTER_START = SUM_ROWS.indexOf(null)
 const FILTER_GROUPS = SUM_ROWS.slice(FILTER_START + 1).flatMap((row) => (row ? [row] : []))
@@ -18,10 +20,11 @@ const GROUP_LABEL: Record<string, string> = { スター: '星' }
 const groupLabel = (name: string) => GROUP_LABEL[name] ?? name
 const groupIcon = (name: string) => EFFECT_CATEGORIES.find((c) => c.label === name)!.icon
 
-export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch }) {
+export function SumPanel({ cond, patch, specials }: { cond: EffectCondition; patch: Patch; specials: string[] }) {
   const radioName = useId()
   /** 効果を選んでいる絞り込みのまとまり */
   const [group, setGroup] = useState<string | null>(null)
+  const [pickingSpecial, setPickingSpecial] = useState(false)
   const opened = FILTER_GROUPS.find((row) => row[0] === group)
   const chips = (keys: string[], iconOnly = false) => (
     <EffectChips
@@ -98,6 +101,11 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
         </div>
       </div>
       {SUM_ROWS.slice(0, FILTER_START).map((row) => row && !row[0] && <div key="rest" className="fx-sum-rest">{chips(row[1])}</div>)}
+      {cond.sumKeys.includes(SPECIAL_ALL) && (
+          <button type="button" className={`chip fx-special ${cond.specials.length ? 'on' : ''}`} aria-haspopup="dialog" onClick={() => setPickingSpecial(true)}>
+            特攻の特性：{cond.specials.length ? cond.specials.map(traitOf).join('・') : 'すべて'} ▾
+          </button>
+        )}
       <TargetsControl cond={cond} patch={patch} />
       <div className="fx-groups">
         {FILTER_GROUPS.map(([name, keys]) => {
@@ -117,6 +125,17 @@ export function SumPanel({ cond, patch }: { cond: EffectCondition; patch: Patch 
         <input type="checkbox" checked={cond.numeric} onChange={(e) => patch({ numeric: e.target.checked })} />
         攻撃力〜クリ耐性ダウンを数値の範囲で絞る
       </label>
+      {pickingSpecial && (
+        <Popup title="特攻の特性" onClose={() => setPickingSpecial(false)}>
+          <FilterChips options={specials.map((k): [string, string] => [k, traitOf(k)])} value={cond.specials} onChange={(next) => patch({ specials: next })} />
+          <p className="muted">
+            <small>選んだ特性の特攻だけを「特攻アップ」に数えます（何も選ばなければすべて）。複数の特性に当てはまる騎は、いちばん大きい値を数えます。</small>
+          </p>
+          <button type="button" className="mini" disabled={!cond.specials.length} onClick={() => patch({ specials: [] })}>
+            すべてに戻す
+          </button>
+        </Popup>
+      )}
       {opened && (
         <Popup title={`${groupLabel(opened[0])} の効果`} onClose={() => setGroup(null)}>
           <div className="fx-group-detail">

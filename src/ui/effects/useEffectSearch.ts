@@ -1,7 +1,7 @@
 // 検索タブの状態と結果
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { getEffectIndex } from '../../data/atlas'
-import { EFFECT_CATEGORIES, matchCategory } from '../../data/effectIndex'
+import { EFFECT_CATEGORIES, matchCategory, SPECIAL_BUFF } from '../../data/effectIndex'
 import {
   categoryKeys,
   clearedCondition,
@@ -28,11 +28,24 @@ interface SearchState {
 }
 const newSearch = (id: number): SearchState => ({ id, conditions: [newCondition(1, SUM)], filter: emptyServantFilter, order: { by: 'amount', condition: 0 } })
 
+/** 解除するまで残すので、タブの中身は保存する（形を変えたらキーを上げる） */
+const TABS_KEY = 'sheba:effects:tabs:v1'
+function loadTabs(): { list: SearchState[]; idx: number } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TABS_KEY) ?? 'null') as ReturnType<typeof loadTabs> | null
+    if (raw?.list.length) return { list: raw.list, idx: Math.min(Math.max(0, raw.idx), raw.list.length - 1) }
+  } catch {
+    /* 壊れていたら初期値 */
+  }
+  return { list: [newSearch(1)], idx: 0 }
+}
+
 /** 新しいタブ・条件は、初めに累計を選んでおく */
 export function useEffectSearch(state: AppState) {
   const index = useAsync(getEffectIndex, [])
   const { data: basics } = useBasicServants()
-  const [tabs, setTabs] = useState(() => ({ list: [newSearch(1)], idx: 0 }))
+  const [tabs, setTabs] = useState(loadTabs)
+  useEffect(() => localStorage.setItem(TABS_KEY, JSON.stringify(tabs)), [tabs])
   const [limit, setLimit] = useState(PAGE)
   const tab = tabs.list[tabs.idx]
   const { conditions, filter, order } = tab
@@ -123,6 +136,8 @@ export function useEffectSearch(state: AppState) {
     subKeys: (c: EffectCondition) => (c.catLabel ? (keysByCategory.get(c.catLabel) ?? []) : []),
     owned,
     results,
+    /** 特攻付与の特性の選択肢（持つ行が多い順） */
+    specials: (keysByCategory.get('特攻') ?? []).filter((k) => k.startsWith(SPECIAL_BUFF)),
     active: conditions.some(isActive),
     /** 累計を選んでいるのに、足し合わせる効果が無い条件がある */
     sumEmpty: conditions.some((c) => c.catLabel === SUM && !c.sumKeys.length),
