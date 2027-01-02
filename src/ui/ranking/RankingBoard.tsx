@@ -10,7 +10,7 @@ import { Tips } from '../shared/Tips'
 import { RankEnemies } from './RankEnemies'
 import { RankList } from './RankList'
 import { RankParty } from './RankParty'
-import { copyParty, DEFAULT_OC, HIT_CARDS, NP_CARDS, PARTY_COLORS, type PartyKey, type RankTab } from './saved'
+import { BUILD_FOUS, BUILD_LEVELS, CLASS_SCORES, copyParty, DEFAULT_OC, HIT_CARDS, NP_CARDS, PARTY_COLORS, type PartyKey, type RankBuild, type RankTab } from './saved'
 import { useRanking } from './useRanking'
 
 const NP_LEVELS = [['np5', '★5'], ['np4', '★4'], ['npLow', '★3以下'], ['npJunrei', '巡霊の祝祭']] as const
@@ -31,6 +31,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
   const enemies = quest?.waves[wave] ?? []
   const filter = saved.filter
   const patch = (p: Partial<ServantFilter>) => setSaved((s) => ({ ...s, filter: { ...s.filter, ...p } }))
+  const patchBuild = (p: Partial<RankBuild>) => setSaved((s) => ({ ...s, build: { ...s.build, ...p } }))
   const colors: PartyKey[] = saved.mode === 'color' ? PARTY_COLORS.map(([c]) => c) : ['all']
   const keys: PartyKey[] = saved.split ? [...colors, ...colors.map((k) => `hit:${k}` as PartyKey)] : colors
   /** 初めて分けるときは、宝具の編成を写してクリ殴りの編成にする */
@@ -88,6 +89,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
               ['OC', [[1, '100%'], [2, '200%'], [3, '300%'], [4, '400%'], [5, '500%']], saved.oc ?? DEFAULT_OC, (v: number) => ({ oc: v })],
               ['殴り', HIT_CARDS, saved.hitCards, (v: RankTab['hitCards']) => ({ hitCards: v })],
               ['クリ殴り', [[true, '確定クリティカル'], [false, '非クリティカル']], saved.crit, (v: boolean) => ({ crit: v })],
+              ['クラススコア', CLASS_SCORES, saved.classScore, (v: RankTab['classScore']) => ({ classScore: v })],
             ] as const
           ).map(([name, choices, value, patch]) => (
             <div key={name} className="row wrap">
@@ -125,9 +127,55 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
                 </select>
               </label>
             ))}
+          </div>
+          <div className="row wrap rank-nplv">
+            <span className="muted">育成</span>
             <label>
-              <input type="checkbox" checked={saved.ownedNp} onChange={(e) => setSaved((s) => ({ ...s, ownedNp: e.target.checked }))} />
-              所持は登録の宝具レベル
+              Lv
+              <select value={saved.build.level ?? 0} onChange={(e) => patchBuild({ level: Number(e.target.value) || null })}>
+                <option value={0}>聖杯なし</option>
+                {BUILD_LEVELS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              スキル
+              <select value={saved.build.skill} onChange={(e) => patchBuild({ skill: Number(e.target.value) })}>
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              アペンド
+              <select value={saved.build.append} onChange={(e) => patchBuild({ append: Number(e.target.value) })}>
+                {Array.from({ length: 11 }, (_, n) => (
+                  <option key={n} value={n}>
+                    {n || 'なし'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              フォウ
+              <select value={saved.build.fou} onChange={(e) => patchBuild({ fou: Number(e.target.value) })}>
+                {BUILD_FOUS.map((n) => (
+                  <option key={n} value={n}>
+                    +{n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="row wrap rank-nplv">
+            <label>
+              <input type="checkbox" checked={saved.ownedBuild} onChange={(e) => setSaved((s) => ({ ...s, ownedBuild: e.target.checked }))} />
+              所持は登録の育成（宝具レベルも）を使う
             </label>
           </div>
         </div>
@@ -187,7 +235,7 @@ export function RankingBoard({ saved, setSaved, state, update }: { saved: RankTa
           </summary>
           <p className="muted">
             <small>
-              味方のスキル → マスタースキル → 対象の騎のスキルの順に 1 ターンで使い、宝具を撃ちます（単体対象のスキルは対象の騎に使います。NP が足りなくても撃てます。控えのスキルも使えます）。カードを切るときは、手持ちのカードと出す順をすべて試して、並び順で選んでいるダメージがいちばん大きいものを出します。宝具と殴りを両方選んでいるときは高いほうを載せます。即死は含みません。所持サーヴァントは登録した育成、ほかは追加するときの既定の値で計算します。
+              味方のスキル → マスタースキル → 対象の騎のスキルの順に 1 ターンで使い、宝具を撃ちます（単体対象のスキルは対象の騎に使います。NP が足りなくても撃てます。控えのスキルも使えます）。カードを切るときは、手持ちのカードと出す順をすべて試して、並び順で選んでいるダメージがいちばん大きいものを出します。宝具と殴りを両方選んでいるときは高いほうを載せます。即死は含みません。ランキングする騎は、指定した宝具レベルと育成で計算します（「所持は登録の育成を使う」を入れると、所持サーヴァントは登録の値）。クラススコアは味方にも同じ指定を使います。
             </small>
           </p>
         </details>

@@ -9,11 +9,11 @@ import { buildCe, buildMc } from '../../engine/parse/ce'
 import { buildUnit } from '../../engine/parse/unit'
 import type { UnitSpec } from '../../engine/types'
 import { classBoardInputs, loadQuest, toBuild } from '../../state/prepare'
-import { newServantEntry, type AppState, type ServantEntry } from '../../state/store'
+import type { AppState } from '../../state/store'
 import type { SavedCe } from '../questCalc/saved'
 import { virtualToSpec } from '../questCalc/virtualCe'
 import { classKey, useAsync } from '../shared/common'
-import { DEFAULT_OC, type PartyColor, type PartyKey, type RankParty, type RankTab } from './saved'
+import { DEFAULT_OC, rankEntry, type PartyColor, type PartyKey, type RankParty, type RankTab } from './saved'
 
 const CHUNK = 24
 
@@ -65,22 +65,24 @@ export function useRanking(saved: RankTab, view: AppState, rate: number) {
   const svts = all.svts
 
   const owned = useMemo(() => new Map(view.owned.map((e) => [e.svtId, e])), [view.owned])
+  const { npLv, build, ownedBuild, classScore } = saved
   // クラススコアと育成の登録は、クエストを変えても同じ
-  const boards = useMemo(() => d && classBoardInputs(view, d.boards), [d, view.classBoards, view.classLocked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const boards = useMemo(() => {
+    if (!d) return d
+    if (classScore === 'none') return []
+    return classBoardInputs(classScore === 'all' ? { ...view, classBoards: d.boards.map((b) => b.id), classLocked: [] } : view, d.boards)
+  }, [d, classScore, view.classBoards, view.classLocked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { npLv, ownedNp } = saved
-  /** ランキングする騎（所持は登録した育成、ほかは追加するときの既定。宝具レベルはこのタブの指定） */
+  /** ランキングする騎（育成はこのタブの指定。指定により、所持は登録した育成） */
   const attackers = useMemo(() => {
     if (!d || !svts || !boards) return null
     return d.list.flatMap((b) => {
       const svt = svts.get(b.id)
       if (!svt) return []
-      const mine = owned.get(b.id)
-      const np = b.junrei ? npLv.npJunrei : b.rarity >= 5 ? npLv.np5 : b.rarity === 4 ? npLv.np4 : npLv.npLow
-      const entry: ServantEntry = mine ? (ownedNp ? mine : { ...mine, npLevel: np }) : newServantEntry(b.id, false, np, b.rarity)
+      const entry = rankEntry(saved, b, owned.get(b.id))
       return [{ b, spec: buildUnit(ATTACKER, svt, toBuild(entry, view, b.collectionNo), false, boards, b.face) }]
     })
-  }, [d, svts, boards, owned, npLv, ownedNp, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, svts, boards, owned, npLv, build, ownedBuild, view.settings.defaultNpSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 編成（共通か色ごと）ごとの、味方（枠の順）・マスター礼装・対象の礼装 */
   const parties = useMemo(() => {

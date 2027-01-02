@@ -3,15 +3,15 @@ import type { SkillSel } from '../../calc/npRanking'
 import type { EnemySpec } from '../../engine/types'
 import { emptyServantFilter, type ServantFilter } from '../../data/effectSearch'
 import { SCARECROW } from '../../engine/scarecrow'
-import { DEFAULT_ADD, newServantEntry, type QuestRef } from '../../state/store'
+import { DEFAULT_ADD, newServantEntry, type QuestRef, type ServantEntry } from '../../state/store'
 import type { Saved, SavedCe, SavedMember } from '../questCalc/saved'
 
 /** 味方の枠（0・1 = 前衛、2〜4 = 控え）。ランキングする騎が前衛の 1 枠に入る */
 export const HELPER_LABEL = ['前衛2', '前衛3', '控え1', '控え2', '控え3']
 
-/** 黒の聖杯（ランキングする騎の礼装の初期値） */
+/** 黒の聖杯（ランキングする騎の礼装の初期値。未凸・最大レベル） */
 export const BLACK_GRAIL = 9400480
-const defaultCe = (): SavedCe => ({ equipId: BLACK_GRAIL, mlb: true, limit: 4, level: 100 })
+const defaultCe = (): SavedCe => ({ equipId: BLACK_GRAIL, mlb: false, limit: 0, level: 20 })
 
 /** 味方の編成（共通か、宝具の色ごと） */
 export interface RankParty {
@@ -69,6 +69,24 @@ export type HitCards = (typeof HIT_CARDS)[number][0]
 
 export const DEFAULT_OC = 1
 
+/** ランキングする騎の育成（まとめて指定する） */
+export interface RankBuild {
+  /** null = 聖杯なし（レアリティごとの最大） */
+  level: number | null
+  /** スキル 1〜3 のレベル */
+  skill: number
+  /** アペンドスキル 1〜5 のレベル（0 = 未開放） */
+  append: number
+  /** フォウの ATK 上昇 */
+  fou: number
+}
+export const DEFAULT_BUILD: RankBuild = { level: null, skill: 10, append: 0, fou: 1000 }
+export const BUILD_LEVELS = [90, 100, 110, 120]
+export const BUILD_FOUS = [0, 1000, 2000]
+/** クラススコア：なし・登録した解放状態・全解放 */
+export const CLASS_SCORES = [['none', 'なし'], ['mine', '登録の値'], ['all', '全解放']] as const
+export type ClassScoreMode = (typeof CLASS_SCORES)[number][0]
+
 export interface RankTab {
   questRef?: QuestRef | null
   customWaves?: EnemySpec[][] | null
@@ -85,8 +103,10 @@ export interface RankTab {
   self: Record<number, SkillSel>
   /** 宝具レベル（★5・★4・★3 以下・巡霊の祝祭の対象） */
   npLv: { np5: number; np4: number; npLow: number; npJunrei: number }
-  /** 所持サーヴァントは、登録した宝具レベルを使う */
-  ownedNp: boolean
+  build: RankBuild
+  classScore: ClassScoreMode
+  /** 所持サーヴァントは、登録した育成（宝具レベルを含む）を使う */
+  ownedBuild: boolean
   /** 宝具と殴りは、ダメージの高いほうを載せる */
   npCards: NpCards
   hitCards: HitCards
@@ -110,7 +130,9 @@ export const newRankTab = (from?: RankTab): RankTab => ({
   selfOff: [],
   self: {},
   npLv: { np5: DEFAULT_ADD.np5, np4: DEFAULT_ADD.np4, npLow: DEFAULT_ADD.npLow, npJunrei: DEFAULT_ADD.npJunrei },
-  ownedNp: true,
+  build: { ...DEFAULT_BUILD },
+  classScore: 'mine',
+  ownedBuild: true,
   npCards: '0',
   hitCards: 0,
   crit: true,
@@ -118,7 +140,17 @@ export const newRankTab = (from?: RankTab): RankTab => ({
   filter: emptyServantFilter,
 })
 
-export const RANK_KEY = 'sheba:ranking:tabs:v3'
+/** ランキングする騎の育成。所持（mine）で登録を使うときは mine、ほかはタブの指定 */
+export function rankEntry(tab: RankTab, svt: { id: number; rarity: number; junrei?: boolean }, mine?: ServantEntry): ServantEntry {
+  if (mine && tab.ownedBuild) return mine
+  const { npLv, build } = tab
+  const np = svt.junrei ? npLv.npJunrei : svt.rarity >= 5 ? npLv.np5 : svt.rarity === 4 ? npLv.np4 : npLv.npLow
+  const base = newServantEntry(svt.id, false, np, svt.rarity)
+  const { skill: s, append: a } = build
+  return { ...base, level: build.level ?? base.level, skills: [s, s, s], appends: [a, a, a, a, a], fou: build.fou }
+}
+
+export const RANK_KEY = 'sheba:ranking:tabs:v4'
 export interface RankTabs {
   list: RankTab[]
   idx: number
