@@ -2,7 +2,7 @@
 import { useMemo } from 'react'
 import { cardModOf } from '../../calc/cardMod'
 import { runQuestCalc, type AutoCrit, type QcMember, type QcTurn } from '../../calc/questCalc'
-import { getBasicServants, getClassBoards, getCommandCodes, getEquips, getMysticCodes, getRelations, getServant } from '../../data/atlas'
+import { getBasicServants, getClassBoards, getCommandCodes, getEnemyHits, getEquips, getMysticCodes, getRelations, getServant } from '../../data/atlas'
 import { buildCe, buildMc } from '../../engine/parse/ce'
 import { buildUnit } from '../../engine/parse/unit'
 import type { QuestSpec } from '../../engine/types'
@@ -76,13 +76,23 @@ export function useQuestCalc(saved: Saved, state: AppState, autoCrit: AutoCrit) 
   /** 手順を 1 通り計算する（クエストと編成のデータが揃うまでは null） */
   const run =
     q && members && base.data
-      ? (list: QcTurn[]) => runQuestCalc(members, mc, { ...q, fieldLimit: saved.fieldLimit ?? DEFAULT_FIELD_LIMIT }, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, autoCrit)
+      ? (list: QcTurn[]) => runQuestCalc(members, mc, { ...q, fieldLimit: saved.fieldLimit ?? DEFAULT_FIELD_LIMIT }, base.data!.rel, calcOptions(), withMods(list), saved.ignoreNp, autoCrit, enemyHits.data)
       : null
+
+  // 通常攻撃を入れた敵のヒット配分（取れなければ 1 ヒットで数える）
+  const attackers = useMemo(() => {
+    const ids = turns.flatMap((t) => (t.enemyActions ?? []).filter((a) => a.kind === 'attack').map((a) => q?.waves[t.wave]?.[a.enemy]?.svtId))
+    return [...new Set(ids.filter((x): x is number => x !== undefined))].sort((a, b) => a - b)
+  }, [turns, q])
+  const enemyHits = useAsync(
+    async () => new Map((await Promise.all(attackers.map(async (id) => [id, await getEnemyHits(id).catch(() => undefined)] as const))).flatMap(([id, h]) => (h ? [[id, h] as const] : []))),
+    [attackers.join(',')],
+  )
 
   const results = useMemo(() => {
     return members?.length && run ? run(turns) : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, saved.fieldLimit, autoCrit])
+  }, [q, members, mc, base.data, turns, codeList, saved.members, saved.rate, saved.ignoreNp, saved.extended, state.settings.overkillOnKillingHit, saved.starMode, saved.fieldLimit, autoCrit, enemyHits.data])
 
   return { questKey, q, base, codeList, members, mc, turns, run, results, error: quest.error ?? base.error ?? svts.error }
 }

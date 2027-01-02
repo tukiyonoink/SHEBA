@@ -273,3 +273,41 @@
 /* サポートのスキル画像の左上の「サポ」 */
 .qc-skill, .qc-skill-ico { position: relative; }
 .tag.qc-skill-sp { position: absolute; left: 0; top: 0; z-index: 1; margin: 0; padding: 0 1px; font-size: 0.5rem; line-height: 1.2; background: rgba(255, 255, 255, 0.92); white-space: nowrap; pointer-events: none; }
+
+/* 敵のチャージ（HP ゲージの下） */
+.qc-charge { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 2px 1px; }
+.qc-charge i { width: 7px; height: 7px; box-sizing: border-box; border: 1px solid #1b1613; border-radius: 50%; background: #6d6050; }
+.qc-charge i.on { background: #ffd45a; }
+.qc-charge.full i { background: #ff6a3d; box-shadow: 0 0 3px #ff6a3d; }
+
+/* 敵のターンの枠 */
+.qc-foeturn { border: 1px dashed var(--danger); border-radius: 8px; padding: 8px; margin-bottom: 10px; text-align: left; }
+.qc-foeturn h4 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qc-foeturn-enemies { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.qc-foeturn-enemy { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qc-foeturn-enemy > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.qc-foeturn-name { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.qc-foeturn-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.qc-foeturn-buttons button { min-width: 30px; min-height: 30px; padding: 2px 6px; }
+.qc-foeturn-buttons .qc-foe-skill { padding: 2px; }
+.qc-foeturn-buttons img { display: block; }
+button.qc-foe-card.buster, span.qc-foe-card.buster { border-color: #d9463b; background: rgba(217, 70, 59, 0.14); }
+button.qc-foe-card.arts, span.qc-foe-card.arts { border-color: #3b76d9; background: rgba(59, 118, 217, 0.14); }
+button.qc-foe-card.quick, span.qc-foe-card.quick { border-color: #3ba55c; background: rgba(59, 165, 92, 0.14); }
+span.qc-foe-card { border: 1px solid; border-radius: 6px; padding: 0 6px; }
+.qc-foe-np.ready { border-color: var(--danger); font-weight: 700; box-shadow: 0 0 4px var(--danger); }
+.qc-foeturn-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.qc-foeturn-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font-size: 0.8rem; }
+.qc-foeturn-list li.bad { border-color: var(--danger); }
+.qc-foeturn-list .qc-x { padding: 0 4px; min-width: 0; }
+span.qc-foe-skill { display: inline-flex; align-items: center; gap: 4px; }
+.qc-foe-targets { display: inline-flex; gap: 2px; }
+.qc-foe-targets button { padding: 1px; min-width: 0; min-height: 0; line-height: 0; border: 2px solid transparent; background: none; border-radius: 6px; }
+.qc-foe-targets button.on { border-color: var(--accent); }
+.qc-foe-result { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-left: auto; }
+.qc-foe-result > span { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.qc-foe-result em { font-style: normal; font-weight: 700; color: var(--danger); margin-right: 3px; }
+
+/* 味方の HP（減っているときだけ） */
+.qc-allyhp { display: block; font-size: 0.65rem; text-align: center; font-variant-numeric: tabular-nums; border-bottom: 3px solid var(--line); background: linear-gradient(#3ba55c, #3ba55c) left bottom / var(--hp) 3px no-repeat; background-origin: border-box; }
+.qc-foeturn-label { max-width: 9em; overflow: hidden; white-space: nowrap; }

@@ -167,6 +167,8 @@ export function toBuild(e: ServantEntry, state: AppState, collectionNo: number |
     skillLevels: e.skills,
     appendLevels: e.appends,
     fouAtk: e.fou + (e.grand ? GRAND_ATK : 0),
+    // フォウくんの HP は ATK と同じ量を入れている扱い
+    fouHp: e.fou,
     grand: !!e.grand,
     bond: e.bond,
     npId: e.npId,

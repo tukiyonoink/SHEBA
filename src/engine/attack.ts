@@ -219,3 +219,65 @@ export function computeAttack(u: UnitState, e: EnemyState, p: AttackParams, ctx:
   })
   return { damage, gain }
 }
+/** 最大 HP（最大 HP アップの状態を含む） */
+export function maxHp(u: UnitState, turn: number): number {
+  return u.baseHp + u.buffs.reduce((n, b) => (b.buffType === 'addMaxhp' && b.until >= turn && b.count !== 0 ? n + b.value : n), 0)
+}
+export interface EnemyAttackParams {
+  card: CardType
+  isNp: boolean
+  /** 宝具の倍率（千分率） */
+  npMultiplier?: number
+  superCorrection?: number
+  pierce?: boolean
+  crit?: boolean
+}
+/**
+ * 敵からこちらへの攻撃 1 回分のダメージ。攻撃する側が敵になるだけで、式はこちらの攻撃と同じ（チェインと 1 枚目の補正は無い）。
+ * 乱数は、こちらの与ダメージと逆の端にする（最低なら敵は最高）
+ */
+export function computeEnemyAttack(e: EnemyState, u: UnitState, p: EnemyAttackParams, ctx: Ctx, used: Set<ActiveBuff>): number {
+  const t = ctx.turn
+  const selfT = effTraits(e.traits, e.buffs, t)
+  selfT.add(CARD_TRAIT[p.card])
+  selfT.add(p.isNp ? CARD_TRAIT.np : 4008)
+  const opT = effTraits(u.traits, u.buffs, t)
+  const enemyHolderT = withField(e.traits, ctx.field, e.buffs, t)
+  const holderT = withField(u.traits, ctx.field, u.buffs, t)
+  const mine = (types: readonly string[]) => sumBuffs(e.buffs, types, selfT, opT, enemyHolderT, t, ctx.stars, used)
+  const theirs = (types: readonly string[]) => sumBuffs(u.buffs, types, opT, selfT, holderT, t, ctx.stars, used)
+
+  let defBuff = clamp(theirs(['upDefence', 'downDefence']), -1000, Infinity)
+  const pierce = p.pierce || e.buffs.some((b) => b.buffType === 'pierceDefence' && b.until >= t && b.count !== 0)
+  if (pierce && defBuff > 0) defBuff = 0
+  let advantage = ctx.rel.classRelation[e.spec.className]?.[u.spec.className] ?? 1000
+  for (const b of u.buffs)
+    if (b.buffType === 'overwriteClassRelation' && b.count !== 0 && b.until >= t) advantage = overwriteRelation(advantage, b.relations, e.spec.className, u.spec.className)
+
+  return calcDamage({
+    ...DAMAGE_DEFAULTS,
+    attack: e.spec.atk ?? 0,
+    card: p.card,
+    damageRate: p.isNp ? (p.npMultiplier ?? 1000) : 1000,
+    npSpecificAttackRate: p.superCorrection ?? 1000,
+    classAttackRate: ctx.rel.classAttackRate[e.spec.className] ?? 1000,
+    classAdvantage: advantage,
+    attributeAdvantage: ctx.rel.attributeRelation[e.spec.attribute]?.[u.spec.attribute] ?? 1000,
+    isNp: p.isNp,
+    critical: !!p.crit,
+    cardBuff: 1000 + mine(['upCommandall', 'downCommandall', 'upCommandatk', 'downCommandatk']),
+    cardResist: 1000 + theirs(['upDefencecommandall', 'downDefencecommandall', 'upDefenceCommanddamage', 'downDefenceCommanddamage']),
+    attackBuff: 1000 + clamp(mine(['upAtk', 'downAtk']), -1000, 4000),
+    defenseBuff: 1000 + defBuff,
+    damageBuff: mine(['upDamage', 'downDamage', 'upDamageIndividuality', 'downDamageIndividuality', 'upDamageIndividualityActiveonly']),
+    criticalDamageBuff: p.crit ? mine(['upCriticaldamage', 'downCriticaldamage']) - theirs(['upDefenceCriticaldamage', 'downDefenceCriticaldamage']) : 0,
+    npDamageBuff: p.isNp ? mine(['upNpdamage', 'downNpdamage']) : 0,
+    npDamageDefBuff: p.isNp ? theirs(['upDefenceNpdamage', 'downDefenceNpdamage']) : 0,
+    specialDamageBuff: mine(['upDamageSpecial']),
+    specialDefenseBuff: theirs(['upSpecialdefence', 'downSpecialdefence']),
+    damageAdditionBuff: mine(['addDamage', 'subDamage']),
+    damageReceiveAdditionBuff: theirs(['addSelfdamage', 'subSelfdamage']),
+    random: Math.round((2 - (ctx.opts.randomRate ?? RAND_MIN)) * 1000),
+    totalHits: 100,
+  })
+}

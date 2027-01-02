@@ -148,6 +148,8 @@ export interface BasicServant {
 }
 
 export interface NiceEquip {
+  hpBase?: number
+  hpMax?: number
   id: number
   collectionNo: number
   name: string
@@ -198,6 +200,11 @@ export interface QuestEnemy {
   serverMod: { tdRate: number; tdAttackRate: number; starRate: number }
   /** 敵のクラススキル等（常時効果）。能動スキルは AI 次第で使われるので扱わない */
   classPassive?: { classPassive: NiceSkill[]; addPassive: NiceSkill[] }
+  atk?: number
+  chargeTurn?: number
+  /** 能動スキル（敵の行動で使う） */
+  skills?: { skill1?: NiceSkill; skill2?: NiceSkill; skill3?: NiceSkill; skillLv1?: number; skillLv2?: number; skillLv3?: number }
+  noblePhantasm?: { noblePhantasmLv?: number; noblePhantasm?: { name: string; card: string; npDistribution?: number[]; functions: NiceFunction[] } }
 }
 
 export interface NiceQuestPhase {

@@ -1,5 +1,7 @@
 // 手動のクエスト計算：選んだ手順（スキル・対象・カード 3 枚）を、探索と同じシミュレータで順に実行する。
+import { maxHp } from '../engine/attack'
 import { Battle } from '../engine/battle'
+import { endEnemyTurn, enemyAct, hpTurnEnd, type EnemyHit, type EnemyHits } from '../engine/enemyTurn'
 import { STAR_CRIT, type ActiveBuff, type CommandRecord, type CommandPick, type EnemyState } from '../engine/battleTypes'
 import {
   CARD_TRAIT,
@@ -70,10 +72,13 @@ export const MANUAL_ALLY: ManualItem[] = [
   pctItem('star', 'スター発生率', 'upDropstar'),
   flatItem('flat', '与ダメージ加算', 'addDamage'),
   flatItem('oc', 'OCアップ', 'upChagetd', '段'),
+  pctItem('defUp', '防御力', 'upDefence'),
+  flatItem('cut', '被ダメージ軽減', 'subSelfdamage'),
 ]
 /** 敵に足すもの。プラスが「下がる」向き（受けるダメージが増える） */
 export const MANUAL_ENEMY: ManualItem[] = [
   pctItem('def', '防御力ダウン', 'downDefence'),
+  pctItem('atkDown', '攻撃力ダウン', 'downAtk'),
   pctItem('buster', 'Buster耐性ダウン', 'downDefencecommandall', 'buster'),
   pctItem('arts', 'Arts耐性ダウン', 'downDefencecommandall', 'arts'),
   pctItem('quick', 'Quick耐性ダウン', 'downDefencecommandall', 'quick'),
@@ -95,6 +100,18 @@ function manualBuffs(values: ManualValues | undefined, items: ManualItem[], side
   })
 }
 
+/** 敵の行動 1 回。enemy は wave の敵の番号、target は騎の uid（無ければターゲット集中か先頭） */
+export interface QcEnemyAction {
+  enemy: number
+  kind: 'attack' | 'skill' | 'np'
+  /** 通常攻撃のカードの色 */
+  card?: CardType
+  crit?: boolean
+  /** スキル番号（0〜2） */
+  skill?: number
+  target?: string
+}
+
 export interface QcTurn {
   /** このターンにだけ手で足すバフ・デバフ（キーは騎の uid、敵は `e番号`。`all` = 味方全体、`foes` = 敵全体） */
   manual?: Record<string, ManualValues>
@@ -105,6 +122,8 @@ export interface QcTurn {
   cards: QcCard[]
   /** 攻撃で狙う敵（wave の敵の番号） */
   target: number
+  /** このターンの後の、敵のターンの行動（同じ wave に次のターンがあるときだけ使う） */
+  enemyActions?: QcEnemyAction[]
 }
 
 export interface QcMember {
@@ -164,7 +183,21 @@ export interface QcTurnResult {
   /** スキルを使い終えた時点のフィールドの特性（スキルで付いたものを含む） */
   field: number[]
   /** wave の敵（並びはクエストの順）。出ている敵だけ active */
-  enemies: { hp: number; hpAfter: number; active: boolean }[]
+  enemies: { hp: number; hpAfter: number; active: boolean; charge: number }[]
+  /** スキルを使い終えた時点の味方の HP と最大 HP（uid ごと） */
+  hp: Record<string, number>
+  maxHp: Record<string, number>
+  /** このターンの後の敵のターン（敵が残っていて、同じ wave に次のターンがあるときだけ） */
+  enemyTurn?: {
+    /** 行動できる敵（場にいて生きている）と、行動前のチャージ */
+    enemies: { index: number; charge: number }[]
+    /** enemyActions と同じ並び */
+    actions: { hits: (Omit<EnemyHit, 'unit'> & { uid: string })[]; error?: string }[]
+    /** 行動を終えた時点の前衛と、通常の対象 */
+    front: string[]
+    /** チャージが最大で、まだ宝具を使っていない敵 */
+    ready: number[]
+  }
   /** 残りの令呪（このターンの分を使った後） */
   seals: number
   /** 実際に狙う敵の番号（指定した敵が倒れていれば先頭の敵） */
@@ -194,6 +227,8 @@ export function runQuestCalc(
   ignoreNp = false,
   /** 指定の無い通常カードをクリティカルにする条件 */
   autoCrit: AutoCrit = 'off',
+  /** 敵のサーヴァント ID → 通常攻撃のヒット配分（無い敵は 1 ヒット） */
+  enemyHits?: Map<number, EnemyHits>,
 ): QcTurnResult[] {
   const battle = new Battle(
     {
@@ -215,7 +250,7 @@ export function runQuestCalc(
   let all: EnemyState[] = []
   let turn = 0
   let seals = 0
-  return turns.map((tn) => {
+  return turns.map((tn, k) => {
     if (tn.wave !== wave) {
       wave = tn.wave
       battle.loadWave(wave)
@@ -257,6 +292,8 @@ export function runQuestCalc(
         return null
       }
       const use = { turn, actor, slot: s.slot, target, swapIn, choose: s.choose, pick: s.pick }
+      if (actor !== 'mc' && sealed(actor, 'donotSkill')) return 'スキル封印'
+      if (actor !== 'mc' && sealed(actor, 'donotAct')) return '行動不能'
       if (battle.blockedByGauge(use)) return 'NP 不足'
       if (battle.blockedByStars(use)) return 'スター不足'
       return battle.useSkill(use) ? null : '使えない（CT・前衛を確認）'
@@ -301,7 +338,12 @@ export function runQuestCalc(
     const gauges = record((i) => battle.units[i].gauge)
     const cooldowns = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].cdReady.map((c) => Math.max(0, c - battle.ctx.turn))]))
     const mcCooldowns = battle.mcReady.map((c) => Math.max(0, c - battle.ctx.turn))
-    const stunned = members.filter((_, i) => battle.units[i].stunUntil >= battle.ctx.turn).map((m) => m.uid)
+    /** 敵が付けた状態で、そのことができない */
+    const sealed = (i: number, type: string) => battle.units[i].buffs.some((b) => b.byEnemy && b.buffType === type && b.until >= battle.ctx.turn && b.count !== 0)
+    const stunned = members.filter((_, i) => battle.units[i].stunUntil >= battle.ctx.turn || sealed(i, 'donotAct')).map((m) => m.uid)
+    const hp = record((i) => battle.units[i].hp)
+    const hpMax = record((i) => maxHp(battle.units[i], battle.ctx.turn))
+    const charges = all.map((e) => e.charge)
     const stars = battle.stars
     const field = [...battle.ctx.field]
     const hpBefore = all.map((e) => e.hp)
@@ -316,7 +358,8 @@ export function runQuestCalc(
       const i = index.get(c.actor)
       if (i === undefined || !battle.front.includes(i)) return '前衛にいない'
       const u = battle.units[i]
-      if (u.stunUntil >= battle.ctx.turn) return '行動不能'
+      if (u.stunUntil >= battle.ctx.turn || sealed(i, 'donotAct')) return '行動不能'
+      if (c.card === 'np' && sealed(i, 'donotNoble')) return '宝具封印'
       if (c.card === 'np') {
         if (!ignoreNp && !c.off && u.gauge < 10000) return 'NP 不足'
         if (!c.off && picks.some((p) => p.actor === i && p.card === 'np' && !p.off)) return '宝具は 1 ターン 1 回'
@@ -349,16 +392,36 @@ export function runQuestCalc(
       const added = battle.codeGranted.filter((g) => g.unit === battle.units[i]).map((g) => g.buff)
       if (added.length) buffs[m.uid] = snapshot([...unitBuffs[i], ...added], i)
     })
-    const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i] }))
+    const enemies = all.map((e, i) => ({ hp: Math.max(0, hpBefore[i]), hpAfter: Math.max(0, e.hp), active: active[i], charge: charges[i] }))
     const cleared = all.every((e) => e.hp <= 0)
     const specsAfter = Object.fromEntries(members.map((m, i) => [m.uid, battle.units[i].spec]))
-    for (const u of [...battle.units, ...all]) u.buffs = u.buffs.filter((b) => !manual.has(b))
-
     battle.holdRefill = false
+    let enemyTurn: QcTurnResult['enemyTurn']
     if (!skipped) {
       battle.refillEnemies()
-      battle.endTurn()
+      // 敵を残して同じ wave を続けるときは、敵のターンがある
+      if (!cleared && turns[k + 1]?.wave === tn.wave) {
+        const acting = battle.aliveEnemies().map((e) => ({ index: all.indexOf(e), charge: e.charge }))
+        const usedNp = new Set<EnemyState>()
+        const actions = (tn.enemyActions ?? []).map((a) => {
+          const en = all[a.enemy]
+          if (!en) return { hits: [], error: '敵がいない' }
+          const to = a.target === undefined ? undefined : index.get(a.target)
+          const act =
+            a.kind === 'attack' ? { kind: a.kind, card: a.card ?? 'buster', crit: a.crit, target: to }
+            : a.kind === 'skill' ? { kind: a.kind, skill: a.skill ?? 0, target: to }
+            : { kind: a.kind, target: to }
+          const r = enemyAct(battle, en, act, en.spec.svtId === undefined ? undefined : enemyHits?.get(en.spec.svtId), usedNp)
+          return { ...(r.error ? { error: r.error } : {}), hits: r.hits.map(({ unit, ...h }) => ({ ...h, uid: uid(unit) })) }
+        })
+        const ready = battle.aliveEnemies().filter((e) => !usedNp.has(e) && e.spec.chargeTurn && e.charge >= e.spec.chargeTurn).map((e) => all.indexOf(e))
+        endEnemyTurn(battle, usedNp)
+        enemyTurn = { enemies: acting, actions, front: battle.front.map(uid), ready }
+      }
+      hpTurnEnd(battle)
     }
+    for (const u of [...battle.units, ...all]) u.buffs = u.buffs.filter((b) => !manual.has(b))
+    if (!skipped) battle.endTurn()
     return {
       skipped,
       buffs,
@@ -368,6 +431,9 @@ export function runQuestCalc(
       cardAs,
       front,
       dead,
+      hp,
+      maxHp: hpMax,
+      enemyTurn,
       gauges,
       gaugesAfter: record((i) => battle.units[i].gauge),
       cooldowns,

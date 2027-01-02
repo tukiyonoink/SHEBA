@@ -259,12 +259,17 @@ export function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
     return [{ kind: 'leave', target, mode: 'death', timing: 'immediate', turns: 1, targetTraits }]
   }
   if (ft === 'transformServant') return [{ kind: 'transform', target: 'self', ...(typeof sval.Value === 'number' ? { to: sval.Value } : {}) }]
-  // HP の回復は扱わないが、回復を受けたときに発動する状態があるので残す
-  if (ft === 'gainHp' || ft === 'gainHpPer') return target === 'enemy' || target === 'enemyAll' ? [] : [{ kind: 'heal', target }]
+  // 回復量はクエスト計算の HP に使う。回復を受けたときに発動する状態もある
+  if (ft === 'gainHp' || ft === 'gainHpPer') return target === 'enemy' || target === 'enemyAll' ? [] : [{ kind: 'heal', target, value: num(sval.Value, 0), ...(ft === 'gainHpPer' ? { per: true } : {}) }]
+  if (ft === 'lossHp' || ft === 'lossHpSafe') return target === 'enemy' || target === 'enemyAll' || rate < 1000 ? [] : [{ kind: 'heal', target, value: -num(sval.Value, 0) }]
+  if (ft === 'delayNpturn' || ft === 'hastenNpturn') {
+    const value = num(sval.Value, 0)
+    return target === 'enemy' || target === 'enemyAll' ? [{ kind: 'charge', target, value: ft === 'delayNpturn' ? -value : value, rate }] : []
+  }
   if (ft === 'subState') {
     // 取り除く状態の特性が指定されている、味方向けのものだけ（弱体解除・敵の強化解除は扱わない）
     const traits = (f.traitVals ?? []).map((t) => t.id)
-    if (!traits.length || target === 'enemy' || target === 'enemyAll') return []
+    if (!traits.length) return []
     const max = num(sval.Value, 0)
     return [{ kind: 'remove', target, traits, ...(max > 0 ? { max } : {}) }]
   }
@@ -303,7 +308,7 @@ export function rawEffects(f: NiceFunction, sval: SVal): Effect[] {
     if (!buff) return []
     const enemySide = target === 'enemy' || target === 'enemyAll'
     // 最大 HP アップは、HP 回復と同じく「受けたとき」の判定にだけ使う
-    if (buff.type === 'addMaxhp') return enemySide ? [] : [{ kind: 'heal', target }]
+    if (buff.type === 'addMaxhp') return enemySide ? [] : [{ kind: 'heal', target, value: num(sval.Value, 0), maxUp: true, turn: num(sval.Turn, -1) }]
     // 敵単体と同じクラスになる（カズラドロップ S3）
     if (buff.type === 'overwriteBattleclass' && (sval as Record<string, unknown>).TargetEnemyClass === 1) return [{ kind: 'classChange', target: 'self', turn: num(sval.Turn, -1) }]
     const base = { kind: 'buff' as const, target, turn: num(sval.Turn, -1), count: num(sval.Count, -1), rate, cond: buildCondition(buff), targetTraits, ...(buff.name ? { label: buff.name } : {}) }
@@ -450,6 +455,7 @@ export function isRelevantEffect(e: Effect): boolean {
     case 'npChange':
     case 'classChange':
     case 'heal':
+    case 'charge':
       return false
     case 'gainNp':
     case 'lossNp':

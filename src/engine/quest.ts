@@ -1,6 +1,7 @@
 // クエスト情報を計算用の形に変換する。
 import type { NiceSkill, NiceQuestPhase, QuestEnemy, NiceFunction } from '../data/atlasTypes'
 import { functionToEffects } from './parse/effects'
+import { enemyActionSpec } from './parse/enemy'
 import type { BuffEffect, EnemySpec, QuestSpec } from './types'
 
 /** 敵の常時効果のうち、こちらの与ダメージに影響するもの */
@@ -57,6 +58,7 @@ function enemyFromQuest(e: QuestEnemy): EnemySpec {
     face: e.svt.face,
     ...(e.roleType === 'servant' ? { servant: true } : {}),
     ...(passives.length ? { passives } : {}),
+    ...enemyActionSpec(e),
   }
 }
 

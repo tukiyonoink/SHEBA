@@ -15,8 +15,9 @@ import {
 } from './types'
 import { splitHits, starDropRate, starsFromRates, type AttackCard } from './formula'
 import { type ActiveBuff,type BuffSource, type CardAttackRecord, CODE_LABEL, type CommandPick, type CommandRecord, type EnemyState, FRONT_SIZE, GAUGE_FULL, gaugeMax, type NpRecord, type Plan, type PunchRecord, type SkillUse, STAR_CRIT, type UnitState } from './battleTypes'
-import { type AttackParams, attackTraits, buffSign, clamp, CLASS_TRAIT, computeAttack, condOk,type Ctx, effTraits, enemyPassiveBuffs, sumBuffs, withField } from './attack'
+import { type AttackParams, attackTraits, buffSign, clamp, CLASS_TRAIT, computeAttack, condOk,type Ctx, effTraits, enemyPassiveBuffs, sumBuffs, withField, maxHp } from './attack'
 
+const NO_COND = { self: [], selfAnd: false, op: [], opAnd: false, holder: [], holderNegative: false }
 /** 魅了（buffCharm）の特性 ID */
 const CHARM_TRAIT = 3012
 /** 混乱（buffConfusion）の特性 ID（水着リリス S1 の「混乱」。中の自己ターン終了時スキルは扱わない） */
@@ -91,6 +92,8 @@ export class Battle {
         atk: spec.atk + (ce?.atk ?? 0),
         traits: new Set(spec.traits),
         gauge: 0,
+        hp: 0,
+        baseHp: spec.hp ? spec.hp + (ce?.hp ?? 0) : 0,
         buffs: [],
         cdReady: spec.skills.map(() => 1),
         dead: false,
@@ -112,6 +115,7 @@ export class Battle {
     this.units.forEach((u, i) => {
       if (u.ce) for (const e of u.ce.effects) this.applyEffect(e, i, i, true)
     })
+    for (const u of this.units) u.hp = maxHp(u, 1)
     for (const i of this.front) this.runEntry(i, false)
   }
 
@@ -133,7 +137,7 @@ export class Battle {
     const all = this.quest.waves[w] ?? []
     const states = all.map((spec) => {
       const traits = new Set(spec.traits)
-      return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits), tempTraits: [] }
+      return { spec, hp: spec.hp, traits, buffs: enemyPassiveBuffs(spec, traits), charge: 0, tempTraits: [] }
     })
     this.fieldSize = this.quest.fieldLimit ?? Math.max(3, this.quest.fieldSizes?.[w] ?? 3)
     this.enemies = states.slice(0, this.fieldSize)
@@ -336,11 +340,38 @@ export class Battle {
     if (e.kind === 'classChange') return this.changeClass(source, enemyTarget ?? this.focusEnemy(), e.turn)
     if (e.kind === 'heal') {
       const hit = allyTargets()
-      for (const i of hit) this.onHeal(i)
+      for (const i of hit) {
+        const u = this.units[i]
+        const value = e.value ?? 0
+        if (value < 0) {
+          // 自分のスキルの HP 減少では倒れない
+          u.hp = Math.max(Math.min(u.hp, 1), u.hp + value)
+          continue
+        }
+        if (e.maxUp && value) u.buffs.push({ buffType: 'addMaxhp', value, until: permanent || (e.turn ?? -1) < 0 ? Infinity : t + e.turn! - 1, count: -1, cond: NO_COND })
+        u.hp = Math.min(maxHp(u, t), u.hp + (e.per ? Math.floor((maxHp(u, t) * value) / 1000) : value))
+        this.onHeal(i)
+      }
       return hit.length > 0
+    }
+    if (e.kind === 'charge') {
+      if (e.rate < 1000) return false
+      const targets = e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()
+      for (const en of targets) en.charge = clamp(en.charge + e.value, 0, en.spec.chargeTurn ?? 0)
+      return targets.length > 0
     }
     if (e.kind === 'remove') {
       let hit = false
+      // 敵の強化解除：敵の行動で付いた状態のうち、指定の特性（3004 = 強化状態）のものを外す
+      if (e.target === 'enemy' || e.target === 'enemyAll') {
+        if (!e.traits.includes(3004)) return false
+        for (const en of e.target === 'enemyAll' ? this.aliveEnemies() : enemyTarget ? [enemyTarget] : this.focusList()) {
+          const left = en.buffs.filter((b) => !(b.byEnemy && buffSign(b.buffType) > 0))
+          hit ||= left.length < en.buffs.length
+          en.buffs = left
+        }
+        return hit
+      }
       for (const i of allyTargets()) {
         let left = e.max ?? Infinity
         this.units[i].buffs = this.units[i].buffs.filter((b) => {
@@ -558,7 +589,7 @@ export class Battle {
   }
 
   /** 弱体無効があれば 1 回分使って true */
-  private avoids(i: number): boolean {
+  avoids(i: number): boolean {
     const t = this.ctx.turn
     const b = this.units[i].buffs.find((x) => x.buffType === 'avoidState' && x.until >= t && x.count !== 0 && (!x.cond.op.length || x.cond.op.includes(3005)))
     if (b && b.count > 0) b.count--
@@ -580,7 +611,7 @@ export class Battle {
   }
 
   /** 前衛から外れる。death は即座に前衛から消え（穴埋めはターン終了時）、retreat は控えと入れ替わる */
-  private leave(i: number, mode: LeaveEffect['mode']): boolean {
+  leave(i: number, mode: LeaveEffect['mode']): boolean {
     if (mode === 'stun' || mode === 'lossNp') return false
     const pos = this.front.indexOf(i)
     if (pos < 0) return false
@@ -706,6 +737,30 @@ export class Battle {
     return this.npOf(this.units[target]).damaging === (when === 'attacker')
   }
 
+  /** 敵の無敵・回避（敵の行動で付く）。当たらなければ回数を 1 つ使う */
+  private enemyBlocks(u: UnitState, en: EnemyState): boolean {
+    const t = this.ctx.turn
+    const has = (type: string) => u.buffs.some((b) => b.buffType === type && b.until >= t && b.count !== 0)
+    if (has('pierceInvincible')) return false
+    const b = en.buffs.find((x) => x.until >= t && x.count !== 0 && (x.buffType === 'invincible' || (x.buffType === 'avoidance' && !has('breakAvoidance'))))
+    if (b && b.count > 0) b.count--
+    return !!b
+  }
+
+  /** HP が 0 になったとき、ガッツがあれば 1 回使って残る HP を返す */
+  guts(buffs: ActiveBuff[], max: number): number | undefined {
+    const t = this.ctx.turn
+    const b = buffs.find((x) => (x.buffType === 'guts' || x.buffType === 'gutsRatio') && x.until >= t && x.count !== 0)
+    if (!b) return undefined
+    if (b.count > 0) b.count--
+    return Math.max(1, b.buffType === 'guts' ? Math.min(b.value, max) : Math.floor((max * b.value) / 1000))
+  }
+
+  private damageEnemy(en: EnemyState, hp: number) {
+    en.hp = hp
+    if (en.hp <= 0) en.hp = this.guts(en.buffs, en.spec.hp) ?? en.hp
+  }
+
   consume(used: Set<ActiveBuff>) {
     for (const b of used) if (b.count > 0) b.count--
   }
@@ -788,7 +843,7 @@ export class Battle {
         let dealt = 0
         const overkills: boolean[] = []
         const gained = { refund: rec.refund, stars: this.starTally }
-        for (const hitDmg of splitHits(atk.damage, np.hits)) {
+        for (const hitDmg of splitHits(this.enemyBlocks(u, en) ? 0 : atk.damage, np.hits)) {
           dealt += hitDmg
           // ゲームでは hit 後の HP が 0 未満ならオーバーキル。既定では、とどめの hit は数えない（保守的）
           const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
@@ -796,7 +851,7 @@ export class Battle {
           rec.refund += atk.gain(np.npGain, overkill)
         }
         this.addStars(u, en, np.card, Math.min(chainPos, 2), false, overkills)
-        en.hp = hpBefore - dealt
+        this.damageEnemy(en, hpBefore - dealt)
         // Buster 宝具なら、当たった敵 1 体ごとに「Buster 攻撃時の NP 獲得」が入る
         if (np.card === 'buster')
           for (const b of u.buffs) if (b.buffType === 'attackAfterNpBuster' && b.until >= t) rec.refund += b.value
@@ -846,7 +901,7 @@ export class Battle {
       let dealt = 0
       const overkills: boolean[] = []
       const gained = { refund, stars: this.starTally }
-      for (const hitDmg of splitHits(atk.damage, hits)) {
+      for (const hitDmg of splitHits(this.enemyBlocks(u, target) ? 0 : atk.damage, hits)) {
         dealt += hitDmg
         const overkill = this.ctx.opts.overkillOnKillingHit ? dealt > hpBefore : dealt - hitDmg >= hpBefore
         overkills.push(overkill)
@@ -854,7 +909,7 @@ export class Battle {
       }
       this.addStars(u, target, p.card as AttackCard, p.card === 'extra' ? 0 : p.position, p.crit, overkills, aoe?.star)
       this.gain(target, this.starTally - gained.stars, refund - gained.refund)
-      target.hp = hpBefore - dealt
+      this.damageEnemy(target, hpBefore - dealt)
       return { enemy: target, hp: hpBefore, damage: dealt }
     })
     this.consume(used)

@@ -63,6 +63,8 @@ export interface ActiveBuff {
   passive?: PassiveSource
   /** クエスト計算で手で足したもの */
   manual?: boolean
+  /** 敵の行動で付いたもの */
+  byEnemy?: boolean
   /** 付けたもの（画面の顔・スキル画像） */
   source?: BuffSource
 }
@@ -94,6 +96,10 @@ export interface UnitState {
   atk: number
   traits: Set<number>
   gauge: number
+  /** 残り HP（spec.hp が無ければ 0 のまま使わない） */
+  hp: number
+  /** 最大 HP（最大 HP アップの状態は含まない） */
+  baseHp: number
   buffs: ActiveBuff[]
   cdReady: number[]
   /** 戦闘不能（自爆など）。控えにも出てこない */
@@ -116,6 +122,8 @@ export interface EnemyState {
   hp: number
   traits: Set<number>
   buffs: ActiveBuff[]
+  /** たまっているチャージの段数 */
+  charge: number
   /** バフで一時的に付いた特性（魅了 3012 など）。until のターンの終わりに外れる */
   tempTraits: { trait: number; until: number }[]
 }

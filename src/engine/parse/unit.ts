@@ -13,6 +13,8 @@ export interface ServantBuild {
   /** アペンドスキル 1〜5 のレベル（0 = 未開放） */
   appendLevels: number[]
   fouAtk: number
+  /** フォウくんの HP */
+  fouHp?: number
   npSeconds?: number
   /** グランドサーヴァントとして出す（グランドボードの効果が付く） */
   grand?: boolean
@@ -238,6 +240,8 @@ export function buildUnit(
     attribute: svt.attribute,
     traits: svt.traits.map((t) => t.id),
     atk: baseAtk + build.fouAtk,
+    ...(svt.hpGrowth?.length ? { hp: (svt.hpGrowth[Math.min(level, svt.hpGrowth.length) - 1] ?? 0) + (build.fouHp ?? 0) } : {}),
+    defNpGain: svt.noblePhantasms[0]?.npGain?.defence?.[npLevel - 1] ?? 0,
     cost: svt.cost ?? SERVANT_COST[svt.rarity] ?? 16,
     ...(svt.starGen ? { starGen: svt.starGen } : {}),
     isSupport,

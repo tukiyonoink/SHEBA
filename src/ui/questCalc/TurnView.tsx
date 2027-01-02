@@ -1,5 +1,5 @@
 // クエスト計算の 1 ターン分：敵・手順・前衛（NP・スキル・カード・バフ）。
-import { useCallback, useState, type MouseEvent } from 'react'
+import { useCallback, useState, type CSSProperties, type MouseEvent } from 'react'
 import type { CardSetting } from '../../calc/cardMod'
 import { MAX_SEALS, SEAL_SLOT, type AutoCrit, type ManualValues, type QcMember, type QcSkill, type QcTurn, type QcTurnResult } from '../../calc/questCalc'
 import type { CommandCodeSummary } from '../../data/slim'
@@ -226,6 +226,12 @@ export function TurnView({
                   <i style={{ width: `${Math.min(100, r.gauges[uid] / 100)}%` }} />
                   <b>NP {pct(r.gauges[uid])}</b>
                 </span>
+                {/* 誰かが減っていたら全員に出して、列の高さを揃える */}
+                {r.front.some((u) => r.hp[u] < r.maxHp[u]) && (
+                  <span className="qc-allyhp" style={{ '--hp': `${(r.hp[uid] / (r.maxHp[uid] || 1)) * 100}%` } as CSSProperties}>
+                    HP {r.hp[uid].toLocaleString()}
+                  </span>
+                )}
                 <span className="qc-skills">{specOf(uid)!.skills.map((sk, k) => skillButton(uid, k, sk, r.cooldowns[uid][k], entry?.skills[k] === 0))}</span>
                 <CardDeck uid={uid} unit={specOf(uid)!} turn={turn} result={r} ignoreNp={ignoreNp} info={info} onChange={onChange} onCardMenu={openCardMenu} />
                 {buffsOf(uid)}

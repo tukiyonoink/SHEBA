@@ -119,5 +119,6 @@ export function dropUnit(turns: QcTurn[], uid: string): QcTurn[] {
     ...t,
     skills: t.skills.filter((s) => s.actor !== uid && s.target !== uid && s.swapIn !== uid),
     cards: t.cards.filter((c) => c.actor !== uid),
+    ...(t.enemyActions ? { enemyActions: t.enemyActions.map((a) => (a.target === uid ? { ...a, target: undefined } : a)) } : {}),
   }))
 }

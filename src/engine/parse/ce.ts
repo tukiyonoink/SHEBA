@@ -67,6 +67,13 @@ export function ceAtk(e: EquipSummary, mlb: boolean, level?: number): number {
   const lv = Math.min(Math.max(Math.round(level ?? defaultCeLevel(e, mlb)), 1), g.length)
   return g[lv - 1]
 }
+/** 礼装のレベルでの HP（ATK と同じ伸び方として出す） */
+export function ceHp(e: EquipSummary, mlb: boolean, level?: number): number {
+  const base = e.hpBase ?? 0
+  const max = e.hpMax ?? base
+  if (e.atkMax === e.atkBase) return mlb ? max : base
+  return Math.floor(base + ((max - base) * (ceAtk(e, mlb, level) - e.atkBase)) / (e.atkMax - e.atkBase))
+}
 /** 礼装のスキルは凸状態（condLimitCount）ごとに別スキルなので、該当するものを選ぶ */
 
 export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
@@ -89,6 +96,7 @@ export function buildCe(e: EquipSummary, mlb: boolean, level?: number): CeSpec {
     name: e.name,
     face: e.face,
     atk,
+    hp: ceHp(e, mlb, level),
     cost: e.cost ?? CE_COST[e.rarity] ?? 12,
     mlb,
     effects,

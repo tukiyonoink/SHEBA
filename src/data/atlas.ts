@@ -44,7 +44,7 @@ export type { DropItem, QuestInfo, GrandWar, CommandCodeSummary, ClassBoardSumma
 export const REGION = 'JP'
 const API = 'https://api.atlasacademy.io'
 const TTL_MS = 3 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 43
+const CACHE_VERSION = 44
 
 const memory = new Map<string, unknown>()
 const hasIdb = typeof indexedDB !== 'undefined'
@@ -195,6 +195,19 @@ export const getServant = (id: number) =>
       return slimServant(svt)
     }),
   )
+
+/** 敵の通常攻撃のヒット配分（カードの色ごと）。クエスト計算で敵の行動を入れたときだけ API から取る */
+export const getEnemyHits = (svtId: number) =>
+  cached(`enemy_hits_${svtId}`, async () => {
+    const svt = await fetchJson<NiceServant>(`/nice/${REGION}/svt/${svtId}?lore=false`)
+    const hits = svt.hitsDistribution
+    const out: Partial<Record<'arts' | 'buster' | 'quick', number[]>> = {}
+    for (const [card, key] of [['arts', '1'], ['buster', '2'], ['quick', '3']] as const) {
+      const list = hits[key] ?? hits['10']
+      if (list?.length) out[card] = list
+    }
+    return out
+  })
 
 /** 概念礼装は全件まとめて取得する（同梱データなら約 200KB、API 直接なら約 20MB） */
 export const getEquips = (): Promise<EquipSummary[]> =>

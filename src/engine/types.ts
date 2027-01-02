@@ -220,10 +220,25 @@ export interface ClassChangeEffect extends EffectGate {
   turn: number
 }
 
-/** HP 回復・最大 HP アップ（HP は扱わないが、受けたときに発動する状態のため） */
+/** HP 回復・最大 HP アップ・HP 減少（味方の HP が減るのは、クエスト計算で敵の行動を入れたときだけ） */
 export interface HealEffect extends EffectGate {
   kind: 'heal'
   target: TargetKind
+  /** HP の量（負は減少。無ければ「回復を受けた」扱いだけ） */
+  value?: number
+  /** value が最大 HP に対する割合（千分率） */
+  per?: boolean
+  /** 最大 HP アップ（turn ターン。-1 は永続） */
+  maxUp?: boolean
+  turn?: number
+}
+
+/** 敵のチャージを増減させる（チャージ減少） */
+export interface ChargeEffect extends EffectGate {
+  kind: 'charge'
+  target: TargetKind
+  value: number
+  rate: number
 }
 
 /** 味方から、指定の特性を持つ状態を取り除く（青子の変身で解除される効果・魔弾の消費） */
@@ -242,7 +257,7 @@ export interface StarEffect extends EffectGate {
   value: number
 }
 
-export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect | TransformEffect | RemoveEffect | NpChangeEffect | ClassChangeEffect | HealEffect
+export type Effect = BuffEffect | GaugeEffect | DamageEffect | ShortenSkillEffect | LeaveEffect | KillEffect | StarEffect | TransformEffect | RemoveEffect | NpChangeEffect | ClassChangeEffect | HealEffect | ChargeEffect
 
 export interface SkillSpec {
   /** 'svt' は所持サーヴァント、'mc' はマスター礼装 */
@@ -305,6 +320,10 @@ export interface UnitSpec {
   attribute: string
   traits: number[]
   atk: number
+  /** 最大 HP（サーヴァント＋フォウ）。無ければ HP を追わない */
+  hp?: number
+  /** 攻撃を受けたときの NP 獲得量（1 ヒットあたり, 1/100 %） */
+  defNpGain?: number
   /** 編成コスト（サポートは数えない） */
   cost: number
   isSupport: boolean
@@ -354,6 +373,7 @@ export interface CeSpec {
   name: string
   face?: string
   atk: number
+  hp?: number
   /** 編成コスト（サポートの礼装は数えない） */
   cost: number
   mlb: boolean
@@ -392,6 +412,46 @@ export interface EnemySpec {
   servant?: boolean
   /** 戦闘開始時から付いている防御系の常時効果（クラススキル等）。手入力の敵には無い */
   passives?: BuffEffect[]
+  /** 以下は敵の行動に使う（手入力の敵や古いデータには無い） */
+  atk?: number
+  /** チャージの段数（この段数たまると宝具） */
+  chargeTurn?: number
+  /** こちらが攻撃を受けたときの NP 獲得の補正（千分率） */
+  tdAttackRate?: number
+  /** 敵のサーヴァント ID（通常攻撃のヒット数を調べる） */
+  svtId?: number
+  actions?: EnemySkillSpec[]
+  np?: EnemyNpSpec
+}
+
+/**
+ * 敵のスキル・宝具の効果。side は敵から見た対象：
+ * self = その敵、party = 敵全体、one = こちらの 1 騎（選ぶ）、all = こちらの前衛全体
+ */
+export type EnemySide = 'self' | 'party' | 'one' | 'all'
+export type EnemyEffect =
+  | { kind: 'buff'; side: EnemySide; buffType: string; value: number; turn: number; count: number; cond: Condition; targetTraits: number[]; label?: string; grants?: number[] }
+  | { kind: 'charge'; side: EnemySide; value: number }
+  | { kind: 'hp'; side: EnemySide; value: number; per?: boolean }
+  | { kind: 'np'; side: EnemySide; value: number }
+  /** positive = 強化解除（こちら）／false = 弱体解除（敵自身） */
+  | { kind: 'remove'; side: EnemySide; positive: boolean }
+  | { kind: 'damage'; side: 'one' | 'all'; multiplier: number; pierce: boolean; superTrait?: number; superCorrection?: number }
+
+export interface EnemySkillSpec {
+  name: string
+  icon?: string
+  /** 説明チップの文 */
+  tip?: string
+  effects: EnemyEffect[]
+}
+
+export interface EnemyNpSpec {
+  name: string
+  tip?: string
+  card: CardType
+  hits: number[]
+  effects: EnemyEffect[]
 }
 
 export interface QuestSpec {

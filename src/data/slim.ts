@@ -11,6 +11,7 @@ import type {
   Trait,
   NiceQuestPhase,
   NiceWarQuest,
+  QuestEnemy,
 } from './atlasTypes'
 
 /** コマンドコード：刻印したカードに付く効果のうち、ダメージ・NP・スターに関わるものだけを残す */
@@ -77,6 +78,8 @@ export interface EquipSummary {
   rarity: number
   atkBase: number
   atkMax: number
+  hpBase?: number
+  hpMax?: number
   /** 最大レベル */
   lvMax?: number
   /**
@@ -290,6 +293,8 @@ export function slimEquip(e: NiceEquip): EquipSummary {
     rarity: e.rarity,
     atkBase: e.atkBase,
     atkMax: e.atkMax,
+    hpBase: e.hpBase,
+    hpMax: e.hpMax,
     lvMax: e.lvMax,
     ...(e.atkGrowth ? { atkGrowth: e.atkGrowth } : {}),
     cost: e.cost,
@@ -491,6 +496,29 @@ export function slimEventWars(
     .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id)
 }
 
+const atLevel = <T,>(list: T[], level: number): T[] => (list?.length ? [list[Math.min(level, list.length) - 1]] : [])
+type EnemySkills = NonNullable<QuestEnemy['skills']>
+function slimEnemySkills(s: QuestEnemy['skills']): EnemySkills | undefined {
+  if (!s) return undefined
+  const out: EnemySkills = {}
+  for (const n of [1, 2, 3] as const) {
+    const skill = s[`skill${n}`]
+    if (!skill) continue
+    // 使うレベルの値だけ残す（残した値がレベル 1 になる）
+    const level = s[`skillLv${n}`] || 1
+    const slim = slimSkill(skill)
+    out[`skill${n}`] = { ...slim, coolDown: atLevel(slim.coolDown, level), functions: slim.functions.map((f) => ({ ...f, svals: atLevel(f.svals, level) })), detail: skill.detail }
+    out[`skillLv${n}`] = 1
+  }
+  return Object.keys(out).length ? out : undefined
+}
+function slimEnemyNp(n: QuestEnemy['noblePhantasm']): QuestEnemy['noblePhantasm'] {
+  const np = n?.noblePhantasm
+  if (!np?.name) return undefined
+  const level = n!.noblePhantasmLv || 1
+  return { noblePhantasmLv: 1, noblePhantasm: { name: np.name, card: np.card, npDistribution: np.npDistribution, functions: np.functions.map(slimFunc).map((f) => ({ ...f, svals: atLevel(f.svals, level) })) } }
+}
+
 /** クエストの詳細のうち、使う項目だけ（アプリと同梱データの生成で共通） */
 export function slimQuestPhase(q: NiceQuestPhase): NiceQuestPhase {
   return {
@@ -524,6 +552,10 @@ export function slimQuestPhase(q: NiceQuestPhase): NiceQuestPhase {
         svt: { id: e.svt.id, name: e.svt.name, className: e.svt.className, attribute: e.svt.attribute, face: e.svt.face },
         traits: e.traits,
         serverMod: e.serverMod,
+        atk: e.atk,
+        chargeTurn: e.chargeTurn,
+        skills: slimEnemySkills(e.skills),
+        noblePhantasm: slimEnemyNp(e.noblePhantasm),
         classPassive: {
           classPassive: (e.classPassive?.classPassive ?? []).map((s) => slimSkill(s)),
           addPassive: (e.classPassive?.addPassive ?? []).map((s) => slimSkill(s)),

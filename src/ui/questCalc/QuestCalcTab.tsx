@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { QcTurn } from '../../calc/questCalc'
 import { planCost } from '../../search/plan'
 import { slotEntries, slotsOf } from '../../state/presets'
 import type { AppState } from '../../state/store'
 import { QuestModal } from '../quest/QuestModal'
 import { QuestSelect } from '../quest/QuestSelect'
+import { Face } from '../shared/common'
 import { Tips } from '../shared/Tips'
+import { EnemyTurn } from './EnemyTurn'
 import { RATES, STAR_MODES, type GlobalSettings } from './global'
 import { Party } from './Party'
 import { QuestCalcOptions } from './QuestCalcOptions'
@@ -150,8 +152,8 @@ export function QuestCalcTab({
           members &&
           results &&
           results.map((r, i) => (
+            <Fragment key={turns[i].id}>
             <TurnView
-              key={turns[i].id}
               wide={wide}
               ignoreNp={saved.ignoreNp}
               extended={!!saved.extended}
@@ -190,9 +192,20 @@ export function QuestCalcTab({
                 const at = findUse(turns, i, actor, slot)
                 if (at) setTurns((list) => list.map((t, k) => (k === at.turn ? { ...t, skills: t.skills.filter((_, j) => j !== at.skill) } : t)))
               } } />
+            {r.enemyTurn && (
+              <EnemyTurn
+                enemies={q.waves[turns[i].wave]}
+                turn={turns[i]}
+                result={r}
+                members={members}
+                face={(uid, size = 28) => <Face src={(r.specs[uid] ?? members.find((m) => m.uid === uid)?.spec)?.face} size={size} />}
+                onChange={(fn) => setTurns((list) => list.map((t, k) => (k === i ? fn(t) : t)))}
+              />
+            )}
+            </Fragment>
           ))}
         <p className="muted">
-          配られるカードは考えず、前衛の宝具と持っているカードから自由に選びます。敵の攻撃やスキルはありません。スターの配られ方（誰のカードに集まるか）は考えません。
+          配られるカードは考えず、前衛の宝具と持っているカードから自由に選びます。敵の行動は、ターンの間の枠で手で選びます（敵の攻撃の乱数は、与ダメージの設定と逆の端）。スターの配られ方（誰のカードに集まるか）は考えません。
         </p>
       </div>
       {wide && <aside className="qc-side" ref={setSide} />}

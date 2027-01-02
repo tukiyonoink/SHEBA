@@ -6,6 +6,7 @@ import { ClassIcon } from '../servants/ServantGrid'
 import { CLASS_LABEL, Face } from '../shared/common'
 import { traitLabels } from '../shared/traitNames'
 import { BuffList } from './BuffList'
+import { ChargeGauge } from './ChargeGauge'
 import { FitLine } from './FitLine'
 
 export function EnemyList({
@@ -71,6 +72,7 @@ export function EnemyList({
                     <small>/ {e.hp.toLocaleString()}</small>
                   </FitLine>
                 </span>
+                {!!e.chargeTurn && <ChargeGauge charge={dead ? 0 : s.charge} max={e.chargeTurn} />}
                 <span className="qc-enemy-sub">
                   {!s.active && <small>控え</small>}
                   <Face src={e.face} size={96} />

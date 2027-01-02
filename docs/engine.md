@@ -42,6 +42,19 @@
 - 自爆・退避・行動不能・NP 減少（`Effect.kind === 'leave'`、mode = death/retreat/stun/lossNp、timing = immediate/turnEnd/afterAttack）：宝具の `forceInstantDeath`・`moveToLastSubmember`（ミスクレーン）などは `engine/parse/` の `functionToEffects` で変換する。スキルの中のスキル（Value = スキル ID）は同梱データに無いので、`engine/parse/` の `LEAVE_BUFFS` に ID を足して対応する（新しい自爆スキルが出たらここに追記）。死んだ騎は前衛から外れ、空き枠はターン終了時に控え（`Plan.units` の順。サポートは除く）が自動で入る。蛇女房の「2 回目で自爆」は特性付与バフで再現。水着リリス S3（`treasureDeviceAfterFunction` の 970937）は `timing: 'afterNp'`・`optional` で、`SkillUse.choose` のときだけ 3 ターン以内の宝具のあとに自分が即死する。**退避（クロエ S2・ミス・クレーン）は死なない**：前衛から外れた騎は控えの一番後ろに回り、控えの先頭が前衛に出る（`Battle.bench` / `FrontState.bench` が控えの並び。オーダーチェンジは入れ替えた位置に下げた騎が入る）。エリザベートは使用ターンの終わりに倒れる扱い。`regainNp`（毎ターン終了時の NP 獲得）にも対応。前衛の追跡は `engine/front.ts`。
 - NP と OC：ゲージの上限は宝具 Lv1 = 100%、Lv2〜4 = 200%、Lv5 = 300%（`battle.ts` の `gaugeMax`）。OC = ゲージの 100% の数（最低 1）＋先に撃った宝具の数＋段階アップ（`upChagetd`）、最大 5。毎ターンの NP 増加は `regainNp`（条件を満たすときだけ）と、味方全体の分の `regainNpParty`（`selfturnendFunction` の呼び先が NP 増加のもの。バーゲスト S3 など）。**未対応**：`delayFunction`（数ターン後の NP 増加。サロメ・カーミラ）、味方の NP を吸うもの（アムール〔カレン〕）、呼び先データが無い礼装の毎ターン発動。
 - 条件つき効果（`engine/parse/` の `functionToEffects` / `playerEffects`、`battle.ts`。テスト：`conditions.test.ts`）：敵が使うとき専用の効果（`funcTargetTeam`）は味方に付けない（敵の常時効果は逆側）。特性の条件は `types.ts` の `matchTraits`（負の ID = 持たない。`checkIndvType` 1 = 全部、4 = どれか。`overWriteTvalsList` = 組）。`EffectGate`：絆礼装の「装備時のみ」（`actIndividuality` → `act`）、クエスト・フィールドの条件（`quest`）、前の効果の成否（`TriggeredFuncPosition` → `after`）。スター〇個以上の効果（`minStars`）とスキル（`needStars`）。味方の HP は常に満タンとして、HP が減っていることが条件の効果は付けない。**未対応**：HP が条件のスキル使用（マンドリカルド等。使える扱い）、紅閻魔のポイント条件、アショカ王の場の数の条件、礼装「夢の生まれる街」のレア度条件、「フィールドにいる間」の礼装効果は入れ替えに追従しない。
-- 未対応：自滅による入れ替え、敵の能動スキル・ガッツ、NP の代わりにクリティカルで倒す編成の探索。
+- 未対応：自滅による入れ替え、敵の能動スキル・ガッツ（探索。クエスト計算では手で選べる）、NP の代わりにクリティカルで倒す編成の探索。
 - イベント特攻（サーヴァント）：Atlas の `extraPassive` のうち、クエストの条件（`funcquestTvals`）があって戦闘に関係するものを同梱し（`slim.ts`、`CACHE_VERSION` 38）、`unit.ts` の `eventSkills` で常時効果（`passive.kind = 'event'`）にする。同じ枠（`num`）・同じ条件の段階は `priority` がいちばん上の 1 つ。絆が条件の段階（絆の力・流星の絆）は、入力した絆レベルで届くもの（情報欄の「その他」に絆の欄が出る）。クエストの条件が無い期間限定の威力アップ（DL 記念・巡霊の祝祭など）は入れない。
 - カードを出している間（宝具を含む）に得るスター（宝具の「スター獲得」など）は、次のターンに使う（`Battle.attacking`）。テスト：`np-star.test.ts`。
+
+## 敵の行動と味方の HP（クエスト計算だけ。`enemyTurn.ts`、`attack.ts` の `computeEnemyAttack`、`parse/enemy.ts`）
+
+探索・ランキングは敵のターンを実行しないので、結果は変わらない。
+
+- **敵のダメージ**：こちらと同じ式（`calcDamage`）。敵の ATK × カード補正（チェイン・1 枚目の補正なし）× クラス攻撃補正 × 相性 × 0.23 × 乱数。敵側のバフ（攻撃力・カード性能・威力・クリ威力・宝具威力・防御無視・加算）と、味方側の防御（防御力・カード耐性・宝具耐性・特殊耐性・被ダメージ軽減と加算・クラス相性の上書き）を引く。宝具の特攻（特性）と防御力無視も。
+- **無敵・回避**：`invincible` / `specialInvincible` → 敵の無敵貫通で当たる。`avoidance` / `avoidanceIndividuality` → 必中・無敵貫通で当たる。回数制は 1 攻撃で 1 回使う。敵が付けた無敵・回避は、こちらの攻撃でも同じように働く。
+- **HP**：サーヴァント＋フォウ（ATK と同じ量）＋礼装（ATK と同じ伸び方として出す）。最大 HP アップ（`addMaxhp`）、回復（`gainHp` / `gainHpPer`）、自分の HP 減少（1 より下がらない）、毎ターン回復（`regainHp`）と呪いなど（`reduceHp`。1 より下がらない）。HP が条件の効果は、今までどおり「満タン」として扱う。
+- HP が 0 でガッツ（`guts` / `gutsRatio`）があれば残り、無ければ戦闘不能。控えはターン終了時に入る。
+- **受けたときの NP**：宝具の `npGain.defence` × 敵の `tdAttackRate` × NP 獲得量アップを、ヒットごとに切り捨て。HP を超えたヒットは 1.5 倍。
+- **敵のスキル・宝具**：使うレベルの値。バフ・デバフ（次のターンから数える）、チャージ増減、HP 回復・減少、こちらの NP 増減、強化解除（スキル・宝具で付いた強化）、弱体解除、ダメージ。弱体無効で防げる。行動不能・宝具封印・スキル封印は、そのターンの手順に理由を出す。
+- **チャージ**：段数は `chargeTurn`。味方の `delayNpturn` は `charge` 効果（常に成功。成功率 100% 未満は無視）。
+- **未対応**：成功率 100% 未満の効果、中で別のスキルを呼ぶ状態（被弾時・死亡時発動など）、弱体耐性、ブレイクゲージ（`shift` の敵）、敵の AI（何を使うかは手で選ぶ）、敵のクリティカル時の NP。

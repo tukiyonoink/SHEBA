@@ -458,6 +458,14 @@ function WaveEditor({ enemies, onChange }: { enemies: EnemySpec[]; onChange: (e:
             NP補正
             <NumberInput value={e.tdRate} min={0} width={64} onChange={(v) => patch(i, { tdRate: v })} />
           </label>
+          <label title="クエスト計算の敵の行動で使う（0 は攻撃しない）">
+            ATK
+            <NumberInput value={e.atk ?? 0} min={0} width={72} onChange={(v) => patch(i, { atk: v || undefined })} />
+          </label>
+          <label title="チャージの段数（0 はチャージなし）">
+            チャージ
+            <NumberInput value={e.chargeTurn ?? 0} min={0} max={10} width={44} onChange={(v) => patch(i, { chargeTurn: v || undefined })} />
+          </label>
           <button className="danger" onClick={() => onChange(enemies.filter((_, j) => j !== i))}>
             削除
           </button>

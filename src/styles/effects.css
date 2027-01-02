@@ -43,12 +43,8 @@
 .fx-effect-button { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 3px 10px; text-align: left; }
 .fx-effect-button .muted { margin-left: auto; font-size: 0.8rem; }
 .fx-add-cond { display: flex; justify-content: center; align-items: center; height: 26px; }
-.fx-add-cond button { background: var(--panel); border-radius: 999px; padding: 0 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; transition: opacity 0.15s, transform 0.15s; }
+.fx-add-cond button { background: var(--panel); border-radius: 999px; padding: 0 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; }
 .fx-side > .fx-add-cond { position: absolute; left: 0; right: 0; bottom: -13px; z-index: 3; }
-@media (hover: hover) {
-  .fx-add-cond button { opacity: 0; transform: scale(0.92); }
-  .fx-add-cond:hover button, .fx-add-cond button:focus-visible { opacity: 1; transform: none; }
-}
 .fx-sum-attack, .fx-sum-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fx-sum-title { border: 0; background: transparent; padding: 0; font-size: 0.8rem; font-weight: bold; white-space: nowrap; }
 .fx-sum-title.on { color: var(--accent); }
